@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
+import type { ValidateFunction } from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { sarifLevelFor, toSarif } from '../src/report/sarif.js';
 import { countBySeverity, type ScanReport } from '../src/report/types.js';
@@ -49,20 +50,18 @@ describe('sarifLevelFor', () => {
   });
 });
 
-// Resmi SARIF 2.1.0 şeması kök seviyede taslak-04 biçiminde `id` anahtar
-// sözcüğünü kullanır (`$id` değil); Ajv 8 bu eski biçimi artık desteklemiyor
-// ve derleme sırasında hata fırlatıyor. `removeKeyword`/`addKeyword` çifti bu
-// anahtar sözcüğü zararsız hale getirir, şemadaki hiçbir doğrulama kuralını
-// (definitions, required, $ref) değiştirmez — yalnızca Ajv'nin şemayı
-// ayrıştırabilmesini sağlar. `validateSchema: false` de aynı sebeple, Ajv'nin
-// şemanın kendisini taslak-04 meta-şemasına göre önceden doğrulamasını
-// atlamak için gerekir (o meta-şema Ajv 8 ile birlikte gelmiyor); doğrulanan
-// belge (SARIF çıktımız) üzerindeki kurallar bundan etkilenmez.
-function compileSarifSchema(): Ajv.ValidateFunction {
-  const ajv = new Ajv({ strict: false, allErrors: true, validateSchema: false });
-  ajv.removeKeyword('id');
-  ajv.addKeyword('id');
-  return ajv.compile(schema);
+function compileSarifSchema(): ValidateFunction {
+  // Resmî SARIF 2.1.0 şeması draft-04 döneminden iki kök anahtar taşır: `id`
+  // (draft-06'da `$id` oldu) ve draft-04 meta-şemasına işaret eden `$schema`.
+  // Ajv v8 ikisini de derleyemez.
+  //
+  // Bunlar yalnızca BELLEKTEKİ kopyadan çıkarılır; diskteki fixture resmî
+  // dosyanın birebir kopyası olarak kalır. `validateSchema: false` ile Ajv'nin
+  // şema öz-denetimini tümden kapatmak yerine bu yol seçildi: öz-denetim açık
+  // kaldığı için fixture bir gün bozuk bir sürümle değiştirilirse Ajv yüksek
+  // sesle hata verir, sessizce hiçbir şey doğrulamayan bir fonksiyon üretmez.
+  const { id: _id, $schema: _metaSchema, ...schemaBody } = schema as Record<string, unknown>;
+  return new Ajv({ strict: false, allErrors: true }).compile(schemaBody);
 }
 
 describe('toSarif', () => {
@@ -83,6 +82,22 @@ describe('toSarif', () => {
     const doc = JSON.parse(toSarif(report([finding(), finding({ severity: 'high' })])));
     expect(doc.runs[0].tool.driver.rules).toHaveLength(1);
     expect(doc.runs[0].results).toHaveLength(2);
+  });
+
+  it('counts distinct ruleIds, not findings, when several rules are involved', () => {
+    const doc = JSON.parse(toSarif(report([
+      finding(),
+      finding({ severity: 'high' }),
+      finding({ ruleId: 'header/csp-missing', title: 'CSP yok', severity: 'medium' }),
+    ])));
+    expect(doc.runs[0].tool.driver.rules).toHaveLength(2);
+    expect(doc.runs[0].results).toHaveLength(3);
+    const ids = doc.runs[0].results.map((r: { ruleId: string }) => r.ruleId);
+    expect(new Set(ids).size).toBe(2);
+    // Her sonucun `ruleIndex`i gerçekten var olan bir tanımlayıcıyı göstermeli.
+    for (const result of doc.runs[0].results) {
+      expect(doc.runs[0].tool.driver.rules[result.ruleIndex].id).toBe(result.ruleId);
+    }
   });
 
   it('carries CWE tags and the confidence as a property', () => {
