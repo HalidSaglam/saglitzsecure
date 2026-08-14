@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.saglitzsecure/
+.DS_Store
+*.log
