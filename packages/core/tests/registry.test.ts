@@ -83,5 +83,47 @@ describe('runRules', () => {
     const result = runRules([liar], { files: [], project }, new Set(['text']));
     expect(result.findings).toHaveLength(0);
     expect(result.diagnostics[0]).toMatchObject({ ruleId: 'a/liar', reason: 'threw' });
+    expect(result.diagnostics[0].message).toContain('a/liar');
+    expect(result.diagnostics[0].message).toContain('a/someone-else');
+  });
+
+  it('rejects a finding with empty evidence array', () => {
+    const noEvidence = rule({
+      id: 'a/empty',
+      run: (ctx) => ctx.report({
+        ruleId: 'a/empty', title: 'x', severity: 'low', confidence: 'certain',
+        // Bypass compile-time tuple check; the runtime guard is what we test here
+        evidence: [] as unknown as NonNullable<any>['evidence'],
+        cwe: ['CWE-1'], asvs: ['V1.1.1'], knowledgeId: 'k', remediationHint: 'h', scope: 'shared',
+      }),
+    });
+    const result = runRules([noEvidence], { files: [], project }, new Set(['text']));
+    expect(result.findings).toHaveLength(0);
+    expect(result.diagnostics[0]).toMatchObject({ ruleId: 'a/empty', reason: 'threw' });
+    expect(result.diagnostics[0].message).toContain('a/empty');
+  });
+
+  it('requires all capabilities in the requires array', () => {
+    const needsBoth = rule({ id: 'a/both', requires: ['text', 'ir'] });
+    const result = runRules([needsBoth], { files: [], project }, new Set(['text']));
+    expect(result.ranRuleIds).toEqual([]);
+    expect(result.diagnostics[0]).toMatchObject({ ruleId: 'a/both', reason: 'missing-capability' });
+    expect(result.diagnostics[0].message).toContain('ir');
+  });
+
+  it('runs a rule with no capability requirements', () => {
+    const unrestricted = rule({
+      id: 'a/free',
+      requires: [],
+      run: (ctx) => ctx.report({
+        ruleId: 'a/free', title: 'x', severity: 'low', confidence: 'certain',
+        evidence: [{ file: 'f.ts', line: 1, excerpt: 'x' }],
+        cwe: ['CWE-1'], asvs: ['V1.1.1'], knowledgeId: 'k', remediationHint: 'h', scope: 'shared',
+      }),
+    });
+    const result = runRules([unrestricted], { files: [], project }, new Set());
+    expect(result.findings).toHaveLength(1);
+    expect(result.ranRuleIds).toEqual(['a/free']);
+    expect(result.diagnostics).toHaveLength(0);
   });
 });
