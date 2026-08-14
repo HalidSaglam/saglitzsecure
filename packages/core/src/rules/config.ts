@@ -107,16 +107,24 @@ function argumentSlice(source: string, openParenIndex: number): string | undefin
   return undefined;
 }
 
-const STRING_LITERAL = /(['"`])((?:(?!\1)[^\\\n])*)\1/;
-
 /**
- * Sitenin dilimindeki ilk dize sabitini çerez adı olarak okur. Başlık
- * biçiminde bu, `ad=değer` metninin `=` işaretinden önceki kısmıdır.
- * Bir sabit bulunamazsa `undefined` döner — bu durumda arayan taraf
- * ihtiyatlı yönü (yani `high`) seçer.
+ * Çerez adı yalnızca İLK argümandan okunur. Dilimdeki herhangi bir dize
+ * sabitini kabul etmek, adı bir değişken olan bir çağrıda çerezin DEĞERİNİ
+ * ad sanmaya yol açar — ve okunamayan ad için geçerli olan temkinli `high`
+ * varsayılanı sessizce atlanır.
+ *
+ * Nesne biçimi (`cookies().set({ name: 's', … })`) ilk konumda bir dize
+ * sabiti taşımaz; bu durumda da `undefined` döner ve `high`'a düşülür.
+ * Bu, adın yanlış okunmasından daha güvenli bir sonuçtur.
  */
+const FIRST_STRING_ARGUMENT = /^\(\s*(['"`])([^'"`\n]*)\1/;
+
+/** `Set-Cookie` başlığının değeri dilimin en başındaki dize sabitidir. */
+const FIRST_STRING_VALUE = /^\s*(['"`])([^'"`\n]*)\1/;
+
 function cookieNameFrom(site: { slice: string; isHeader: boolean }): string | undefined {
-  const match = STRING_LITERAL.exec(site.slice);
+  const pattern = site.isHeader ? FIRST_STRING_VALUE : FIRST_STRING_ARGUMENT;
+  const match = pattern.exec(site.slice);
   if (match === null) return undefined;
   const content = match[2] ?? '';
   return site.isHeader ? content.split('=')[0] : content;

@@ -168,4 +168,12 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     expect(f).toHaveLength(1);
     expect(f[0]!.severity).toBe('high');
   });
+
+  // ── fix round 2: the cookie's VALUE must never be mistaken for its NAME ──
+  it('does not mistake a cookie value for its name when the name is dynamic', () => {
+    const f = run([{ path: 'src/a.ts', source: "res.cookie(cookieName, 'zzz_random_val');" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.severity).toBe('high');
+  });
 });
