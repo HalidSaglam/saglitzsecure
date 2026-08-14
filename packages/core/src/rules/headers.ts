@@ -66,7 +66,7 @@ const cspMissing = missingHeaderRule({
   header: 'content-security-policy',
   severity: 'high',
   cwe: ['CWE-1021'],
-  asvs: ['V14.4.3'],
+  asvs: ['V3.4.3'],
   knowledgeId: 'web/security-headers-csp',
   remediationHint:
     "Sıkı bir CSP ekleyin: `default-src 'self'; object-src 'none'; base-uri 'self'; " +
@@ -81,7 +81,7 @@ const hstsMissing = missingHeaderRule({
   header: 'strict-transport-security',
   severity: 'medium',
   cwe: ['CWE-319'],
-  asvs: ['V14.4.5'],
+  asvs: ['V3.4.1'],
   knowledgeId: 'web/security-headers-csp',
   remediationHint:
     '`Strict-Transport-Security: max-age=63072000; includeSubDomains; preload` ekleyin. ' +
@@ -95,7 +95,7 @@ const nosniffMissing = missingHeaderRule({
   header: 'x-content-type-options',
   severity: 'low',
   cwe: ['CWE-430'],
-  asvs: ['V14.4.4'],
+  asvs: ['V3.4.4'],
   knowledgeId: 'web/security-headers-csp',
   remediationHint:
     '`X-Content-Type-Options: nosniff` ekleyin. Tek satırlık bir değişiklik; tarayıcının ' +
@@ -127,7 +127,7 @@ const cspUnsafeInline: Rule = {
   requires: ['text'],
   knowledgeId: 'web/security-headers-csp',
   cwe: ['CWE-79'],
-  asvs: ['V14.4.3'],
+  asvs: ['V3.4.3'],
   run(ctx) {
     if (!isWeb(ctx)) return;
     const hit = extractHeaders(ctx.files).get('content-security-policy');
@@ -190,7 +190,7 @@ const frameAncestorsMissing: Rule = {
   requires: ['text'],
   knowledgeId: 'web/security-headers-csp',
   cwe: ['CWE-1021'],
-  asvs: ['V14.4.7'],
+  asvs: ['V3.4.6'],
   run(ctx) {
     if (!isWeb(ctx)) return;
     const hits = extractHeaders(ctx.files);

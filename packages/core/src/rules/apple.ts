@@ -50,7 +50,7 @@ const atsArbitraryLoads: Rule = {
   requires: ['text'],
   knowledgeId: 'apple/ats-and-networking',
   cwe: ['CWE-319'],
-  asvs: ['V9.1.1'],
+  asvs: ['V12.2.1'],
   run(ctx) {
     for (const file of infoPlists(ctx)) {
       const result = parsePlist(file.source);
@@ -102,7 +102,7 @@ const missingUsageDescription: Rule = {
   requires: ['text'],
   knowledgeId: 'apple/privacy-manifest-and-permissions',
   cwe: ['CWE-359'],
-  asvs: ['V8.3.4'],
+  asvs: ['V14.1.1'],
   run(ctx) {
     const plists = infoPlists(ctx);
     // Karşılaştırılacak bir Info.plist yoksa ikinci tespit yapılamaz. Bu bir

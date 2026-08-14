@@ -62,7 +62,7 @@ const hardcodedApiKey: Rule = {
   requires: ['text'],
   knowledgeId: 'doctrine/secrets-management',
   cwe: ['CWE-798'],
-  asvs: ['V6.4.1'],
+  asvs: ['V13.3.1'],
   run(ctx: RuleContext) {
     for (const file of ctx.files) {
       const reported = new Set<string>();
@@ -184,7 +184,7 @@ const privateKeyFile: Rule = {
   requires: ['text'],
   knowledgeId: 'doctrine/secrets-management',
   cwe: ['CWE-312', 'CWE-798'],
-  asvs: ['V6.4.1'],
+  asvs: ['V13.3.1'],
   run(ctx: RuleContext) {
     for (const file of ctx.files) {
       const blockAt = file.source.search(PRIVATE_KEY_BLOCK);
@@ -218,7 +218,7 @@ const envFileNotIgnored: Rule = {
   requires: ['text'],
   knowledgeId: 'doctrine/secrets-management',
   cwe: ['CWE-538'],
-  asvs: ['V6.4.1'],
+  asvs: ['V13.3.1'],
   run(ctx: RuleContext) {
     const gitignore = ctx.files.find((f) => f.path === '.gitignore');
     const rules = gitignore === undefined ? [] : parseGitignore(gitignore.source);
@@ -279,7 +279,7 @@ const publicPrefixLeak: Rule = {
   requires: ['text'],
   knowledgeId: 'doctrine/secrets-management',
   cwe: ['CWE-200'],
-  asvs: ['V6.4.1'],
+  asvs: ['V13.3.1'],
   run(ctx: RuleContext) {
     const NAME = /\b([A-Z][A-Z0-9_]{3,})\b/g;
     for (const file of ctx.files) {

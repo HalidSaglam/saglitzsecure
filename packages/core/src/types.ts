@@ -1,3 +1,11 @@
+/**
+ * Kuralların `asvs` alanlarındaki numaralar bu sürüme aittir. ASVS 5.0.0
+ * bölümleri yeniden numaraladı: 4.0.3'teki `V3.4.1` (çerez `Secure` bayrağı)
+ * 5.0.0'da HSTS'e denk gelir. Sürümü söylemeyen bir referans, doğru göründüğü
+ * hâlde okuyucuyu başka bir gereksinime götürür.
+ */
+export const ASVS_VERSION = '5.0.0';
+
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type Confidence = 'certain' | 'firm' | 'tentative';
 export type Scope = 'web' | 'apple' | 'shared';

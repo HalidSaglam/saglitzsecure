@@ -40,7 +40,7 @@ const lockfileMissing: Rule = {
   requires: ['text'],
   knowledgeId: 'doctrine/supply-chain',
   cwe: ['CWE-1104'],
-  asvs: ['V14.2.1'],
+  asvs: ['V15.1.1', 'V15.2.1'],
   run(ctx) {
     if (!ctx.project.kinds.includes('web')) return;
 

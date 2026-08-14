@@ -23,7 +23,7 @@ const corsWildcardWithCredentials: Rule = {
   requires: ['text'],
   knowledgeId: 'web/cors-and-cross-origin',
   cwe: ['CWE-942'],
-  asvs: ['V14.5.3'],
+  asvs: ['V3.4.2', 'V3.5.2'],
   run(ctx) {
     for (const file of ctx.files) {
       if (!ALLOW_CREDENTIALS.test(file.source)) continue;
@@ -137,7 +137,7 @@ const cookieFlags: Rule = {
   requires: ['text'],
   knowledgeId: 'doctrine/session-and-cookies',
   cwe: ['CWE-1004', 'CWE-614'],
-  asvs: ['V3.4.1', 'V3.4.2', 'V3.4.3'],
+  asvs: ['V3.3.1', 'V3.3.4', 'V3.3.2'],
   run(ctx) {
     for (const file of ctx.files) {
       const sites: Array<{ index: number; slice: string; isHeader: boolean }> = [];

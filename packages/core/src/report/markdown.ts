@@ -1,5 +1,5 @@
 import type { Finding, Severity } from '../types.js';
-import { SEVERITY_ORDER } from '../types.js';
+import { ASVS_VERSION, SEVERITY_ORDER } from '../types.js';
 import type { ScanReport } from './types.js';
 
 function bySeverityDescending(a: Finding, b: Finding): number {
@@ -30,7 +30,7 @@ export function toMarkdown(report: ScanReport): string {
     for (const f of [...report.findings].sort(bySeverityDescending)) {
       lines.push(`### ${f.title}`, '');
       lines.push(`\`${f.ruleId}\` · **${f.severity}** · güven: **${f.confidence}** · ` +
-        `${f.cwe.join(', ')} · ASVS ${f.asvs.join(', ')}`, '');
+        `${f.cwe.join(', ')} · ASVS ${ASVS_VERSION} ${f.asvs.join(', ')}`, '');
       for (const e of f.evidence) {
         lines.push(`- \`${e.file}:${e.line}\` — \`${e.excerpt.trim()}\``);
         if (e.note !== undefined) lines.push(`  - ${e.note}`);

@@ -1,4 +1,5 @@
 import type { Finding, Severity } from '../types.js';
+import { ASVS_VERSION } from '../types.js';
 import type { ScanReport } from './types.js';
 
 export function sarifLevelFor(severity: Severity): 'error' | 'warning' | 'note' {
@@ -18,9 +19,10 @@ function ruleDescriptor(f: Finding): Record<string, unknown> {
       // SARIF taksonomi alanları tüketiciye göre değişir; CWE'yi hem etiket
       // hem ayrı alan olarak yazmak GitHub Code Scanning ve Azure DevOps'un
       // ikisinde de görünür olmasını sağlar.
-      tags: [...f.cwe, ...f.asvs.map((a) => `ASVS-${a}`), f.scope],
+      tags: [...f.cwe, ...f.asvs.map((a) => `ASVS-${ASVS_VERSION}-${a}`), f.scope],
       cwe: f.cwe,
       asvs: f.asvs,
+      asvsVersion: ASVS_VERSION,
       knowledgeId: f.knowledgeId,
       'security-severity': securitySeverity(f.severity),
     },

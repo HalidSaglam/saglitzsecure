@@ -5,6 +5,7 @@ import type { ValidateFunction } from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { sarifLevelFor, toSarif } from '../src/report/sarif.js';
 import { countBySeverity, type ScanReport } from '../src/report/types.js';
+import { ASVS_VERSION } from '../src/types.js';
 import type { Finding } from '../src/types.js';
 
 const schema = JSON.parse(
@@ -104,6 +105,13 @@ describe('toSarif', () => {
     const doc = JSON.parse(toSarif(report([finding()])));
     expect(doc.runs[0].tool.driver.rules[0].properties.tags).toContain('CWE-798');
     expect(doc.runs[0].results[0].properties.confidence).toBe('certain');
+  });
+
+  it('labels the ASVS tag and property with the ASVS version, so a future renumbering cannot silently misattribute it', () => {
+    const doc = JSON.parse(toSarif(report([finding()])));
+    const props = doc.runs[0].tool.driver.rules[0].properties;
+    expect(props.tags).toContain(`ASVS-${ASVS_VERSION}-V6.4.1`);
+    expect(props.asvsVersion).toBe(ASVS_VERSION);
   });
 
   it('uses relative artifact URIs so the report is machine independent', () => {

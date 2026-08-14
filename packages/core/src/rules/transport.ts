@@ -31,7 +31,7 @@ const httpUrlInSource: Rule = {
   requires: ['text'],
   knowledgeId: 'doctrine/transport-security',
   cwe: ['CWE-319'],
-  asvs: ['V9.1.1'],
+  asvs: ['V12.2.1'],
   run(ctx) {
     for (const file of ctx.files) {
       HTTP_URL.lastIndex = 0;
