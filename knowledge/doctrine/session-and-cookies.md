@@ -2,7 +2,7 @@
 id: doctrine/session-and-cookies
 title: Oturum yönetimi ve çerez bayrakları
 updated: 2026-08-14
-confidence: stable
+confidence: evolving
 sources:
   - title: "IETF draft-ietf-httpbis-rfc6265bis — Cookies: HTTP State Management Mechanism (RFC 6265'in yerini alacak taslak)"
     url: https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/
@@ -82,9 +82,23 @@ Set-Cookie: session=…; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Lax
 Giriş akışı — eski oturum kimliği yetkilendirme öncesinde atılır:
 
 ```ts
-export async function login(user: User) {
-  await sessionStore.destroy(currentSessionId);   // fixation'a karşı: eski kimlik ölür
-  const sessionId = crypto.randomUUID();          // en az 128 bit entropi
+import { randomBytes } from 'node:crypto';
+
+/** 32 bayt = 256 bit entropi. OWASP'ın tabanı 64 bittir; burada fazlasının maliyeti yok.
+ *  Not: `crypto.randomUUID()` 128 bitlik bir değerdir ama 6 biti sürüm/varyant
+ *  işaretidir, yani 122 bit rastgelelik taşır — yine tabanın çok üstünde, ama
+ *  "128 bit" demek yanlış olur. */
+function yeniOturumKimligi(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+/** `oncekiOturumKimligi`, giriş isteğiyle gelen çerezden okunur; yoksa undefined. */
+export async function login(user: User, oncekiOturumKimligi: string | undefined) {
+  // Fixation'a karşı: giriş öncesinde taşınan kimlik, yetkilendirilmeden önce ölür.
+  if (oncekiOturumKimligi !== undefined) {
+    await sessionStore.destroy(oncekiOturumKimligi);
+  }
+  const sessionId = yeniOturumKimligi();
   await sessionStore.create(sessionId, { userId: user.id, createdAt: Date.now() });
   setSessionCookie(sessionId);
 }
@@ -118,7 +132,9 @@ Set-Cookie: session=…; Path=/; HttpOnly; Secure; SameSite=None
 2. **Aynı sitedeki alt alan adları.** `SameSite` "same-site" ile çalışır, "same-origin" ile değil. Ele geçirilmiş bir `blog.site.example`, `app.site.example`'a karşı site-içi sayılır ve çerez gönderilir.
 3. **Tarayıcı farkları.** Varsayılan `Lax` davranışı ve `POST` istisnaları tarayıcılar arasında ve sürümler arasında farklılık göstermiştir; kritik işlemler için ayrıca bir CSRF token'ı (senkronizasyon token'ı veya çift gönderim çerezi) gerekir.
 
-İkinci sınır tespitle ilgilidir: çerez bayrakları çoğu projede çağrı yerinde görünmez. `setSessionCookie()` gibi merkezî bir yardımcı, bir kimlik doğrulama kütüphanesi (NextAuth/Auth.js, Lucia, `express-session`), bir framework varsayılanı veya bir ters vekil sunucu bayrakları ekliyor olabilir. Kaynak kodda `res.cookie(...)` çağrısının yanında `httpOnly` görmemek, bayrağın olmadığı anlamına gelmez — yalnızca o satırda görünmediği anlamına gelir. Kesin cevap, gerçek yanıttaki `Set-Cookie` başlığına bakmaktır.
+İkinci sınır kaynağın kendisindedir ve bu belgenin `confidence` değerinin `evolving` olmasının sebebidir: buradaki normatif dayanak yayınlanmış bir RFC değil, RFC Editor kuyruğunda son incelemede bekleyen bir taslaktır (`draft-ietf-httpbis-rfc6265bis`). Taslak bir RFC numarası aldığında hem numara hem kanonik URL değişecek, ayrıca tarayıcıların `SameSite` varsayılanları ve üçüncü taraf çerez politikaları (bu belge yazılırken hâlâ hareket hâlinde olan bir alan) taslaktan bağımsız olarak değişmeye devam edecektir. Bu bölümdeki bayrak tavsiyesi sağlamdır; tarayıcı davranışına dair her ayrıntı aynı ölçüde sağlam değildir.
+
+Üçüncü sınır tespitle ilgilidir: çerez bayrakları çoğu projede çağrı yerinde görünmez. `setSessionCookie()` gibi merkezî bir yardımcı, bir kimlik doğrulama kütüphanesi (NextAuth/Auth.js, Lucia, `express-session`), bir framework varsayılanı veya bir ters vekil sunucu bayrakları ekliyor olabilir. Kaynak kodda `res.cookie(...)` çağrısının yanında `httpOnly` görmemek, bayrağın olmadığı anlamına gelmez — yalnızca o satırda görünmediği anlamına gelir. Kesin cevap, gerçek yanıttaki `Set-Cookie` başlığına bakmaktır.
 
 ## Kaynaklar
 

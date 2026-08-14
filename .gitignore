@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# `prepack` bilgi tabanını buraya kopyalar; commit edilirse
+# `resolveKnowledgeDir()` bayat kopyayı kökteki gerçeğe tercih eder.
+packages/saglitzsecure/knowledge/
 .saglitzsecure/
 .DS_Store
 *.log

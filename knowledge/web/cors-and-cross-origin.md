@@ -59,7 +59,10 @@ app.use((req, res, next) => {
   const origin = req.headers.origin;
 
   // Vary daima gönderilir: yanıt Origin'e göre değişiyorsa, önbellek bunu bilmelidir.
-  res.setHeader('Vary', 'Origin');
+  // `res.vary()` mevcut Vary değerine EKLER; `res.setHeader('Vary', …)` ise
+  // başka bir katmanın (sıkıştırma için `Accept-Encoding` gibi) yazdığı değeri
+  // sessizce siler ve yeni bir önbellek hatası açar.
+  res.vary('Origin');
 
   if (origin !== undefined && ALLOWED_ORIGINS.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);

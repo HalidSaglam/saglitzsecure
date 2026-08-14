@@ -1,10 +1,14 @@
-import { fileURLToPath } from 'node:url';
 import { allRules } from '@saglitz/security-core';
 import { describe, expect, it } from 'vitest';
-import { loadKnowledge } from '../src/knowledge.js';
+import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 
-const KNOWLEDGE_DIR = fileURLToPath(new URL('../../../knowledge', import.meta.url));
-
+/**
+ * Dizin yolu burada elle kurulmaz. `resolveKnowledgeDir()` yayınlanmış pakette
+ * `../knowledge`'ı, depoda ise kökteki `knowledge/`'ı seçer; test kendi yolunu
+ * kurarsa CLI ve MCP sunucusunun okuduğu dizinden BAŞKA bir dizini doğrular.
+ * O durumda `prepack` sonrası depoya sızmış bayat bir kopya kullanıcıya
+ * servis edilirken altı test de yemyeşil kalırdı.
+ */
 const REQUIRED_HEADINGS = [
   '## Kısa cevap',
   '## Neden önemli',
@@ -13,6 +17,17 @@ const REQUIRED_HEADINGS = [
   '## Sınırlar',
   '## Kaynaklar',
 ];
+
+/**
+ * `split(başlık)[1]` ilk eşleşmeden sonrasını alır; başlık metni gövdede daha
+ * önce (bir örnekte, bir iç bağlantıda) geçerse pencere sessizce daralır ve
+ * kaynak denetimi eksik bir metin üzerinde çalışır. Son eşleşmeden itibaren
+ * okumak, "belgenin sonundaki bölüm" niyetini birebir karşılar.
+ */
+function sectionFromLast(body: string, heading: string): string {
+  const index = body.lastIndexOf(heading);
+  return index === -1 ? '' : body.slice(index + heading.length);
+}
 
 describe('knowledge base', () => {
   it('loads without a validation error', async () => {
@@ -35,27 +50,35 @@ describe('knowledge base', () => {
     for (const id of docs.keys()) expect(used.has(id), `kullanılmayan bölüm: ${id}`).toBe(true);
   });
 
-  it('gives every section the required headings', async () => {
+  it('gives every section the required headings, in order', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     for (const doc of docs.values()) {
-      for (const heading of REQUIRED_HEADINGS) {
-        expect(doc.body, `${doc.id} → ${heading}`).toContain(heading);
-      }
+      // Satır başına demirlenir: `toContain` bir kod bloğunun içindeki
+      // başlığı da kabul eder ve sırayı hiç denetlemez.
+      const found = doc.body
+        .split('\n')
+        .filter((line) => line.startsWith('## '))
+        .map((line) => line.trim());
+      expect(found, doc.id).toEqual(REQUIRED_HEADINGS);
     }
   });
 
   it('states a limit in every section, because unconditional advice misleads', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     for (const doc of docs.values()) {
-      const limits = doc.body.split('## Sınırlar')[1]?.split('## Kaynaklar')[0] ?? '';
-      expect(limits.trim().length, doc.id).toBeGreaterThan(40);
+      const limits = sectionFromLast(doc.body, '## Sınırlar').split('## Kaynaklar')[0] ?? '';
+      // 40 karakterlik bir taban "Bu tavsiye bazı durumlarda geçerli
+      // olmayabilir." cümlesini geçirir — yani bu bölümün yasakladığı şeyi.
+      // Gerçek bölümler 150–195 kelime; taban buna göre kurulur.
+      expect(limits.trim().length, doc.id).toBeGreaterThan(400);
+      expect(limits.split(/[.!?]\s/).length, doc.id).toBeGreaterThan(2);
     }
   });
 
   it('names every frontmatter source inside the Kaynaklar section', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     for (const doc of docs.values()) {
-      const section = doc.body.split('## Kaynaklar')[1] ?? '';
+      const section = sectionFromLast(doc.body, '## Kaynaklar');
       for (const source of doc.sources) {
         expect(section, `${doc.id} → ${source.title}`).toContain(source.url);
       }
