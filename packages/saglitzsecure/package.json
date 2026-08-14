@@ -7,11 +7,11 @@
     "saglitzsecure": "dist/cli.js",
     "saglitzsecure-mcp": "dist/mcp.js"
   },
-  "files": ["dist", "knowledge", "LICENSE", "README.md"],
+  "files": ["dist", "knowledge", "skills", "LICENSE", "README.md"],
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "tsc --build",
-    "prepack": "node -e \"require('node:fs').cpSync('../../knowledge','knowledge',{recursive:true})\""
+    "prepack": "node -e \"const {cpSync}=require('node:fs');cpSync('../../knowledge','knowledge',{recursive:true});cpSync('../../skills','skills',{recursive:true})\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
