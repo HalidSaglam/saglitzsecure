@@ -854,9 +854,17 @@ function globToRegExp(pattern: string, anchored: boolean): RegExp {
     const c = pattern[i]!;
     if (c === '*') {
       if (pattern[i + 1] === '*') {
-        out += '.*';
         i += 1;
-        if (pattern[i + 1] === '/') i += 1;
+        if (pattern[i + 1] === '/') {
+          // `**/` sıfır veya daha fazla TAM yol parçası demektir. Sınırsız bir
+          // `.*` yazmak `**/foo` desenini `xfoo` ile de eşleştirir — ve glob ile
+          // dışlanan dosya `skipped` listesine düşmediği için kayıp görünmez olur.
+          i += 1;
+          out += '(?:.*/)?';
+        } else {
+          // Desen sonundaki `**` (ör. `a/**`): geri kalan her şey.
+          out += '.*';
+        }
       } else {
         out += '[^/]*';
       }
