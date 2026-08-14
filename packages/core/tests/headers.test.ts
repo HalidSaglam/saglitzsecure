@@ -16,6 +16,11 @@ describe('parseCsp', () => {
   it('lowercases directive names and tolerates extra whitespace', () => {
     expect(parseCsp("  Script-SRC   'self'  ;  ").get('script-src')).toEqual(["'self'"]);
   });
+
+  it('keeps the first occurrence of a repeated directive, as a browser does', () => {
+    const csp = parseCsp("default-src 'self'; default-src 'none'");
+    expect(csp.get('default-src')).toEqual(["'self'"]);
+  });
 });
 
 describe('effectiveDirective', () => {
@@ -64,9 +69,20 @@ describe('extractHeaders', () => {
 
   it('reads middleware set/setHeader/header calls', () => {
     const hits = extractHeaders(files([['middleware.ts',
-      `res.headers.set('Referrer-Policy', 'no-referrer');\nreply.header('X-Frame-Options', 'DENY');`]]));
+      `res.headers.set('Referrer-Policy', 'no-referrer');\n` +
+      `reply.header('X-Frame-Options', 'DENY');\n` +
+      `res.setHeader('Strict-Transport-Security', 'max-age=63072000');`]]));
     expect(hits.get('referrer-policy')?.value).toBe('no-referrer');
     expect(hits.get('x-frame-options')?.value).toBe('DENY');
+    expect(hits.get('strict-transport-security')?.value).toBe('max-age=63072000');
+  });
+
+  it('does not truncate a long CSP value in a _headers file at the 600-char window', () => {
+    const domains = Array.from({ length: 40 }, (_, i) => `https://cdn${i}.example.com`).join(' ');
+    const csp = `default-src 'self'; script-src 'self' ${domains}`;
+    expect(csp.length).toBeGreaterThan(600);
+    const hits = extractHeaders(files([['_headers', `/*\n  Content-Security-Policy: ${csp}\n`]]));
+    expect(hits.get('content-security-policy')?.value).toBe(csp);
   });
 
   it('reads a Netlify/Cloudflare _headers file', () => {
@@ -95,9 +111,42 @@ describe('extractHeaders', () => {
     expect(hits.get('content-security-policy')).toBeUndefined();
   });
 
+  it('does not register a header name that appears inside another header value', () => {
+    const hits = extractHeaders(files([['next.config.js',
+      `{ key: 'Content-Security-Policy', value: "default-src 'self'; report-uri /x-frame-options" }`]]));
+    expect(hits.get('content-security-policy')?.value).toContain('report-uri');
+    expect(hits.get('x-frame-options')).toBeUndefined();
+  });
+
+  it('still records a header declared next to a report-only one', () => {
+    const hits = extractHeaders(files([['next.config.js',
+      `{ key: 'Content-Security-Policy-Report-Only', value: "default-src 'self'" },\n` +
+      `{ key: 'Content-Security-Policy', value: "default-src 'none'" }`]]));
+    expect(hits.get('content-security-policy')?.value).toBe("default-src 'none'");
+  });
+
+  it('does not fabricate a value from an unresolved template literal', () => {
+    const hits = extractHeaders(files([['server.ts',
+      'res.setHeader("Strict-Transport-Security", `max-age=${age}`);']]));
+    expect(hits.get('strict-transport-security')).toBeDefined();
+    expect(hits.get('strict-transport-security')?.value).toBeUndefined();
+  });
+
+  it('keeps the later declaration when the same header is set twice in one file', () => {
+    const hits = extractHeaders(files([['middleware.ts',
+      `res.headers.set('X-Frame-Options', 'SAMEORIGIN');\nres.headers.set('X-Frame-Options', 'DENY');`]]));
+    expect(hits.get('x-frame-options')?.value).toBe('DENY');
+  });
+
+  it('does not treat a bare function named helmet as the helmet library', () => {
+    const hits = extractHeaders(files([['server.ts',
+      "function helmet() { return {}; }\napp.use(helmet());"]]));
+    expect(hits.get('content-security-policy')).toBeUndefined();
+  });
+
   it('prefers a hit that carries a value over one that does not', () => {
     const hits = extractHeaders(files([
-      ['server.ts', 'app.use(helmet());'],
+      ['server.ts', "import helmet from 'helmet';\napp.use(helmet());"],
       ['next.config.js', `{ key: 'Content-Security-Policy', value: "default-src 'none'" }`],
     ]));
     expect(hits.get('content-security-policy')?.value).toBe("default-src 'none'");

@@ -30,7 +30,11 @@ export function parseCsp(value: string): Map<string, string[]> {
     const tokens = part.trim().split(/\s+/).filter((t) => t !== '');
     const name = tokens.shift();
     if (name === undefined) continue;
-    out.set(name.toLowerCase(), tokens);
+    const key = name.toLowerCase();
+    // CSP'de bir yönerge tekrarlanırsa tarayıcı İLKİNİ uygular, sonrakileri
+    // yok sayar. Son yazanı kazanan yapmak, gerçekte uygulanan politikanın
+    // tersini değerlendirmek demektir.
+    if (!out.has(key)) out.set(key, tokens);
   }
   return out;
 }
@@ -54,33 +58,65 @@ function sourceOf(path: string): HeaderSource {
 }
 
 /**
- * Bir header adının değerini, adın hemen ardındaki metinden okur. Dört biçim
- * kapsanır ve hepsi metin düzeyindedir — hiçbir yapılandırma dosyası
- * çalıştırılmaz (spec §6.1).
+ * Bir header adının değerini, adın hemen ardındaki metinden okur. Tırnaklı
+ * dört biçim `after` penceresine karşı denenir; tırnaksız `_headers` biçimi
+ * ayrıca satırın tamamına (`restOfLine`) karşı denenir çünkü sabit 600
+ * karakterlik pencere uzun, çok kaynaklı CSP değerlerini sessizce keser.
+ * Hepsi metin düzeyindedir — hiçbir yapılandırma dosyası çalıştırılmaz
+ * (spec §6.1).
  */
-const VALUE_PATTERNS: readonly RegExp[] = [
+const QUOTED_VALUE_PATTERNS: readonly RegExp[] = [
   /^["']?\s*,\s*["']?value["']?\s*:\s*(["'`])([\s\S]*?)\1/,   // { key: 'X', value: 'v' }
   /^["']?\s*,\s*(["'`])([\s\S]*?)\1\s*\)/,                     // .set('X', 'v')
   /^["']?\s*:\s*(["'`])([\s\S]*?)\1/,                          // 'X': 'v'
   /^["']?\s*=\s*(["'`])([\s\S]*?)\1/,                          // X = "v"   (toml)
-  /^\s*:[ \t]*([^\r\n]+)/,                                      // X: v      (_headers)
 ];
+
+const BARE_VALUE_PATTERN = /^\s*:[ \t]*([^\r\n]+)/;          // X: v      (_headers)
 
 const NAME_BOUNDARY = /[A-Za-z0-9-]/;
 
-function readValue(after: string): string | undefined {
-  for (const pattern of VALUE_PATTERNS) {
+/**
+ * Bir header adı, yalnızca bildirimin geçebileceği yerde sayılmalıdır — değerin
+ * geçtiği yerde değil. Aksi hâlde bir CSP değerinin içindeki
+ * `report-uri /x-frame-options` metni, X-Frame-Options'ı "tanımlı ama
+ * okunamıyor" diye kaydettirir; Task 8 bunu meşru helmet durumuyla
+ * karıştırıp gerçekten eksik olan korumayı sessizce geçer.
+ *
+ * Ad, önünde bir bildirim sınırı (satır başı, `(`, `,`, `{`, `[`, `:`, `;`)
+ * ve ardında bir değer başlatıcı (`,`, `:`, `=`, `)`) olduğunda sayılır;
+ * her iki tarafta tek bir tırnak atlanabilir.
+ */
+const DECLARATION_BEFORE = /(?:^|[(,{\[:;\n])\s*["'`]?\s*$/;
+const VALUE_INTRODUCER_AFTER = /^["'`]?\s*[,:=)]/;
+
+function readValue(after: string, restOfLine: string): string | undefined {
+  for (const pattern of QUOTED_VALUE_PATTERNS) {
     const match = pattern.exec(after);
     if (match === null) continue;
     const captured = match[2] ?? match[1];
     if (captured === undefined) continue;
     const value = captured.trim();
+    // Çözülmemiş şablon değişkeni taşıyan bir değer, tarayıcının göreceği değer
+    // değildir. `undefined` dönmek — "tanımlı ama okunamıyor" — burada dürüst
+    // olan tek cevaptır; uydurulmuş bir dize rapora gerçek politikaymış gibi girer.
+    if (value.includes('${')) return undefined;
     if (value !== '') return value;
+  }
+  const bareMatch = BARE_VALUE_PATTERN.exec(restOfLine);
+  if (bareMatch !== null) {
+    const captured = bareMatch[1];
+    if (captured !== undefined) {
+      const value = captured.trim();
+      if (value.includes('${')) return undefined;
+      if (value !== '') return value;
+    }
   }
   return undefined;
 }
 
 const HELMET_CALL = /\bhelmet\s*\(/;
+const HELMET_IMPORT = /(?:from\s+['"]helmet['"]|require\(\s*['"]helmet['"]\s*\))/;
 
 /** helmet'in varsayılan olarak yerleştirdiği header'lar. Değerleri okunamaz. */
 const HELMET_DEFAULTS: readonly HeaderName[] = [
@@ -96,11 +132,10 @@ export function extractHeaders(files: readonly ScannedFile[]): Map<HeaderName, H
 
   function record(hit: HeaderHit): void {
     const existing = hits.get(hit.name);
-    // Değeri olan bir tespit, değeri olmayana tercih edilir: bir kuralın
-    // CSP'yi denetleyebilmesi için değerini okuyabilmesi gerekir.
-    if (existing === undefined || (existing.value === undefined && hit.value !== undefined)) {
-      hits.set(hit.name, hit);
-    }
+    // Değeri olan tespit, değeri olmayana her zaman tercih edilir. İki değerli
+    // tespit arasında SONUNCUSU kazanır: `setHeader` semantiği budur ve
+    // yapılandırma dizilerinde de sonraki giriş öncekini ezer.
+    if (existing === undefined || hit.value !== undefined) hits.set(hit.name, hit);
   }
 
   for (const file of files) {
@@ -118,13 +153,26 @@ export function extractHeaders(files: readonly ScannedFile[]): Map<HeaderName, H
         if (index < 0) break;
         from = index + name.length;
 
-        const before = file.source[index - 1];
-        const after = file.source[index + name.length];
-        if (before !== undefined && NAME_BOUNDARY.test(before)) continue;
+        const beforeChar = file.source[index - 1];
+        const afterChar = file.source[index + name.length];
+        if (beforeChar !== undefined && NAME_BOUNDARY.test(beforeChar)) continue;
         // `Content-Security-Policy-Report-Only` uygulayıcı header değildir.
-        if (after !== undefined && NAME_BOUNDARY.test(after)) continue;
+        if (afterChar !== undefined && NAME_BOUNDARY.test(afterChar)) continue;
 
-        const value = readValue(file.source.slice(index + name.length, index + name.length + 600));
+        const before = file.source.slice(Math.max(0, index - 40), index);
+        const afterName = file.source.slice(index + name.length, index + name.length + 8);
+        if (!DECLARATION_BEFORE.test(before)) continue;
+        if (!VALUE_INTRODUCER_AFTER.test(afterName)) continue;
+
+        const lineEnd = file.source.indexOf('\n', index);
+        const restOfLine = file.source.slice(
+          index + name.length,
+          lineEnd < 0 ? file.source.length : lineEnd,
+        );
+        const value = readValue(
+          file.source.slice(index + name.length, index + name.length + 600),
+          restOfLine,
+        );
         const hit: HeaderHit = {
           name,
           file: file.path,
@@ -136,7 +184,7 @@ export function extractHeaders(files: readonly ScannedFile[]): Map<HeaderName, H
       }
     }
 
-    if (HELMET_CALL.test(file.source)) {
+    if (HELMET_CALL.test(file.source) && HELMET_IMPORT.test(file.source)) {
       const index = file.source.search(HELMET_CALL);
       for (const name of HELMET_DEFAULTS) {
         record({ name, file: file.path, line: lineNumberAt(file.source, index), source: 'helmet' });
