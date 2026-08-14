@@ -12,12 +12,15 @@ function run(files: ScannedFile[], ruleId?: string) {
 
 describe('secret/hardcoded-api-key', () => {
   it('flags a Stripe live key in source', () => {
-    const f = run([{ path: 'src/pay.ts', source: "const k = 'sk_live_51HABCDEFGHIJKLMN';" }],
+    const secret = 'sk_live_51HABCDEFGHIJKLMN';
+    const f = run([{ path: 'src/pay.ts', source: `const k = '${secret}';` }],
       'secret/hardcoded-api-key');
     expect(f).toHaveLength(1);
     expect(f[0]!.severity).toBe('critical');
     expect(f[0]!.confidence).toBe('certain');
-    expect(f[0]!.evidence[0].excerpt).not.toContain('GHIJKLMN');
+    expect(f[0]!.evidence[0].excerpt).not.toContain(secret);
+    expect(f[0]!.evidence[0].excerpt).not.toContain(secret.slice(10));
+    expect(f[0]!.evidence[0].excerpt).toContain(secret.slice(0, 10));
   });
 
   it('flags a long literal assigned to a secret-named variable', () => {
@@ -157,10 +160,12 @@ describe('evidence never carries the secret it reports', () => {
   });
 
   it('still shows a readable vendor prefix for a recognised provider key', () => {
-    const f = run([{ path: 'src/a.ts', source: "const k = 'sk_live_51HABCDEFGHIJKLMN';" }],
+    const secret = 'sk_live_51HABCDEFGHIJKLMN';
+    const f = run([{ path: 'src/a.ts', source: `const k = '${secret}';` }],
       'secret/hardcoded-api-key');
-    expect(f[0]!.evidence[0].excerpt).toContain('sk_live_51');
-    expect(f[0]!.evidence[0].excerpt).not.toContain('GHIJKLMN');
+    expect(f[0]!.evidence[0].excerpt).toContain(secret.slice(0, 10));
+    expect(f[0]!.evidence[0].excerpt).not.toContain(secret);
+    expect(f[0]!.evidence[0].excerpt).not.toContain(secret.slice(10));
   });
 });
 

@@ -107,6 +107,35 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
       'config/cookie-missing-secure-httponly-samesite');
     expect(f).toHaveLength(1);
     expect(f[0]!.evidence[0].note).toContain('sameSite');
+    expect(f[0]!.evidence[0].note).not.toContain('httpOnly');
+    expect(f[0]!.evidence[0].note).not.toContain('secure');
+  });
+
+  // ── fix round 2, C1: `cookies().set(` must locate the ARGUMENT list's paren,
+  // not the empty `()` pair inside `cookies()`; and every write-site spelling
+  // must be recognised by both positive and negative fixtures. ──
+  describe.each([
+    ['res.cookie', (body: string) => `res.cookie('session', token, ${body});`],
+    ['reply.cookie', (body: string) => `reply.cookie('session', token, ${body});`],
+    ['cookies().set', (body: string) => `cookies().set('session', token, ${body});`],
+    ['cookieStore.set', (body: string) => `cookieStore.set('session', token, ${body});`],
+    ['res.cookies.set', (body: string) => `res.cookies.set('session', token, ${body});`],
+    ['response.cookies.set', (body: string) => `response.cookies.set('session', token, ${body});`],
+    ['setCookie', (body: string) => `setCookie('session', token, ${body});`],
+  ] as const)('%s(...)', (_name, build) => {
+    it('does not flag when all three flags are present', () => {
+      const f = run([{ path: 'src/auth.ts', source:
+        build("{ httpOnly: true, secure: true, sameSite: 'lax' }") }],
+        'config/cookie-missing-secure-httponly-samesite');
+      expect(f).toHaveLength(0);
+    });
+
+    it('flags when no flags are present', () => {
+      const f = run([{ path: 'src/auth.ts', source:
+        build('{ maxAge: 3600 }') }],
+        'config/cookie-missing-secure-httponly-samesite');
+      expect(f).toHaveLength(1);
+    });
   });
 
   it('flags a raw Set-Cookie header string without flags', () => {

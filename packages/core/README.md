@@ -7,6 +7,11 @@ kütüphanedir; kurallar ayrıştırıcı (parser) gerektirmez ve doğrudan meti
 ağ isteği gibi ek bağımlılıklar taşımaz ve tek başına kullanılmak üzere tasarlanmamıştır; onun yerine
 `saglitzsecure` (CLI + MCP sunucusu) ve `saglitzdesign-mcp` tarafından gömülür.
 
+Bu sürüm **şunları kapsamaz**: keşif katmanı (`discovery.ts`) yalnızca kendi tanıdığı uzantı ve
+dosya adlarını okur — Python, Go, Ruby, PHP, Java gibi diğer dillerdeki kaynaklar bu sürümde hiç
+taranmaz. Kurallar dil bağımsızdır ama keşif katmanı bunları hiçbir zaman kurallara ulaştırmaz; bir
+projede bulgu çıkmaması, o projenin bu dillerden birinde yazıldığı durumda "temiz" anlamına gelmez.
+
 ## Lisans
 
 MIT — bkz. [`LICENSE`](./LICENSE).

@@ -1,7 +1,8 @@
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { countBySeverity, type ScanReport } from '@saglitz/security-core';
+import { describe, expect, it, vi } from 'vitest';
 import { runCli } from '../src/cli.js';
 
 async function project(files: Record<string, string>): Promise<string> {
@@ -73,6 +74,70 @@ describe('runCli scan', () => {
   it('exits 2 on an unknown command rather than doing nothing quietly', async () => {
     const sink = capture();
     expect(await runCli(['frobnicate'], sink.write)).toBe(2);
+  });
+
+  // ── fix round 2, C3: a crashed rule is a tool error (exit 2), not a clean scan ──
+  it('exits 2 when a rule threw, even with zero findings and a low --fail-on', async () => {
+    vi.resetModules();
+    const brokenReport: ScanReport = {
+      scanId: 'scan_0000000000000000',
+      tool: { name: 'saglitzsecure', version: '0.1.0' },
+      startedAt: new Date().toISOString(),
+      root: '/tmp/does-not-matter',
+      project: { root: '/tmp/does-not-matter', kinds: ['web'], framework: [] },
+      findings: [],
+      counts: countBySeverity([]),
+      coverage: {
+        scannedFileCount: 3,
+        skipped: [],
+        rulesNotRun: [{ ruleId: 'headers/csp-missing', reason: 'threw', message: 'boom' }],
+        ranRuleIds: [],
+        notes: [],
+      },
+    };
+    vi.doMock('../src/scan.js', () => ({
+      VERSION: '0.1.0',
+      scanProject: async () => brokenReport,
+    }));
+    const { runCli: runCliWithBrokenScan } = await import('../src/cli.js');
+    const sink = capture();
+    const code = await runCliWithBrokenScan(
+      ['scan', '/tmp/does-not-matter', '--fail-on', 'info', '--no-cache'], sink.write);
+    expect(code).toBe(2);
+    expect(sink.out.join('\n')).toContain('headers/csp-missing');
+    vi.doUnmock('../src/scan.js');
+    vi.resetModules();
+  });
+
+  it('exits per the normal threshold when the only diagnostic is missing-capability', async () => {
+    vi.resetModules();
+    const scopedReport: ScanReport = {
+      scanId: 'scan_0000000000000001',
+      tool: { name: 'saglitzsecure', version: '0.1.0' },
+      startedAt: new Date().toISOString(),
+      root: '/tmp/does-not-matter',
+      project: { root: '/tmp/does-not-matter', kinds: ['web'], framework: [] },
+      findings: [],
+      counts: countBySeverity([]),
+      coverage: {
+        scannedFileCount: 3,
+        skipped: [],
+        rulesNotRun: [{ ruleId: 'headers/csp-missing', reason: 'missing-capability', message: 'ir yok' }],
+        ranRuleIds: [],
+        notes: [],
+      },
+    };
+    vi.doMock('../src/scan.js', () => ({
+      VERSION: '0.1.0',
+      scanProject: async () => scopedReport,
+    }));
+    const { runCli: runCliWithScopedScan } = await import('../src/cli.js');
+    const sink = capture();
+    const code = await runCliWithScopedScan(
+      ['scan', '/tmp/does-not-matter', '--fail-on', 'high', '--no-cache'], sink.write);
+    expect(code).toBe(0);
+    vi.doUnmock('../src/scan.js');
+    vi.resetModules();
   });
 });
 

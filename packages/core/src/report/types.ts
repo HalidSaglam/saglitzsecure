@@ -18,6 +18,7 @@ export interface CoverageStatement {
   scannedFileCount: number;
   skipped: SkippedFile[];
   rulesNotRun: RuleDiagnostic[];
+  ranRuleIds: string[];
   notes: string[];
 }
 
@@ -57,4 +58,13 @@ export function exitCodeFor(report: ScanReport, opts: ExitCodeOptions): 0 | 1 {
     if (SEVERITY_ORDER.indexOf(f.severity) >= threshold) return 1;
   }
   return 0;
+}
+
+/**
+ * Bir kuralın çökmesi bir araç hatasıdır: o alan denetlenmemiştir ve sonucu
+ * "temiz" sayılamaz. `missing-capability` ise aracın dürüstçe "bu sürümde yok"
+ * demesidir — beklenen bir kapsam daralması, hata değil.
+ */
+export function hasRuleFailure(report: ScanReport): boolean {
+  return report.coverage.rulesNotRun.some((d) => d.reason === 'threw');
 }

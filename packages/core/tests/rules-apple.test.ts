@@ -114,4 +114,39 @@ describe('apple/missing-usage-description', () => {
     expect(run([{ path: 'MyApp/Camera.swift', source: 'let d = AVCaptureDevice.default(for: .video)' }],
       'apple/missing-usage-description').findings).toHaveLength(0);
   });
+
+  // ── fix round 2, I2: locality — one target's declaration must not silence
+  // another target's undeclared use, the same defect fixed for lockfiles
+  // in deps.ts's isCoveredByLockfile. ──
+  it('flags an extension target using a permission-gated API when only a DIFFERENT target declares the key', () => {
+    const f = run([
+      { path: 'MyApp/Info.plist', source: `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Profil fotoğrafı çekmek için kameraya erişiyoruz.</string>
+</dict>
+</plist>
+` },
+      { path: 'AppExt/Info.plist', source: `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>AppExt</string>
+</dict>
+</plist>
+` },
+      { path: 'AppExt/Camera.swift', source: 'let d = AVCaptureDevice.default(for: .video)' },
+    ], 'apple/missing-usage-description').findings;
+    expect(f).toHaveLength(1);
+    expect(f[0]!.evidence[0].file).toBe('AppExt/Camera.swift');
+    expect(f[0]!.title).toContain('kamera izni');
+  });
+
+  it('does not flag the single-target case where the API and its key live under the same plist', () => {
+    expect(run([
+      plist('	<key>NSCameraUsageDescription</key>\n	<string>Fotoğraf çekmek için.</string>'),
+      { path: 'MyApp/Camera.swift', source: 'let d = AVCaptureDevice.default(for: .video)' },
+    ], 'apple/missing-usage-description').findings).toHaveLength(0);
+  });
 });

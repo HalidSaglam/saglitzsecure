@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import {
-  exitCodeFor, ruleById, toJson, toMarkdown, toSarif, type Severity,
+  exitCodeFor, hasRuleFailure, ruleById, toJson, toMarkdown, toSarif, type Severity,
 } from '@saglitz/security-core';
 import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR } from './knowledge.js';
 import { scanProject } from './scan.js';
@@ -61,6 +61,16 @@ async function scanCommand(argv: string[], write: Write): Promise<0 | 1 | 2> {
     default:
       write(`Hata: bilinmeyen --format değeri: ${String(values.format)}`);
       return 2;
+  }
+
+  // Bir kuralın çökmesi araç hatasıdır: o alan denetlenmemiştir ve "temiz"
+  // sayılamaz. Bu, bulgu eşiğinden bağımsız olarak exit 2 döner (spec §9).
+  if (hasRuleFailure(report)) {
+    const failed = report.coverage.rulesNotRun
+      .filter((d) => d.reason === 'threw')
+      .map((d) => d.ruleId);
+    write(`Hata: şu kurallar çöktü ve o alanlar denetlenmedi: ${failed.join(', ')}`);
+    return 2;
   }
 
   return exitCodeFor(report, {

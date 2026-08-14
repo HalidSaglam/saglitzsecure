@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { countBySeverity, exitCodeFor, STANDING_COVERAGE_NOTES, type ScanReport } from '../src/report/types.js';
+import {
+  countBySeverity, exitCodeFor, hasRuleFailure, STANDING_COVERAGE_NOTES, type ScanReport,
+} from '../src/report/types.js';
 import { toJson } from '../src/report/json.js';
 import { toMarkdown } from '../src/report/markdown.js';
 import { ASVS_VERSION } from '../src/types.js';
@@ -34,6 +36,7 @@ function report(findings: Finding[]): ScanReport {
       scannedFileCount: 12,
       skipped: [{ path: 'big.ts', reason: 'Dosya boyut sınırını aşıyor.' }],
       rulesNotRun: [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'ir yok' }],
+      ranRuleIds: ['secret/hardcoded-api-key'],
       notes: ['Bu denetim ağ isteği yapmaz.'],
     },
   };
@@ -67,6 +70,25 @@ describe('exitCodeFor', () => {
 
   it('returns 0 for an empty report', () => {
     expect(exitCodeFor(report([]), { failOn: 'low' })).toBe(0);
+  });
+});
+
+// ── fix round 2, C3: a rule that threw is a tool error, not a clean result ──
+describe('hasRuleFailure', () => {
+  it('is true when a diagnostic reports a rule that threw', () => {
+    const r = report([]);
+    r.coverage.rulesNotRun = [{ ruleId: 'a/broken', reason: 'threw', message: 'boom' }];
+    expect(hasRuleFailure(r)).toBe(true);
+  });
+
+  it('is false when diagnostics are only missing-capability — an honest scope limit, not an error', () => {
+    const r = report([]);
+    r.coverage.rulesNotRun = [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'ir yok' }];
+    expect(hasRuleFailure(r)).toBe(false);
+  });
+
+  it('is false when there are no diagnostics at all', () => {
+    expect(hasRuleFailure(report([]))).toBe(false);
   });
 });
 
@@ -123,5 +145,25 @@ describe('toMarkdown', () => {
     const md = toMarkdown(report([]));
     expect(md).toContain('Çalıştırılamayan kurallar');
     expect(md).toContain('denetlenmemiştir, temiz değildir');
+  });
+
+  // ── fix round 2, I3: the coverage statement must say which rules actually ran ──
+  it('renders how many rules ran out of the total registered rules', () => {
+    const md = toMarkdown(report([]));
+    expect(md).toContain('Çalıştırılan kural sayısı: 1 / 15');
+  });
+
+  // ── fix round 2, C2: a zero-file scan must not read as a clean bill of health ──
+  it('leads with a "nothing was read" warning when scannedFileCount is zero', () => {
+    const r = report([]);
+    r.coverage.scannedFileCount = 0;
+    r.coverage.ranRuleIds = [];
+    const md = toMarkdown(r);
+    expect(md).toContain('Hiçbir dosya okunmadı');
+  });
+
+  it('does not show the "nothing was read" warning when files were scanned', () => {
+    const md = toMarkdown(report([]));
+    expect(md).not.toContain('Hiçbir dosya okunmadı');
   });
 });

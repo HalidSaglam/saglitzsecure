@@ -143,11 +143,13 @@ const cspUnsafeInline: Rule = {
     // bilinçli bir geri düşüş kalıbıdır.
     if (directive.some((token) => NEUTRALISES_UNSAFE_INLINE.test(token))) return;
 
-    const file = ctx.files.find((f) => f.path === hit.file);
-    const evidence = file === undefined
-      ? { file: hit.file, line: hit.line, excerpt: hit.value }
-      : evidenceAt(hit.file, file.source, indexOfLine(file.source, hit.line),
-        "Bu politika satır içi script çalıştırılmasına izin veriyor.");
+    // `extractHeaders` `file` alanını yalnızca `ctx.files` üzerinden doldurur,
+    // bu yüzden burada bir bulma başarısızlığı yaşanamaz — ve görülemedi diye
+    // ham `hit.value`'yu maskesiz basan bir yedek yola hiç gerek yok. Tek yol,
+    // tek maskeleme noktasından (`evidenceAt`) geçer.
+    const file = ctx.files.find((f) => f.path === hit.file)!;
+    const evidence = evidenceAt(hit.file, file.source, indexOfLine(file.source, hit.line),
+      "Bu politika satır içi script çalıştırılmasına izin veriyor.");
 
     ctx.report({
       ruleId: cspUnsafeInline.id,

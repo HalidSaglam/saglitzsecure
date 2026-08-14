@@ -95,6 +95,31 @@ export const PERMISSION_APIS: ReadonlyArray<{ api: RegExp; key: string; label: s
 
 const PLACEHOLDER_DESCRIPTION = /^(?:|todo|tbd|xxx+|\.{2,}|description|açıklama|placeholder|n\/a|-)$/i;
 
+/**
+ * Bir Swift dosyasının dizininden köke doğru yürüyerek KAPSAYAN en yakın
+ * `Info.plist`'i arar — `deps.ts`'teki `isCoveredByLockfile` ile aynı yerellik
+ * modeli. Tüm depodaki bildirilen anahtarları birleştirmek, bir uygulama
+ * hedefinin bildirdiği `NSCameraUsageDescription`'ın, kendi `Info.plist`'inde
+ * hiçbir şey bildirmeyen bir eklenti hedefini susturmasına yol açar.
+ *
+ * Bir Swift dosyasının üstünde hiç `Info.plist` yoksa `undefined` döner: bu
+ * bir bulgu değil, kapsam sınırıdır — mevcut davranış korunur.
+ */
+function nearestDeclaredKeys(
+  swiftPath: string,
+  plistDeclaredByDir: ReadonlyMap<string, ReadonlySet<string>>,
+): ReadonlySet<string> | undefined {
+  const parts = swiftPath.split('/');
+  parts.pop();
+  for (;;) {
+    const dir = parts.join('/');
+    const declared = plistDeclaredByDir.get(dir);
+    if (declared !== undefined) return declared;
+    if (parts.length === 0) return undefined;
+    parts.pop();
+  }
+}
+
 const missingUsageDescription: Rule = {
   id: 'apple/missing-usage-description',
   title: 'İzin gerekçesi eksik veya anlamsız',
@@ -109,7 +134,8 @@ const missingUsageDescription: Rule = {
     // bulgu değil, bir kapsam sınırıdır.
     if (plists.length === 0) return;
 
-    const declared = new Set<string>();
+    /** Her `Info.plist`'in kendi dizininde bildirdiği izin anahtarları. */
+    const declaredByDir = new Map<string, Set<string>>();
 
     for (const file of plists) {
       const result = parsePlist(file.source);
@@ -118,6 +144,12 @@ const missingUsageDescription: Rule = {
         continue;
       }
       const parsed = result;
+
+      const parts = file.path.split('/');
+      parts.pop();
+      const dir = parts.join('/');
+      const declared = declaredByDir.get(dir) ?? new Set<string>();
+      declaredByDir.set(dir, declared);
 
       for (const [key, value] of Object.entries(parsed.value)) {
         if (!/^NS\w+UsageDescription$/.test(key)) continue;
@@ -145,9 +177,15 @@ const missingUsageDescription: Rule = {
 
     const swift = ctx.files.filter((f) => f.path.endsWith('.swift'));
     for (const entry of PERMISSION_APIS) {
-      if (declared.has(entry.key)) continue;
       const using = swift.find((f) => entry.api.test(f.source));
       if (using === undefined) continue;
+
+      // En yakın kapsayan Info.plist'e bakılır — depodaki BAŞKA bir hedefin
+      // bildirimi bu hedefi susturamaz. Üstünde hiç Info.plist yoksa bu bir
+      // kapsam sınırıdır, bildirilmez.
+      const nearest = nearestDeclaredKeys(using.path, declaredByDir);
+      if (nearest === undefined) continue;
+      if (nearest.has(entry.key)) continue;
 
       const at = using.source.search(entry.api);
       ctx.report({

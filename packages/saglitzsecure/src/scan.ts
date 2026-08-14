@@ -47,6 +47,7 @@ export async function scanProject(options: ScanOptions): Promise<ScanReport> {
       scannedFileCount: discovery.files.length,
       skipped: discovery.skipped,
       rulesNotRun: run.diagnostics,
+      ranRuleIds: run.ranRuleIds,
       notes: [...STANDING_COVERAGE_NOTES, ...DISCOVERY_LIMITATIONS],
     },
   };

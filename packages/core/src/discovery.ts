@@ -8,17 +8,6 @@ export interface DiscoveryResult {
   skipped: SkippedFile[];
 }
 
-/**
- * Bu keşif katmanının bilinçli sınırları. Rapordaki kapsama beyanına
- * doğrudan yazılırlar (spec §9): aracın neyi göremediğini kullanıcı
- * raporu okurken bilmelidir, kaynak koda bakarak keşfetmemelidir.
- */
-export const DISCOVERY_LIMITATIONS: readonly string[] = [
-  'Sembolik bağlantılar izlenmez.',
-  '`.gitignore` desteği yaklaşıktır: yorumlar, olumsuzlama (`!`), dizin eki (`/`) ve `*`/`**` joker karakterleri işlenir; iç içe `.gitignore` dosyaları ve `.git/info/exclude` okunmaz.',
-  'İkili dosyalar okunmaz.',
-];
-
 const ALWAYS_EXCLUDED = new Set([
   'node_modules', '.git', 'dist', 'build', '.next', '.build', '.turbo',
   'Pods', 'DerivedData', 'coverage', 'vendor', '.saglitzsecure', '.svelte-kit',
@@ -32,6 +21,18 @@ const SCANNED_EXTENSIONS = new Set([
 const SCANNED_FILENAMES = new Set([
   '_headers', 'Dockerfile', '.npmrc', '.gitignore', 'Procfile',
 ]);
+
+/**
+ * Bu keşif katmanının bilinçli sınırları. Rapordaki kapsama beyanına
+ * doğrudan yazılırlar (spec §9): aracın neyi göremediğini kullanıcı
+ * raporu okurken bilmelidir, kaynak koda bakarak keşfetmemelidir.
+ */
+export const DISCOVERY_LIMITATIONS: readonly string[] = [
+  'Sembolik bağlantılar izlenmez.',
+  '`.gitignore` desteği yaklaşıktır: yorumlar, olumsuzlama (`!`), dizin eki (`/`) ve `*`/`**` joker karakterleri işlenir; iç içe `.gitignore` dosyaları ve `.git/info/exclude` okunmaz.',
+  'İkili dosyalar okunmaz.',
+  `Yalnızca şu uzantılar okunur: ${[...SCANNED_EXTENSIONS].sort().join(', ')}. Python, Go, Ruby, PHP, Java gibi diğer dillerdeki kaynaklar bu sürümde hiç incelenmez — bulgu çıkmaması o dosyaların temiz olduğu anlamına gelmez.`,
+];
 
 const DEFAULT_MAX_FILE_BYTES = 512_000;
 

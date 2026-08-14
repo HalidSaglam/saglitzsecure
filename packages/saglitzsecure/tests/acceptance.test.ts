@@ -42,14 +42,18 @@ describe('acceptance: a real Next.js project', () => {
     const report = await scanProject({ root: NEXT_APP });
     const markdown = toMarkdown(report);
     const surfaces = [JSON.stringify(report), toSarif(report), markdown];
+    const secret = 'sk_live_51HABCDEFGHIJKLMNOPQR';
     for (const surface of surfaces) {
-      expect(surface).not.toContain('HIJKLMNOPQR');
-      expect(surface).not.toContain('sk_live_51HABCDEFGHIJKLMNOPQR');
+      // Tam sır asla görünmemeli — ve KORUNAN ÖNEKTEN SONRASI da asla,
+      // sadece kuyruk alt dizesi değil (mutation-tested: 29 karakterden
+      // 28'ini tutmak eskiden bu testi geçiyordu).
+      expect(surface).not.toContain(secret);
+      expect(surface).not.toContain(secret.slice(10));
     }
     // Masking must not go the other way either: the report is useless if it
     // redacts everything, so the finding needs to stay identifiable by its
     // masked prefix even though the full secret never appears.
-    expect(markdown).toContain('sk_live_51');
+    expect(markdown).toContain(secret.slice(0, 10));
   });
 
   it('ends with a coverage statement', async () => {

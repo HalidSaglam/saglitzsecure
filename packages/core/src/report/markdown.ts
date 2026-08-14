@@ -1,5 +1,6 @@
 import type { Finding, Severity } from '../types.js';
 import { ASVS_VERSION, SEVERITY_ORDER } from '../types.js';
+import { allRules } from '../rules/index.js';
 import type { ScanReport } from './types.js';
 
 function bySeverityDescending(a: Finding, b: Finding): number {
@@ -21,6 +22,15 @@ export function toMarkdown(report: ScanReport): string {
   lines.push(`Proje: ${report.project.kinds.join(', ') || 'tespit edilemedi'}` +
     (report.project.framework.length > 0 ? ` (${report.project.framework.join(', ')})` : ''));
   lines.push('', severityLine(report.counts), '');
+
+  if (report.coverage.scannedFileCount === 0) {
+    lines.push(
+      '> **Hiçbir dosya okunmadı.** Bu tarama hiçbir kaynak dosyayı incelemedi; aşağıdaki',
+      '> sonuç bir güvenlik değerlendirmesi değildir. Kapsama beyanındaki uzantı listesine',
+      '> bakın — projeniz bu sürümün okuduğu dillerden birini kullanmıyor olabilir.',
+      '',
+    );
+  }
 
   if (report.findings.length === 0) {
     lines.push('**Bulgu yok.** Bu, çalıştırılan kuralların hiçbirinin tetiklenmediği');
@@ -46,6 +56,10 @@ export function toMarkdown(report: ScanReport): string {
 
   lines.push('## Kapsama beyanı', '');
   lines.push(`Okunan dosya sayısı: ${report.coverage.scannedFileCount}`, '');
+  lines.push(
+    `Çalıştırılan kural sayısı: ${report.coverage.ranRuleIds.length} / ${allRules.length}`,
+    '',
+  );
 
   if (report.coverage.skipped.length > 0) {
     lines.push('**Atlanan dosyalar:**');

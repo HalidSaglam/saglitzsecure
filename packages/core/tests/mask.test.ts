@@ -3,22 +3,34 @@ import { maskSecrets } from '../src/mask.js';
 
 describe('maskSecrets', () => {
   it('masks a Stripe live key but keeps a readable prefix', () => {
-    const out = maskSecrets("const k = 'sk_live_51HABCDEFGHIJKLMNOP';");
-    expect(out).toContain('sk_live_51');
-    expect(out).not.toContain('HIJKLMNOP');
-    expect(out).toContain('***');
+    const secret = 'sk_live_51HABCDEFGHIJKLMNOP';
+    const out = maskSecrets(`const k = '${secret}';`);
+    expect(out).not.toContain(secret);
+    expect(out).not.toContain(secret.slice(10));
+    expect(out).toContain(secret.slice(0, 10));
   });
 
-  it('masks GitHub, AWS, Google and Slack tokens', () => {
-    expect(maskSecrets('ghp_abcdefghijklmnopqrstuvwxyz01')).toContain('***');
-    expect(maskSecrets('AKIAIOSFODNN7EXAMPLE')).toContain('***');
-    expect(maskSecrets('AIzaSyA1bC2dE3fG4hI5jK6lM7nO8pQ9rS0tU')).toContain('***');
-    expect(maskSecrets('xoxb-1234567890-abcdefghij')).toContain('***');
+  // ── fix round 2, C4: `toContain('***')` alone passes even when the whole
+  // secret plus a decorative `***` is present. Assert what is kept AND what
+  // is gone, not just that a mask marker exists somewhere in the output. ──
+  it.each([
+    ['GitHub', 'ghp_abcdefghijklmnopqrstuvwxyz01'],
+    ['AWS', 'AKIAIOSFODNN7EXAMPLE'],
+    ['Google', 'AIzaSyA1bC2dE3fG4hI5jK6lM7nO8pQ9rS0tU'],
+    ['Slack', 'xoxb-1234567890-abcdefghij'],
+  ] as const)('masks a %s token, keeping only the first 10 characters', (_vendor, secret) => {
+    const out = maskSecrets(secret);
+    expect(out).not.toContain(secret);
+    expect(out).not.toContain(secret.slice(10));
+    expect(out).toContain(secret.slice(0, 10));
   });
 
   it('masks a JWT', () => {
     const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r';
-    expect(maskSecrets(jwt)).not.toContain('dBjftJeZ4CVPmB92K27uhbUJU1p1r');
+    const out = maskSecrets(jwt);
+    expect(out).not.toContain(jwt);
+    expect(out).not.toContain(jwt.slice(10));
+    expect(out).toContain(jwt.slice(0, 10));
   });
 
   it('collapses a PEM private key block', () => {

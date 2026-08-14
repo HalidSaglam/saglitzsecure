@@ -2,7 +2,7 @@ import { chmod, mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { detectProject, discover, isIgnored, parseGitignore } from '../src/discovery.js';
+import { DISCOVERY_LIMITATIONS, detectProject, discover, isIgnored, parseGitignore } from '../src/discovery.js';
 
 async function fixture(files: Record<string, string>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'sgs-'));
@@ -87,7 +87,30 @@ describe('detectProject', () => {
   });
 });
 
+// ── fix round 2, C2: the extension gate is invisible unless the coverage
+// statement names what it actually reads. ──
+describe('DISCOVERY_LIMITATIONS', () => {
+  it('names the scanned extensions and warns other languages are never inspected', () => {
+    const note = DISCOVERY_LIMITATIONS.find((n) => n.includes('Python'));
+    expect(note).toBeDefined();
+    expect(note).toContain('.ts');
+    expect(note).toContain('Go');
+    expect(note).toContain('Ruby');
+  });
+});
+
 describe('discover', () => {
+  it('yields zero files (not a silent drop) for a project written in an unscanned language', async () => {
+    const root = await fixture({
+      'settings.py': "SECRET_KEY = 'x'\n",
+      'app.go': 'package main\n',
+    });
+    const result = await discover(root);
+    expect(result.files).toHaveLength(0);
+    expect(result.skipped).toHaveLength(0);
+  });
+
+
   it('reads source files and excludes node_modules', async () => {
     const root = await fixture({
       'package.json': '{"name":"x"}',

@@ -11,7 +11,8 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "tsc --build",
-    "prepack": "node -e \"const {cpSync}=require('node:fs');cpSync('../../knowledge','knowledge',{recursive:true});cpSync('../../skills','skills',{recursive:true})\""
+    "prepack": "node -e \"const {cpSync}=require('node:fs');cpSync('../../knowledge','knowledge',{recursive:true});cpSync('../../skills','skills',{recursive:true})\"",
+    "postpack": "node -e \"const {rmSync}=require('node:fs');rmSync('knowledge',{recursive:true,force:true});rmSync('skills',{recursive:true,force:true})\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

@@ -70,7 +70,7 @@ const corsWildcardWithCredentials: Rule = {
 };
 
 const COOKIE_WRITE =
-  /\b(?:res|reply|response)\.cookie\s*\(|\bcookies\(\)\.set\s*\(|\bcookieStore\.set\s*\(|\bresponse\.cookies\.set\s*\(|\bsetCookie\s*\(/g;
+  /\b(?:res|reply|response)\.cookie\s*\(|\bcookies\(\)\.set\s*\(|\bcookieStore\.set\s*\(|\b(?:res|reply|response)\.cookies\.set\s*\(|\bsetCookie\s*\(/g;
 
 const SET_COOKIE_HEADER = /['"]Set-Cookie['"]\s*,/g;
 
@@ -145,8 +145,12 @@ const cookieFlags: Rule = {
       COOKIE_WRITE.lastIndex = 0;
       let write: RegExpExecArray | null;
       while ((write = COOKIE_WRITE.exec(file.source)) !== null) {
-        const paren = file.source.indexOf('(', write.index);
-        if (paren < 0) continue;
+        // Her alternatif kendi `(` işaretiyle biter; eşleşmenin son karakteri
+        // doğrudan çağrının açılış parantezidir. `indexOf` ile aramak,
+        // `cookies()` gibi eşleşme İÇİNDE boş bir parantez çifti taşıyan
+        // yazımlarda o boş çifti yakalar — bu yüzden konumu eşleşmenin
+        // kendisinden türetiyoruz.
+        const paren = write.index + write[0].length - 1;
         const slice = argumentSlice(file.source, paren);
         // Dengelenemeyen (ya da 4000 karakteri aşan) bir çağrı görülemez;
         // görülemeyen bir şey hakkında hüküm verilmez.

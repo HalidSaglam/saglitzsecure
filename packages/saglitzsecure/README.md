@@ -48,6 +48,9 @@ Bu sürüm **şunları kapsamaz**:
 - **Bağımlılık CVE eşleştirmesi** — bir kilit dosyasının varlığı denetlenir, içindeki paketlerin
   bilinen açıkları taranmaz.
 - **Canlı hedef testi** — hiçbir ağ isteği yapılmaz; yalnızca depodaki dosyalar metin olarak okunur.
+- **Python, Go, Ruby, PHP, Java gibi diğer diller** — yalnızca kapsama beyanındaki uzantı listesi
+  okunur; bu dillerdeki bir proje bulgu üretmeden `0` çıkış koduyla biter, ama bu "temiz" anlamına
+  gelmez — hiçbir kaynak dosya incelenmemiştir.
 
 Bulgular test ve fixture dosyalarını da kapsar: bu sürüm kasıtlı olarak güvensiz bir örnek ile
 gerçek bir açığı ayırt edemez. CI eşiklerinizi buna göre belirleyin.

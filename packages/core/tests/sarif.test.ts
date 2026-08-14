@@ -37,7 +37,7 @@ function report(findings: Finding[]): ScanReport {
     project: { root: '/tmp/project', kinds: ['web'], framework: [] },
     findings,
     counts: countBySeverity(findings),
-    coverage: { scannedFileCount: 3, skipped: [], rulesNotRun: [], notes: ['not'] },
+    coverage: { scannedFileCount: 3, skipped: [], rulesNotRun: [], ranRuleIds: [], notes: ['not'] },
   };
 }
 

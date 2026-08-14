@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { STANDING_COVERAGE_NOTES } from '@saglitz/security-core';
+import { STANDING_COVERAGE_NOTES, toMarkdown } from '@saglitz/security-core';
 import { paginate, saveScan, loadScan, loadLastScan } from '../src/scanstore.js';
 import { scanProject } from '../src/scan.js';
 
@@ -84,6 +84,36 @@ describe('scanProject', () => {
     const root = await project({ 'package.json': '{}' });
     const report = await scanProject({ root });
     expect(report.coverage.notes.join(' ')).toContain('Sembolik bağlantılar');
+  });
+
+  // ── fix round 2, C2: a project in an unscanned language must not read as
+  // "clean" — it must read as "nothing was read". ──
+  it('reads zero files for a Django project and its markdown leads with that fact, not "Bulgu yok"', async () => {
+    const root = await project({
+      'settings.py': [
+        "SECRET_KEY = 'django-insecure-abcdefghijklmnopqrstuvwxyz0123456789'",
+        "AWS_ACCESS_KEY_ID = 'AKIAIOSFODNN7EXAMPLE'",
+        'DEBUG = True',
+        "ALLOWED_HOSTS = ['http://example.com']",
+      ].join('\n'),
+    });
+    const report = await scanProject({ root });
+
+    expect(report.coverage.scannedFileCount).toBe(0);
+    expect(report.findings).toHaveLength(0);
+
+    const md = toMarkdown(report);
+    expect(md).toContain('Hiçbir dosya okunmadı');
+    // Kapsama beyanındaki uzantı listesi de gerçek uzantı setinden türetilir.
+    expect(report.coverage.notes.join(' ')).toContain('.ts');
+  });
+
+  it('does not show the "nothing was read" warning for a project with .ts sources', async () => {
+    const root = await project({ 'src/a.ts': 'export const a = 1;' });
+    const report = await scanProject({ root });
+
+    expect(report.coverage.scannedFileCount).toBeGreaterThan(0);
+    expect(toMarkdown(report)).not.toContain('Hiçbir dosya okunmadı');
   });
 
   it('produces a unique scan id per run', async () => {

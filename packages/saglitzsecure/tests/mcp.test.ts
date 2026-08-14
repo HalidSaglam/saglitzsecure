@@ -18,16 +18,19 @@ async function project(files: Record<string, string>): Promise<string> {
 
 describe('scan_project', () => {
   it('returns counts, a page of findings, a scanId and the coverage statement', async () => {
+    const secret = 'sk_live_51HABCDEFGHIJKLMN';
     const root = await project({
       'package.json': '{"dependencies":{"next":"^16.0.0"}}',
-      'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+      'src/a.ts': `const k = '${secret}';`,
     });
     const result = await handlers.scan_project({ path: root });
 
     expect(result.counts.critical).toBeGreaterThan(0);
     expect(result.scanId).toMatch(/^scan_/);
     expect(result.coverage.notes.length).toBeGreaterThan(0);
-    expect(result.findings[0]?.evidence[0]?.excerpt).not.toContain('GHIJKLMN');
+    expect(result.findings[0]?.evidence[0]?.excerpt).not.toContain(secret);
+    expect(result.findings[0]?.evidence[0]?.excerpt).not.toContain(secret.slice(10));
+    expect(result.findings[0]?.evidence[0]?.excerpt).toContain(secret.slice(0, 10));
   });
 
   it('caps the first page so a large repo cannot flood the context', async () => {
