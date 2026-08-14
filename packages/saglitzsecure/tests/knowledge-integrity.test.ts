@@ -24,6 +24,20 @@ const REQUIRED_HEADINGS = [
  * kaynak denetimi eksik bir metin üzerinde çalışır. Son eşleşmeden itibaren
  * okumak, "belgenin sonundaki bölüm" niyetini birebir karşılar.
  */
+/**
+ * Kod çitleri içindeki `## `-şeklindeki satırlar başlık değildir. `startsWith`
+ * ikisini ayırt edemez, bu yüzden çitli bölgeler taranmadan önce çıkarılır —
+ * aksi hâlde doğru konumdaki sahte bir başlık, eksik bir gerçek başlığın
+ * yerini doldurur ve yapısal kaymayı fark etmesi gereken iddia sessizce geçer.
+ */
+export function headingsOf(body: string): string[] {
+  const withoutFences = body.replace(/^```[\s\S]*?^```/gm, '');
+  return withoutFences
+    .split('\n')
+    .filter((line) => line.startsWith('## '))
+    .map((line) => line.trim());
+}
+
 function sectionFromLast(body: string, heading: string): string {
   const index = body.lastIndexOf(heading);
   return index === -1 ? '' : body.slice(index + heading.length);
@@ -53,14 +67,27 @@ describe('knowledge base', () => {
   it('gives every section the required headings, in order', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     for (const doc of docs.values()) {
-      // Satır başına demirlenir: `toContain` bir kod bloğunun içindeki
-      // başlığı da kabul eder ve sırayı hiç denetlemez.
-      const found = doc.body
-        .split('\n')
-        .filter((line) => line.startsWith('## '))
-        .map((line) => line.trim());
-      expect(found, doc.id).toEqual(REQUIRED_HEADINGS);
+      // Satır başına demirlenir ve çitli bölgeler çıkarılır: `toContain` bir
+      // kod bloğunun içindeki başlığı da kabul eder ve sırayı hiç denetlemez.
+      expect(headingsOf(doc.body), doc.id).toEqual(REQUIRED_HEADINGS);
     }
+  });
+
+  it('does not count a heading-shaped line inside a code fence', () => {
+    const body = [
+      '## Kısa cevap', 'a',
+      '## Neden önemli', 'b',
+      '## Doğru yapılandırma',
+      '```md',
+      '## Sık yapılan hatalar',
+      '```',
+      '## Sınırlar', 'c',
+      '## Kaynaklar', 'd',
+    ].join('\n');
+    expect(headingsOf(body)).not.toContain('## Sık yapılan hatalar');
+    // Sahte başlık, eksik gerçek başlığın yerini dolduramaz: doğru konumdaki
+    // bir çit içi satır belgeyi tam listeye eşit GÖSTERMEMELİDİR.
+    expect(headingsOf(body)).not.toEqual(REQUIRED_HEADINGS);
   });
 
   it('states a limit in every section, because unconditional advice misleads', async () => {
