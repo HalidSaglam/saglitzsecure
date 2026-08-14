@@ -1,7 +1,7 @@
 import type { Rule } from '../registry.js';
 import { evidenceAt } from '../text.js';
 
-const HTTP_URL = /\bhttp:\/\/([A-Za-z0-9.-]+(?::\d+)?)/g;
+const HTTP_URL = /\bhttp:\/\/([A-Za-z0-9.-]+(?::\d+)?)/gi;
 
 /**
  * `http://` her geçtiği yerde bir güvenlik açığı değildir. XML ad alanları
@@ -39,7 +39,7 @@ const httpUrlInSource: Rule = {
       let match: RegExpExecArray | null;
 
       while ((match = HTTP_URL.exec(file.source)) !== null) {
-        const host = match[1]!;
+        const host = match[1]!.toLowerCase();
         if (isIdentifierOnly(host)) continue;
         if (LOCAL_HOST.test(host)) continue;
         if (LOCAL_TLD.test(host)) continue;

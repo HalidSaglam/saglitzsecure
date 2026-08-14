@@ -4,9 +4,14 @@ import { evidenceAt } from '../text.js';
 const ALLOW_ORIGIN_WILDCARD =
   /Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*['"]|\borigin\s*:\s*['"]\*['"]/;
 
-/** İsteğin kendi Origin'ini yansıtmak, `*` ile aynı sonucu verir ama kimlik bilgisiyle çalışır. */
+/**
+ * İsteğin kendi Origin'ini yansıtmak, `*` ile aynı kapıyı açar ama kimlik
+ * bilgisiyle birlikte çalışır — asıl tehlike budur. `cors` paketinde
+ * `origin: true` tam olarak bu anlama gelir ve gerçek dünyada bu hatanın
+ * en yaygın yazımıdır.
+ */
 const ALLOW_ORIGIN_REFLECTED =
-  /Access-Control-Allow-Origin['"]?\s*[,:]\s*(?:req|request|ctx)\b[^,;\n)]*origin/i;
+  /Access-Control-Allow-Origin['"]?\s*[,:]\s*(?:req|request|ctx)\b[^,;\n)]*origin|\borigin\s*:\s*true\b/i;
 
 const ALLOW_CREDENTIALS =
   /Access-Control-Allow-Credentials['"]?\s*[,:]\s*['"]?true['"]?|\bcredentials\s*:\s*true\b/i;
@@ -28,15 +33,25 @@ const corsWildcardWithCredentials: Rule = {
       const at = wildcard >= 0 ? wildcard : reflected;
       if (at < 0) continue;
 
+      const credentialsAt = file.source.search(ALLOW_CREDENTIALS);
+
+      // Aynı ifade içindeki ikili bir olgudur; dosyanın iki ucundaki ikili
+      // bir çıkarımdır. Kural ikisini aynı güvenle bildiremez.
+      const correlated = Math.abs(credentialsAt - at) <= 400;
+
+      const originEvidence = evidenceAt(file.path, file.source, at,
+        wildcard >= 0
+          ? 'Kaynak `*` olarak açılmış ve aynı dosyada kimlik bilgisi gönderimi etkin.'
+          : 'Kaynak isteğin kendi Origin başlığından yansıtılıyor ve kimlik bilgisi gönderimi etkin.');
+      const credentialsEvidence = evidenceAt(file.path, file.source, credentialsAt,
+        'Kimlik bilgisi gönderimi burada etkinleştirilmiş.');
+
       ctx.report({
         ruleId: corsWildcardWithCredentials.id,
         title: corsWildcardWithCredentials.title,
         severity: 'critical',
-        confidence: 'certain',
-        evidence: [evidenceAt(file.path, file.source, at,
-          wildcard >= 0
-            ? 'Kaynak `*` olarak açılmış ve aynı dosyada kimlik bilgisi gönderimi etkin.'
-            : 'Kaynak isteğin kendi Origin başlığından yansıtılıyor ve kimlik bilgisi gönderimi etkin.')],
+        confidence: correlated ? 'certain' : 'firm',
+        evidence: [originEvidence, credentialsEvidence],
         cwe: corsWildcardWithCredentials.cwe,
         asvs: corsWildcardWithCredentials.asvs,
         knowledgeId: corsWildcardWithCredentials.knowledgeId,
@@ -45,6 +60,10 @@ const corsWildcardWithCredentials: Rule = {
           'karşı doğrulayın; eşleşmiyorsa hiçbir CORS header\'ı göndermeyin. Kimlik bilgisi ' +
           'gerekmiyorsa `credentials` seçeneğini kapatın — o zaman `*` güvenlidir.',
         scope: 'web',
+        limitations: [
+          'Bu bulgu dosya kapsamlıdır: iki ayar aynı dosyada bulunmuş olsa da aynı uç noktaya ait olmayabilir.',
+          '`credentials: true` yazımı istemci tarafı bir istek seçeneğinden de gelebilir; bulgu iki konumu da gösterir, ikisini de doğrulayın.',
+        ],
       });
     }
   },
@@ -61,10 +80,22 @@ const FLAGS = [
   { key: 'sameSite', object: /\bsameSite\s*:/i, header: /;\s*SameSite\s*=/i },
 ] as const;
 
-/** Yazma çağrısının argüman listesini kabaca çıkarır: parantez dengelemesi, en fazla 600 karakter. */
-function argumentSlice(source: string, openParenIndex: number): string {
+/** Oturum taşıyan çerez adları — bunlarda eksik bayrak oturum çalınmasıdır. */
+const SESSION_COOKIE_NAME = /\b(?:session|sess|sid|token|auth|jwt|refresh|csrf|remember)\b/i;
+
+const MAX_ARGUMENT_SLICE = 4000;
+
+/**
+ * Yazma çağrısının argüman listesini parantez dengeleyerek çıkarır.
+ * Dengeleyemezse `undefined` döner ve kural o çağrıyı BİLDİRMEZ.
+ *
+ * Kesilmiş bir dilim üzerinden "bayrak yok" demek, bayrakları eksiksiz
+ * ayarlanmış güvenli bir çerezi güvensiz ilan etmek demektir — bir güvenlik
+ * aracının yapabileceği en pahalı hata budur. Görememek, yokluk değildir.
+ */
+function argumentSlice(source: string, openParenIndex: number): string | undefined {
   let depth = 0;
-  const end = Math.min(source.length, openParenIndex + 600);
+  const end = Math.min(source.length, openParenIndex + MAX_ARGUMENT_SLICE);
   for (let i = openParenIndex; i < end; i += 1) {
     const c = source[i];
     if (c === '(') depth += 1;
@@ -73,7 +104,22 @@ function argumentSlice(source: string, openParenIndex: number): string {
       if (depth === 0) return source.slice(openParenIndex, i + 1);
     }
   }
-  return source.slice(openParenIndex, end);
+  return undefined;
+}
+
+const STRING_LITERAL = /(['"`])((?:(?!\1)[^\\\n])*)\1/;
+
+/**
+ * Sitenin dilimindeki ilk dize sabitini çerez adı olarak okur. Başlık
+ * biçiminde bu, `ad=değer` metninin `=` işaretinden önceki kısmıdır.
+ * Bir sabit bulunamazsa `undefined` döner — bu durumda arayan taraf
+ * ihtiyatlı yönü (yani `high`) seçer.
+ */
+function cookieNameFrom(site: { slice: string; isHeader: boolean }): string | undefined {
+  const match = STRING_LITERAL.exec(site.slice);
+  if (match === null) return undefined;
+  const content = match[2] ?? '';
+  return site.isHeader ? content.split('=')[0] : content;
 }
 
 const cookieFlags: Rule = {
@@ -93,17 +139,22 @@ const cookieFlags: Rule = {
       while ((write = COOKIE_WRITE.exec(file.source)) !== null) {
         const paren = file.source.indexOf('(', write.index);
         if (paren < 0) continue;
-        sites.push({ index: write.index, slice: argumentSlice(file.source, paren), isHeader: false });
+        const slice = argumentSlice(file.source, paren);
+        // Dengelenemeyen (ya da 4000 karakteri aşan) bir çağrı görülemez;
+        // görülemeyen bir şey hakkında hüküm verilmez.
+        if (slice === undefined) continue;
+        sites.push({ index: write.index, slice, isHeader: false });
       }
 
       SET_COOKIE_HEADER.lastIndex = 0;
       let header: RegExpExecArray | null;
       while ((header = SET_COOKIE_HEADER.exec(file.source)) !== null) {
-        sites.push({
-          index: header.index,
-          slice: file.source.slice(header.index, header.index + 600),
-          isHeader: true,
-        });
+        const valueStart = header.index + header[0].length;
+        const ahead = file.source.slice(valueStart, valueStart + 600);
+        // Değer bir dize sabitiyle başlamıyorsa (yardımcı fonksiyon, değişken)
+        // içeriği görülemez; görülemeyen bir şey hakkında hüküm verilmez.
+        if (!/^\s*(['"`])[^'"`\n]*=/.test(ahead)) continue;
+        sites.push({ index: header.index, slice: ahead, isHeader: true });
       }
 
       for (const site of sites) {
@@ -114,10 +165,15 @@ const cookieFlags: Rule = {
 
         if (missing.length === 0) continue;
 
+        const name = cookieNameFrom(site);
+        // Ad okunamıyorsa ihtiyatlı yön `high`'dır: çerezin bir oturum
+        // taşımadığını bilmiyoruz, taşımadığını varsaymak yanlış yönde bir hata olur.
+        const severity = name === undefined || SESSION_COOKIE_NAME.test(name) ? 'high' : 'medium';
+
         ctx.report({
           ruleId: cookieFlags.id,
           title: cookieFlags.title,
-          severity: 'high',
+          severity,
           confidence: 'firm',
           evidence: [evidenceAt(file.path, file.source, site.index,
             `Eksik bayraklar: ${missing.join(', ')}.`)],
@@ -131,6 +187,8 @@ const cookieFlags: Rule = {
           scope: 'web',
           limitations: [
             'Bayraklar bu çağrının argüman listesinde aranır; ortak bir yardımcı fonksiyonda merkezî olarak ekleniyorlarsa görülemezler.',
+            'Çok uzun bir çağrı ifadesi (4000 karakterden fazla) çözümlenemez ve bildirilmez.',
+            '`Set-Cookie` değeri bir yardımcı fonksiyondan geliyorsa içeriği görülemez ve bildirilmez.',
           ],
         });
       }

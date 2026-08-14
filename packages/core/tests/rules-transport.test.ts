@@ -47,4 +47,15 @@ describe('transport/http-url-in-source', () => {
   it('does not flag a .test or .local development hostname', () => {
     expect(run([{ path: 'src/dev.ts', source: "const u = 'http://myapp.local/api';" }])).toHaveLength(0);
   });
+
+  // ── fix round 1, item 3: scheme names are case-insensitive (RFC 3986) ──
+  it('flags an uppercase HTTP scheme', () => {
+    const f = run([{ path: 'src/api.ts', source: "fetch('HTTP://API.EXAMPLE.COM/x');" }]);
+    expect(f).toHaveLength(1);
+  });
+
+  it('still treats an identifier host as an identifier regardless of casing', () => {
+    expect(run([{ path: 'src/Icon.tsx', source:
+      '<svg xmlns="HTTP://WWW.W3.ORG/2000/svg" viewBox="0 0 24 24" />' }])).toHaveLength(0);
+  });
 });
