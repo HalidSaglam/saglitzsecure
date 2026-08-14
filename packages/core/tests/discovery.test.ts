@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -27,6 +27,11 @@ describe('parseGitignore / isIgnored', () => {
     expect(isIgnored('keep.log', false, rules)).toBe(false);
   });
 
+  it('re-ignores after a negation when a later rule matches again (last-match-wins, not any-negation-wins)', () => {
+    const rules = parseGitignore('*.log\n!keep.log\nkeep.log\n');
+    expect(isIgnored('keep.log', false, rules)).toBe(true);
+  });
+
   it('anchors patterns that contain a slash', () => {
     const rules = parseGitignore('/dist\n');
     expect(isIgnored('dist', true, rules)).toBe(true);
@@ -37,6 +42,29 @@ describe('parseGitignore / isIgnored', () => {
     const rules = parseGitignore('# comment\n\n  \nsecret.txt\n');
     expect(rules).toHaveLength(1);
     expect(isIgnored('secret.txt', false, rules)).toBe(true);
+  });
+
+  it('treats ** as whole path segments, not as a bare wildcard', () => {
+    const rules = parseGitignore('**/secrets\n');
+    expect(isIgnored('secrets', false, rules)).toBe(true);
+    expect(isIgnored('a/b/secrets', false, rules)).toBe(true);
+    expect(isIgnored('xsecrets', false, rules)).toBe(false);
+    expect(isIgnored('a/xsecrets', false, rules)).toBe(false);
+  });
+
+  it('matches zero or more segments for a ** in the middle of a pattern', () => {
+    const rules = parseGitignore('a/**/b\n');
+    expect(isIgnored('a/b', false, rules)).toBe(true);
+    expect(isIgnored('a/x/b', false, rules)).toBe(true);
+    expect(isIgnored('a/x/y/b', false, rules)).toBe(true);
+    expect(isIgnored('a/xb', false, rules)).toBe(false);
+  });
+
+  it('matches everything below a directory for a trailing **', () => {
+    const rules = parseGitignore('build/**\n');
+    expect(isIgnored('build/out.js', false, rules)).toBe(true);
+    expect(isIgnored('build/a/b.js', false, rules)).toBe(true);
+    expect(isIgnored('build', true, rules)).toBe(false);
   });
 });
 
@@ -91,14 +119,49 @@ describe('discover', () => {
     });
     const result = await discover(root, { maxFileBytes: 100 });
     expect(result.files.map((f) => f.path)).not.toContain('huge.ts');
-    expect(result.skipped).toContainEqual(
-      expect.objectContaining({ path: 'huge.ts' }),
-    );
+    const entry = result.skipped.find((s) => s.path === 'huge.ts');
+    expect(entry).toBeDefined();
+    expect(entry?.reason).toEqual(expect.any(String));
+    expect(entry?.reason.length).toBeGreaterThan(0);
+    expect(entry?.reason).toContain('100');
   });
 
   it('always uses forward slashes in reported paths', async () => {
     const root = await fixture({ 'package.json': '{}', 'a/b/c.ts': 'const x = 1;' });
     const result = await discover(root);
     expect(result.files.map((f) => f.path)).toContain('a/b/c.ts');
+  });
+
+  it('records an unreadable directory as skipped instead of failing the whole scan', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'kept/ok.ts': 'const b = 2;',
+      'locked/inside.ts': 'const c = 3;',
+    });
+    const lockedDir = join(root, 'locked');
+    await chmod(lockedDir, 0o000);
+    try {
+      const result = await discover(root);
+      const paths = result.files.map((f) => f.path);
+      expect(paths).toContain('package.json');
+      expect(paths).toContain('kept/ok.ts');
+
+      if (paths.includes('locked/inside.ts')) {
+        // Bazı ortamlarda (ör. root olarak çalışırken) chmod 0o000 gerçek
+        // bir erişim engeli oluşturmaz; bu durumda testin bu kısmı anlamsız
+        // olur, yanlış sebeple geçen bir test yazmak yerine bunu açıkça
+        // belirtip atlıyoruz.
+        console.warn(
+          'chmod 0o000 bu ortamda erişimi engellemedi (muhtemelen root olarak çalışılıyor); ' +
+            'unreadable-directory doğrulaması atlandı.',
+        );
+      } else {
+        expect(result.skipped).toContainEqual(
+          expect.objectContaining({ path: 'locked' }),
+        );
+      }
+    } finally {
+      await chmod(lockedDir, 0o700);
+    }
   });
 });

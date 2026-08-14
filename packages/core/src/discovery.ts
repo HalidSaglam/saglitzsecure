@@ -70,9 +70,17 @@ function globToRegExp(pattern: string, anchored: boolean): RegExp {
     const c = pattern[i]!;
     if (c === '*') {
       if (pattern[i + 1] === '*') {
-        out += '.*';
         i += 1;
-        if (pattern[i + 1] === '/') i += 1;
+        if (pattern[i + 1] === '/') {
+          // `**/` sıfır veya daha fazla TAM yol parçası demektir. Sınırsız bir
+          // `.*` yazmak `**/foo` desenini `xfoo` ile de eşleştirir — dosya
+          // sessizce dışlanır ve `skipped`'a bile düşmez.
+          i += 1;
+          out += '(?:.*/)?';
+        } else {
+          // Desen sonundaki `**` (ör. `a/**`): geri kalan her şey.
+          out += '.*';
+        }
       } else {
         out += '[^/]*';
       }
@@ -174,32 +182,64 @@ export async function discover(
         // .xcodeproj bir dizindir ama içeriği kaynak değildir; varlığı
         // proje tespiti için allPaths'e zaten yazıldı.
         if (entry.name.endsWith('.xcodeproj') || entry.name.endsWith('.xcworkspace')) continue;
-        await walk(full);
+        try {
+          await walk(full);
+        } catch (error) {
+          // Tek bir okunamayan dizin (EACCES, ELOOP, ...) taramanın
+          // tamamını düşürmemeli — "sessiz kayıp yok" burada da geçerlidir.
+          skipped.push({
+            path: rel,
+            reason: `Dizin okunamadı: ${error instanceof Error ? error.message : String(error)}`,
+          });
+        }
         continue;
       }
 
-      if (!entry.isFile() || !isScannedFile(entry.name)) continue;
-
-      const info = await stat(full);
-      if (info.size > maxFileBytes) {
+      if (!entry.isFile()) {
         skipped.push({
           path: rel,
-          reason: `Dosya boyut sınırını aşıyor (${info.size} > ${maxFileBytes} bayt).`,
+          reason: 'Normal dosya değil (soket, FIFO veya aygıt düğümü) — okunmadı.',
         });
         continue;
       }
 
-      const buffer = await readFile(full);
-      if (buffer.includes(0)) {
-        skipped.push({ path: rel, reason: 'İkili dosya — okunmadı.' });
-        continue;
-      }
+      if (!isScannedFile(entry.name)) continue;
 
-      files.push({ path: rel, source: buffer.toString('utf8') });
+      try {
+        const info = await stat(full);
+        if (info.size > maxFileBytes) {
+          skipped.push({
+            path: rel,
+            reason: `Dosya boyut sınırını aşıyor (${info.size} > ${maxFileBytes} bayt).`,
+          });
+          continue;
+        }
+
+        const buffer = await readFile(full);
+        if (buffer.includes(0)) {
+          skipped.push({ path: rel, reason: 'İkili dosya — okunmadı.' });
+          continue;
+        }
+
+        files.push({ path: rel, source: buffer.toString('utf8') });
+      } catch (error) {
+        // stat/readFile EACCES gibi bir sebeple başarısız olabilir; dosya
+        // yine de skipped'a düşer, sessizce kaybolmaz.
+        skipped.push({
+          path: rel,
+          reason: `Okunamadı: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
     }
   }
 
-  await walk(root);
+  try {
+    await walk(root);
+  } catch (error) {
+    throw new Error(
+      `Keşif başarısız oldu: ${root} taranamadı — ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 
   return { project: detectProject(root, allPaths), files, skipped };
 }
