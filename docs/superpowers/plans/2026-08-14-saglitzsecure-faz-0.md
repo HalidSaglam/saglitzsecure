@@ -1661,10 +1661,23 @@ export function evidenceAt(
   source: string,
   index: number,
   note?: string,
+  redact?: string,
 ): Evidence {
   const line = lineNumberAt(source, index);
   const raw = lineTextAt(source, line);
-  const masked = maskSecrets(raw).trim();
+
+  // `maskSecrets` yalnızca tanınan sağlayıcı biçimlerini maskeler. Ad-tabanlı
+  // tespitin yakaladığı değerler tanım gereği o biçimlere uymaz — kural, sırrın
+  // tam metnini bildiği için burada veriyor. Verilmezse rapor sırrın ikinci
+  // kopyası olur (spec §5.2).
+  //
+  // Sağlayıcı biçimindeki anahtarlarda `redact` KULLANILMAZ: orada `maskSecrets`
+  // okunabilir bir önek bırakır ve kullanıcı hangi anahtardan söz edildiğini
+  // anlar. Biçimsiz bir değerde ise gösterilecek bir kimlik yoktur; tamamı gider.
+  const redacted =
+    redact !== undefined && redact.length > 0 ? raw.split(redact).join('***') : raw;
+
+  const masked = maskSecrets(redacted).trim();
   const excerpt = masked.length > MAX_EXCERPT ? `${masked.slice(0, MAX_EXCERPT)}…` : masked;
 
   const evidence: Evidence = { file, line, excerpt };
@@ -6008,3 +6021,19 @@ fazın kendi spec'ine aittir, bkz. spec §10.5), ve Faz 1–2'ye ait skill'ler (
 Faz 0'ın sözleşmeleri (IR tipleri, `Capability`, `Rule.requires`, kural↔bilgi bağı) bunların
 hiçbirini engellemeyecek şekilde tasarlanmıştır; her biri kendi spec'i ve planıyla gelir.
 
+
+---
+
+## Uygulama sırasında planda düzeltilen kusurlar
+
+Bu plan yürütülürken inceleme turları planın kendi kodunda üç kusur buldu. Kod düzeltildi ve
+plan metni senkronlandı; kayıt burada durur ki yeniden koşuda aynı kusurlar üremesin.
+
+| Görev | Kusur | Düzeltme |
+|---|---|---|
+| T3 | `globToRegExp`, `**` desenini yol parçası sınırı olmadan `.*`'a çeviriyordu: `**/foo` deseni `xfoo` ile de eşleşiyordu. Glob ile yanlış dışlanan dosya `skipped` listesine bile düşmediği için kayıp izsizdi. | `**/` artık `(?:.*/)?` üretiyor; desen sonundaki `**` `.*` kalıyor. Üç regresyon testi eklendi. |
+| T6 | `evidenceAt`'in maskelemesi yalnızca tanınan sağlayıcı biçimlerini kapsıyordu; oysa ad-tabanlı tespit dalı tam da o biçimlere uymayan sırları yakalar. `CLIENT_SECRET`/`DB_PASSWORD` bulguları sırrı rapora olduğu gibi yazıyordu (spec §5.2 ihlali). | `evidenceAt`'e isteğe bağlı `redact` span'i eklendi (yukarıdaki kod). Sağlayıcı biçimlerinde kullanılmaz — okunabilir önek korunur. |
+| T6 | `SECRET_NAME` yalnızca `UPPER_SNAKE_CASE` eşliyordu; `clientSecret`, `apiKey`, `dbPassword` görünmüyordu. Ayrıca `/^[A-Za-z ]+$/` guard'ı hem gerçek parolaları bastırıyor hem ASCII olmadığı için Türkçe arayüz dizelerini sır sanıyordu. | `normaliseIdentifier` ile camelCase normalize ediliyor; guard üç dar kurala bölündü (boşluk = cümle, tek karakter tekrarı = doldurma, ad PLACEHOLDER/EXAMPLE/DUMMY diyorsa atla). |
+
+Kuralların güncel hâli için `packages/core/src/rules/secrets.ts` ve `packages/core/src/text.ts`
+kaynaktır; bu plan onların türetildiği argümandır.
