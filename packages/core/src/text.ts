@@ -25,10 +25,23 @@ export function evidenceAt(
   source: string,
   index: number,
   note?: string,
+  redact?: string,
 ): Evidence {
   const line = lineNumberAt(source, index);
   const raw = lineTextAt(source, line);
-  const masked = maskSecrets(raw).trim();
+
+  // `maskSecrets` yalnızca tanınan sağlayıcı biçimlerini maskeler. Ad-tabanlı
+  // tespitin yakaladığı değerler tanım gereği o biçimlere uymaz — kural, sırrın
+  // tam metnini bildiği için burada veriyor. Verilmezse rapor sırrın ikinci
+  // kopyası olur (spec §5.2).
+  //
+  // Sağlayıcı biçimindeki anahtarlarda `redact` KULLANILMAZ: orada `maskSecrets`
+  // okunabilir bir önek bırakır ve kullanıcı hangi anahtardan söz edildiğini
+  // anlar. Biçimsiz bir değerde ise gösterilecek bir kimlik yoktur; tamamı gider.
+  const redacted =
+    redact !== undefined && redact.length > 0 ? raw.split(redact).join('***') : raw;
+
+  const masked = maskSecrets(redacted).trim();
   const excerpt = masked.length > MAX_EXCERPT ? `${masked.slice(0, MAX_EXCERPT)}…` : masked;
 
   const evidence: Evidence = { file, line, excerpt };

@@ -25,6 +25,7 @@ describe('secret/hardcoded-api-key', () => {
       'secret/hardcoded-api-key');
     expect(f).toHaveLength(1);
     expect(f[0]!.confidence).toBe('firm');
+    expect(f[0]!.evidence[0].excerpt).not.toContain('8f2c1a9be40d77b3c5');
   });
 
   // ── negatif fixture'lar: false positive'e karşı tek gerçek savunma ──
@@ -129,6 +130,94 @@ describe('secret/public-prefix-leak', () => {
   it('does not flag a non-public variable holding a secret', () => {
     expect(run([{ path: '.env', source: 'STRIPE_SECRET_KEY=sk_live_51ABCDEFGHIJ\n' }],
       'secret/public-prefix-leak')).toHaveLength(0);
+  });
+});
+
+describe('evidence never carries the secret it reports', () => {
+  it('redacts a non-vendor-format value caught by the name heuristic', () => {
+    const f = run([{ path: 'src/a.ts', source: 'const CLIENT_SECRET = "8f2c1a9be40d77b3c5";' }],
+      'secret/hardcoded-api-key');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.evidence[0].excerpt).not.toContain('8f2c1a9be40d77b3c5');
+    expect(f[0]!.evidence[0].excerpt).toContain('CLIENT_SECRET');
+  });
+
+  it('redacts a non-vendor-format value in a .env file', () => {
+    const f = run([{ path: '.env', source: 'DB_PASSWORD=Sup3rSecretPassphrase!!\n' }],
+      'secret/hardcoded-api-key');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.evidence[0].excerpt).not.toContain('Sup3rSecretPassphrase');
+  });
+
+  it('does not embed the first secret of an unignored .env file', () => {
+    const f = run([{ path: '.env', source: 'DB_PASSWORD=Sup3rSecretPassphrase!!\n' }],
+      'secret/env-file-not-ignored');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.evidence[0].excerpt).not.toContain('Sup3rSecretPassphrase');
+  });
+
+  it('still shows a readable vendor prefix for a recognised provider key', () => {
+    const f = run([{ path: 'src/a.ts', source: "const k = 'sk_live_51HABCDEFGHIJKLMN';" }],
+      'secret/hardcoded-api-key');
+    expect(f[0]!.evidence[0].excerpt).toContain('sk_live_51');
+    expect(f[0]!.evidence[0].excerpt).not.toContain('GHIJKLMN');
+  });
+});
+
+describe('secret/hardcoded-api-key camelCase names', () => {
+  it('flags a camelCase secret-named variable', () => {
+    expect(run([{ path: 'src/a.ts', source: 'const clientSecret = "8f2c1a9be40d77b3c5";' }],
+      'secret/hardcoded-api-key')).toHaveLength(1);
+  });
+
+  it('flags a camelCase api key variable', () => {
+    expect(run([{ path: 'src/a.ts', source: 'const apiKey = "8f2c1a9be40d77b3c5xyz";' }],
+      'secret/hardcoded-api-key')).toHaveLength(1);
+  });
+
+  it('flags a camelCase password variable', () => {
+    expect(run([{ path: 'src/a.ts', source: "const dbPassword = 'Sup3rSecretPassphrase!!';" }],
+      'secret/hardcoded-api-key')).toHaveLength(1);
+  });
+
+  it('does not flag a camelCase variable with an unrelated name', () => {
+    expect(run([{ path: 'src/a.ts', source: "const clientName = 'Acme Corporation Ltd';" }],
+      'secret/hardcoded-api-key')).toHaveLength(0);
+  });
+});
+
+describe('secret/hardcoded-api-key value guards', () => {
+  it('does not flag a placeholder name holding a repeated-character filler value', () => {
+    expect(run([{ path: 'src/a.ts', source: "const PASSWORD_PLACEHOLDER = 'aaaaaaaaaaaaaaaaaaaa';" }],
+      'secret/hardcoded-api-key')).toHaveLength(0);
+  });
+
+  it('flags a real-looking repeated-word password', () => {
+    expect(run([{ path: 'src/a.ts', source: "const DB_PASSWORD = 'hunterhunterhunterhunter';" }],
+      'secret/hardcoded-api-key')).toHaveLength(1);
+  });
+
+  it('does not flag a non-ASCII sentence assigned to a password-named variable', () => {
+    expect(run([{ path: 'src/a.ts', source: "const passwordLabel = 'Şifrenizi giriniz';" }],
+      'secret/hardcoded-api-key')).toHaveLength(0);
+  });
+});
+
+describe('secret/hardcoded-api-key same-line dedup', () => {
+  it('flags two distinct secrets that appear on the same line', () => {
+    const f = run([{
+      path: 'src/a.ts',
+      source: "const a = 'sk_live_51AAAAAAAAAAAA'; const b = 'sk_live_51BBBBBBBBBBBB';",
+    }], 'secret/hardcoded-api-key');
+    expect(f).toHaveLength(2);
+  });
+
+  it('still reports the same secret on a line only once', () => {
+    const f = run([{
+      path: 'src/a.ts',
+      source: "const a = 'sk_live_51AAAAAAAAAAAA'; const b = 'sk_live_51AAAAAAAAAAAA';",
+    }], 'secret/hardcoded-api-key');
+    expect(f).toHaveLength(1);
   });
 });
 

@@ -25,8 +25,16 @@ const PLACEHOLDER =
 const SECRET_NAME =
   /\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:SECRET|PRIVATE_KEY|API_KEY|ACCESS_KEY|AUTH_TOKEN|PASSWORD|PASSWD|CREDENTIALS)|(?:SECRET|PRIVATE_KEY|API_KEY|ACCESS_KEY|AUTH_TOKEN|PASSWORD)(?:_[A-Z0-9]+)*)\b/;
 
+/** Adın kendisi örnek/doldurma olduğunu söylüyorsa değere bakmaya gerek yok. */
+const DECLARED_NON_SECRET = /(?:^|_)(PLACEHOLDER|EXAMPLE|SAMPLE|DUMMY|FAKE|MOCK|TODO)(?:_|$)/;
+
 const ASSIGNMENT = /\b([A-Za-z_][A-Za-z0-9_]*)\s*[:=]\s*(['"`])([^'"`\n]{16,})\2/g;
 const ENV_ASSIGNMENT = /^([A-Z][A-Z0-9_]*)=(.*)$/;
+
+/** `clientSecret` → `CLIENT_SECRET`, böylece tek bir desen her iki yazımı da görür. */
+function normaliseIdentifier(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
+}
 
 function looksLikeUrl(value: string): boolean {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
@@ -38,9 +46,12 @@ function isRealSecretValue(value: string): boolean {
   if (DOC_EXAMPLE.test(value)) return false;
   if (looksLikeUrl(value)) return false;
   if (/^process\.env\./.test(value)) return false;
-  // Tek karakter sınıfından oluşan bir değer (yalnızca harf ve boşluk) bir
-  // anahtar değil, bir cümledir.
-  if (/^[A-Za-z ]+$/.test(value)) return false;
+  // Boşluk içeren bir değer parola değil, cümledir. Bu, ASCII olmayan
+  // metinlerde de çalışır — `/^[A-Za-z ]+$/` Türkçe bir arayüz dizesini
+  // sır sanıyordu.
+  if (/\s/.test(value)) return false;
+  // Tek karakterin tekrarı bir doldurmadır.
+  if (/^(.)\1+$/.test(value)) return false;
   return true;
 }
 
@@ -54,7 +65,7 @@ const hardcodedApiKey: Rule = {
   asvs: ['V6.4.1'],
   run(ctx: RuleContext) {
     for (const file of ctx.files) {
-      const reported = new Set<number>();
+      const reported = new Set<string>();
 
       for (const pattern of KNOWN_TOKENS) {
         pattern.lastIndex = 0;
@@ -62,8 +73,9 @@ const hardcodedApiKey: Rule = {
         while ((match = pattern.exec(file.source)) !== null) {
           if (DOC_EXAMPLE.test(match[0])) continue;
           const line = lineNumberAt(file.source, match.index);
-          if (reported.has(line)) continue;
-          reported.add(line);
+          const key = `${line}:${match[0]}`;
+          if (reported.has(key)) continue;
+          reported.add(key);
           ctx.report({
             ruleId: hardcodedApiKey.id,
             title: hardcodedApiKey.title,
@@ -79,6 +91,10 @@ const hardcodedApiKey: Rule = {
               'yeni değeri yalnızca sunucu tarafında okunan bir ortam değişkeninde tutun. ' +
               'Anahtar git geçmişine girdiyse geçmişten de temizlenmelidir.',
             scope: 'shared',
+            limitations: [
+              '`.env.example` gibi örnek dosyalarda yalnızca tanınan sağlayıcı biçimleri aranır; ' +
+                'biçimsiz bir değer orada bildirilmez.',
+            ],
           });
         }
       }
@@ -87,18 +103,22 @@ const hardcodedApiKey: Rule = {
       let assign: RegExpExecArray | null;
       while ((assign = ASSIGNMENT.exec(file.source)) !== null) {
         const [, name = '', , value = ''] = assign;
-        if (!SECRET_NAME.test(name)) continue;
+        const normalisedName = normaliseIdentifier(name);
+        if (!SECRET_NAME.test(normalisedName)) continue;
+        if (DECLARED_NON_SECRET.test(normalisedName)) continue;
         if (!isRealSecretValue(value)) continue;
         const line = lineNumberAt(file.source, assign.index);
-        if (reported.has(line)) continue;
-        reported.add(line);
+        const key = `${line}:${value}`;
+        if (reported.has(key)) continue;
+        reported.add(key);
         ctx.report({
           ruleId: hardcodedApiKey.id,
           title: hardcodedApiKey.title,
           severity: 'critical',
           confidence: 'firm',
           evidence: [evidenceAt(file.path, file.source, assign.index,
-            `\`${name}\` adı bir sır taşıdığını, değer ise sabit yazıldığını gösteriyor.`)],
+            `\`${name}\` adı bir sır taşıdığını, değer ise sabit yazıldığını gösteriyor.`,
+            value)],
           cwe: hardcodedApiKey.cwe,
           asvs: hardcodedApiKey.asvs,
           knowledgeId: hardcodedApiKey.knowledgeId,
@@ -121,17 +141,21 @@ const hardcodedApiKey: Rule = {
         if (match === null) return;
         const [, name = '', value = ''] = match;
         if (!SECRET_NAME.test(name)) return;
-        if (!isRealSecretValue(value.trim())) return;
+        if (DECLARED_NON_SECRET.test(name)) return;
+        const trimmedValue = value.trim();
+        if (!isRealSecretValue(trimmedValue)) return;
         const line = index + 1;
-        if (reported.has(line)) return;
-        reported.add(line);
+        const key = `${line}:${trimmedValue}`;
+        if (reported.has(key)) return;
+        reported.add(key);
         ctx.report({
           ruleId: hardcodedApiKey.id,
           title: hardcodedApiKey.title,
           severity: 'critical',
           confidence: 'firm',
           evidence: [evidenceAt(file.path, file.source,
-            file.source.indexOf(raw), 'Ortam dosyasında sabit yazılmış sır değeri.')],
+            file.source.indexOf(raw), 'Ortam dosyasında sabit yazılmış sır değeri.',
+            trimmedValue)],
           cwe: hardcodedApiKey.cwe,
           asvs: hardcodedApiKey.asvs,
           knowledgeId: hardcodedApiKey.knowledgeId,
@@ -205,6 +229,13 @@ const envFileNotIgnored: Rule = {
       if (isExampleEnv(file.path)) continue;
       if (isIgnored(file.path, false, rules)) continue;
 
+      // Bu bulgu dosyanın dışlanmadığı hakkındadır, içeriği hakkında değil —
+      // ama kanıt satır 1'i gösterir ve tipik bir `.env` dosyasında ilk
+      // satır zaten bir sırdır. `=` işaretinden sonrasını kanıttan sil.
+      const firstLine = lineTextAt(file.source, 1);
+      const equals = firstLine.indexOf('=');
+      const firstValue = equals >= 0 ? firstLine.slice(equals + 1).trim() : '';
+
       ctx.report({
         ruleId: envFileNotIgnored.id,
         title: envFileNotIgnored.title,
@@ -213,7 +244,8 @@ const envFileNotIgnored: Rule = {
         evidence: [evidenceAt(file.path, file.source, 0,
           gitignore === undefined
             ? 'Depoda `.gitignore` bulunamadı.'
-            : '`.gitignore` bu dosyayı dışlamıyor.')],
+            : '`.gitignore` bu dosyayı dışlamıyor.',
+          firstValue)],
         cwe: envFileNotIgnored.cwe,
         asvs: envFileNotIgnored.asvs,
         knowledgeId: envFileNotIgnored.knowledgeId,
@@ -263,13 +295,19 @@ const publicPrefixLeak: Rule = {
         if (reported.has(name)) continue;
         reported.add(name);
 
+        const line = lineNumberAt(file.source, match.index);
+        const lineText = lineTextAt(file.source, line);
+        const eq = lineText.indexOf('=');
+        const value = eq >= 0 ? lineText.slice(eq + 1).trim() : '';
+
         ctx.report({
           ruleId: publicPrefixLeak.id,
           title: publicPrefixLeak.title,
           severity: 'critical',
           confidence: 'certain',
           evidence: [evidenceAt(file.path, file.source, match.index,
-            `\`${name}\` derleme sırasında istemci paketine gömülür ve herkes tarafından okunabilir.`)],
+            `\`${name}\` derleme sırasında istemci paketine gömülür ve herkes tarafından okunabilir.`,
+            value)],
           cwe: publicPrefixLeak.cwe,
           asvs: publicPrefixLeak.asvs,
           knowledgeId: publicPrefixLeak.knowledgeId,
@@ -278,6 +316,9 @@ const publicPrefixLeak: Rule = {
             'yeteneğe ihtiyacı varsa, sırrı taşımak yerine sunucuda bir uç nokta açıp yetkilendirin. ' +
             'Değer daha önce yayına çıktıysa iptal edilip yenilenmelidir.',
           scope: 'web',
+          limitations: [
+            'Eşleşme kaynak metninde geçen ada dayanır; yorum satırında veya belgede geçen bir ad da bildirilebilir.',
+          ],
         });
       }
     }
