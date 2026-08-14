@@ -1,9 +1,18 @@
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
+
+/** Boş bir dizin bilgi tabanı değildir; yarım kalmış bir `prepack` böyle bir dizin bırakır. */
+function hasContent(dir: string): boolean {
+  try {
+    return readdirSync(dir).length > 0;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Bilgi tabanının konumu iki düzende farklıdır: depoda `knowledge/` kökte
@@ -13,7 +22,7 @@ import { z } from 'zod';
  */
 function resolveKnowledgeDir(): string {
   const packaged = fileURLToPath(new URL('../knowledge', import.meta.url));
-  if (existsSync(packaged)) return packaged;
+  if (hasContent(packaged)) return packaged;
   return fileURLToPath(new URL('../../../knowledge', import.meta.url));
 }
 
@@ -26,17 +35,41 @@ export const KNOWLEDGE_DIR = resolveKnowledgeDir();
  */
 export const VOLATILE_MAX_AGE_DAYS = 90;
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Biçim doğru olabilir ama tarih olmayabilir: `2026-13-45` desene uyar,
+ * `new Date()` ise `Invalid Date` üretir. O noktada `ageInDays` NaN döner ve
+ * `NaN > 90` her zaman false olduğu için `volatile` bir bölüm SONSUZA KADAR
+ * taze görünür — tazelik garantisinin sessiz deliği buradaydı.
+ *
+ * Gidiş-dönüş karşılaştırması takvimi de denetler: `2026-02-31` JS'te
+ * 3 Mart'a yuvarlanır ve bu yüzden geri yazıldığında girdiyle eşleşmez.
+ */
+function isRealDate(value: string): boolean {
+  if (!ISO_DATE.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return false;
+  return date.toISOString().slice(0, 10) === value;
+}
+
+const isoDate = (field: string) =>
+  z.string().refine(isRealDate, `\`${field}\` geçerli bir ISO tarihi olmalıdır (YYYY-AA-GG)`);
+
 const SourceSchema = z.object({
-  title: z.string().min(1),
-  url: z.string().url(),
-  checked: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  title: z.string().min(1, '`title` boş olamaz'),
+  url: z.string().url('`url` geçerli bir URL olmalıdır'),
+  checked: isoDate('checked'),
 });
 
 const FrontmatterSchema = z.object({
-  id: z.string().regex(/^[a-z]+\/[a-z0-9-]+$/),
-  title: z.string().min(1),
-  updated: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  confidence: z.enum(['stable', 'evolving', 'volatile']),
+  id: z.string().regex(/^[a-z]+\/[a-z0-9-]+$/,
+    '`id` tek düzeyli `kategori/ad` biçiminde olmalıdır (küçük harf, rakam ve tire)'),
+  title: z.string().min(1, '`title` boş olamaz'),
+  updated: isoDate('updated'),
+  confidence: z.enum(['stable', 'evolving', 'volatile'], {
+    message: '`confidence` `stable`, `evolving` veya `volatile` olmalıdır',
+  }),
   sources: z.array(SourceSchema).min(1, 'Bir bölüm en az bir birincil kaynak taşımalıdır'),
 });
 
@@ -121,7 +154,14 @@ export function freshnessReport(
         updated: doc.updated,
         confidence: doc.confidence,
         ageDays,
-        stale: doc.confidence === 'volatile' && ageDays > VOLATILE_MAX_AGE_DAYS,
+        // Yaşı hesaplanamayan bir belge taze SAYILMAZ. Bilinmeyeni "sorun yok"
+        // yönünde yorumlamak, bu dosyadaki her garantinin tersidir.
+        // `!(x <= n)` NaN için true'dur; `x > n` ise false — fark budur.
+        // Gelecek tarihli bir belge de (negatif yaş) `confidence` ne olursa
+        // olsun eskimiş sayılır: bir şey yanlış ve kullanıcı bunu görmelidir.
+        stale: doc.confidence === 'volatile'
+          ? !(ageDays <= VOLATILE_MAX_AGE_DAYS)
+          : ageDays < 0,
       };
     })
     .sort((a, b) => b.ageDays - a.ageDays);

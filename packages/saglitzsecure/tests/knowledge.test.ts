@@ -45,6 +45,24 @@ describe('loadKnowledge', () => {
     await writeFile(join(dir, 'web/a.md'), 'just a body\n', 'utf8');
     await expect(loadKnowledge(dir)).rejects.toThrow(/frontmatter/i);
   });
+
+  it('rejects a date that matches the shape but is not a real date', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'kb-'));
+    await mkdir(join(dir, 'web'), { recursive: true });
+    await writeFile(join(dir, 'web/a.md'),
+      '---\nid: web/a\ntitle: T\nupdated: 2026-13-45\nconfidence: volatile\n' +
+      'sources:\n  - title: S\n    url: https://x.example\n    checked: 2026-08-01\n---\nb\n', 'utf8');
+    await expect(loadKnowledge(dir)).rejects.toThrow(/ISO tarihi/);
+  });
+
+  it('rejects a calendar-invalid date such as 31 February', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'kb-'));
+    await mkdir(join(dir, 'web'), { recursive: true });
+    await writeFile(join(dir, 'web/a.md'),
+      '---\nid: web/a\ntitle: T\nupdated: 2026-02-31\nconfidence: stable\n' +
+      'sources:\n  - title: S\n    url: https://x.example\n    checked: 2026-08-01\n---\nb\n', 'utf8');
+    await expect(loadKnowledge(dir)).rejects.toThrow(/ISO tarihi/);
+  });
 });
 
 describe('ageInDays', () => {
@@ -70,5 +88,30 @@ describe('freshnessReport', () => {
   it('sorts oldest first so the refresh queue reads top-down', async () => {
     const rows = freshnessReport(await loadKnowledge(FIXTURES), NOW);
     expect(rows[0]?.id).toBe('web/stale');
+  });
+
+  it('treats a document whose age cannot be computed as stale, not fresh', () => {
+    const rows = freshnessReport(
+      new Map([['web/x', {
+        id: 'web/x', title: 'T', updated: 'not-a-date', confidence: 'volatile' as const,
+        sources: [{ title: 'S', url: 'https://x.example', checked: '2026-08-01' }],
+        body: '', path: 'web/x.md',
+      }]]),
+      new Date('2026-08-14T00:00:00.000Z'),
+    );
+    expect(rows[0]?.stale).toBe(true);
+  });
+
+  it('flags a future-dated document as stale regardless of confidence', () => {
+    const rows = freshnessReport(
+      new Map([['web/y', {
+        id: 'web/y', title: 'T', updated: '2027-08-14', confidence: 'stable' as const,
+        sources: [{ title: 'S', url: 'https://x.example', checked: '2026-08-01' }],
+        body: '', path: 'web/y.md',
+      }]]),
+      new Date('2026-08-14T00:00:00.000Z'),
+    );
+    expect(rows[0]?.stale).toBe(true);
+    expect(rows[0]?.ageDays).toBeLessThan(0);
   });
 });
