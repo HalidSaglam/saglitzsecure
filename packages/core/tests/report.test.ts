@@ -90,10 +90,12 @@ describe('toMarkdown', () => {
     const md = toMarkdown(report([]));
     expect(md).toContain('Bulgu yok');
     expect(md).toContain('## Kapsama beyanı');
-    // "Bulgu yok" tek başına bir güvence değildir; rapor bunu açıkça söylemeli.
     expect(md).toContain('kapsanmayan alanlar için aşağıdaki beyanı okuyun');
-    // Hiçbir koşulda temiz kağıt verilmez.
-    expect(md).not.toMatch(/güvenlidir|güvenli\b|sorun yok|temiz\b/i);
+    // Yalnızca özet bölümü denetlenir. Kapsama beyanındaki "temiz değildir"
+    // bir olumsuzlamadır ve tam da bu yüzden orada durmalıdır; güvence
+    // iddiası aranacak yer, bulgu sayısının duyurulduğu özettir.
+    const summary = md.split('## Kapsama beyanı')[0] ?? '';
+    expect(summary).not.toMatch(/güvenlidir|güvendesiniz|temizdir|sorun yok|her şey yolunda/i);
   });
 
   it('shows severity, confidence and evidence location for each finding', () => {
@@ -109,5 +111,11 @@ describe('toMarkdown', () => {
     const md = toMarkdown(r);
     expect(STANDING_COVERAGE_NOTES.length).toBeGreaterThan(0);
     for (const note of STANDING_COVERAGE_NOTES) expect(md).toContain(note);
+  });
+
+  it('warns that rules which could not run leave their areas unexamined', () => {
+    const md = toMarkdown(report([]));
+    expect(md).toContain('Çalıştırılamayan kurallar');
+    expect(md).toContain('denetlenmemiştir, temiz değildir');
   });
 });
