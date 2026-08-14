@@ -32,7 +32,7 @@ describe('header/csp-missing', () => {
   });
 
   it('does not flag when helmet declares it, even though the value is unreadable', () => {
-    expect(run([pkg, { path: 'server.ts', source: 'app.use(helmet());' }],
+    expect(run([pkg, { path: 'server.ts', source: "import helmet from 'helmet';\napp.use(helmet());" }],
       'header/csp-missing')).toHaveLength(0);
   });
 
@@ -70,7 +70,7 @@ describe('header/csp-unsafe-inline', () => {
   });
 
   it('does not flag when the CSP value cannot be read', () => {
-    expect(run([pkg, { path: 'server.ts', source: 'app.use(helmet());' }],
+    expect(run([pkg, { path: 'server.ts', source: "import helmet from 'helmet';\napp.use(helmet());" }],
       'header/csp-unsafe-inline')).toHaveLength(0);
   });
 
@@ -125,7 +125,7 @@ describe('header/frame-ancestors-missing', () => {
   });
 
   it('does not flag when a CSP exists but its value is unreadable', () => {
-    expect(run([pkg, { path: 'server.ts', source: 'app.use(helmet());' }],
+    expect(run([pkg, { path: 'server.ts', source: "import helmet from 'helmet';\napp.use(helmet());" }],
       'header/frame-ancestors-missing')).toHaveLength(0);
   });
 });

@@ -116,12 +116,18 @@ function readValue(after: string, restOfLine: string): string | undefined {
 }
 
 const HELMET_CALL = /\bhelmet\s*\(/;
-// Yerel bir `helmet` bildirimi (fonksiyon veya değişken) varsa, çağrılan şey
-// npm paketi değil o yerel adlandırmadır. `import`/`require` her zaman aynı
-// dosyada olmayabileceğinden (barrel dosyası, ayrı kurulum dosyası) bunun
-// yokluğu tek başına eleme sebebi değildir; yalnızca yerel bir bildirimin
-// VARLIĞI eler.
-const HELMET_LOCAL_DECLARATION = /\b(?:function\s+helmet\s*\(|(?:const|let|var)\s+helmet\s*=)/;
+
+/** Gerçek bir projede `helmet` her zaman bir yerden gelir; gelmiyorsa bu çağrı o kütüphane değildir. */
+const HELMET_IMPORT = /(?:from\s+['"]helmet['"]|require\(\s*['"]helmet['"]\s*\))/;
+
+/**
+ * Aynı dosyada `helmet` adında yerel bir tanım varsa çağrı onu gölgeler.
+ * `const helmet = require('helmet')` bu kuralın istisnasıdır: sağ taraf npm
+ * paketini içe aktarıyor, yerel bir adlandırma değil — negatif ileriye bakış
+ * bunu eler.
+ */
+const HELMET_LOCAL_DECLARATION =
+  /\b(?:function\s+helmet\s*\(|(?:const|let|var)\s+helmet\s*=(?!\s*require\(\s*['"]helmet['"]\s*\)))/;
 
 /** helmet'in varsayılan olarak yerleştirdiği header'lar. Değerleri okunamaz. */
 const HELMET_DEFAULTS: readonly HeaderName[] = [
@@ -189,7 +195,11 @@ export function extractHeaders(files: readonly ScannedFile[]): Map<HeaderName, H
       }
     }
 
-    if (HELMET_CALL.test(file.source) && !HELMET_LOCAL_DECLARATION.test(file.source)) {
+    if (
+      HELMET_CALL.test(file.source) &&
+      HELMET_IMPORT.test(file.source) &&
+      !HELMET_LOCAL_DECLARATION.test(file.source)
+    ) {
       const index = file.source.search(HELMET_CALL);
       for (const name of HELMET_DEFAULTS) {
         record({ name, file: file.path, line: lineNumberAt(file.source, index), source: 'helmet' });

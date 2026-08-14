@@ -144,6 +144,17 @@ describe('extractHeaders', () => {
     expect(hits.get('content-security-policy')).toBeUndefined();
   });
 
+  it('does not treat a helmet call as the library when nothing imports it', () => {
+    const hits = extractHeaders(files([['server.ts', 'app.use(helmet());']]));
+    expect(hits.get('content-security-policy')).toBeUndefined();
+  });
+
+  it('recognises a CommonJS require of helmet as the library', () => {
+    const hits = extractHeaders(files([['server.ts',
+      "const helmet = require('helmet');\napp.use(helmet());"]]));
+    expect(hits.get('content-security-policy')?.source).toBe('helmet');
+  });
+
   it('prefers a hit that carries a value over one that does not', () => {
     const hits = extractHeaders(files([
       ['server.ts', "import helmet from 'helmet';\napp.use(helmet());"],
