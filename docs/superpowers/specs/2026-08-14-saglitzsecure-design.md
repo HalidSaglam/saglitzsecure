@@ -398,6 +398,16 @@ güvenlik header'ları görülemez; `header/*` bulguları yalnızca depodaki yap
 
 ## 10. Araç yüzeyi
 
+Motor bir kütüphanedir; üstüne **dört yüz** oturur. Hiçbiri diğerinin sarmalayıcısı değildir —
+hepsi aynı kütüphane API'sini çağırır.
+
+| Yüz | Ne için | Faz |
+|---|---|---|
+| **MCP sunucusu** | Claude ile konuşarak denetim ve düzeltme | 0 |
+| **CLI** | CI/CD kapı bekçisi, pre-commit, betikleme | 0 |
+| **Claude Skills** | Claude'un aracı *ne zaman ve nasıl* kullanacağını bilmesi | 0 |
+| **macOS uygulaması** | Claude kullanmayan geliştirici için görsel arayüz | 5 |
+
 ### 10.1 MCP araçları
 
 | Araç | Girdi | Çıktı | Faz |
@@ -434,7 +444,45 @@ saglitzsecure knowledge --freshness
 CLI ve MCP, motorun iki ayrı kabuğudur. CLI, MCP'nin sarmalayıcısı değildir; ikisi de aynı
 kütüphane API'sini çağırır.
 
-### 10.4 SaglitzDesign ile birlikte kurulum
+### 10.4 Claude Skills
+
+MCP araçları Claude'a *ne yapabileceğini* söyler; skill'ler *ne zaman ve hangi sırayla*
+yapacağını söyler. Araç açıklaması bir cümledir; bir denetim ise bir yöntemdir — hangi
+dosyalara hangi sırayla bakılacağı, hangi bulgunun hangi bulguyu geçersiz kıldığı, kanıt
+zorunluluğu, raporun nasıl sunulacağı. Bu, araç şemasına sığmaz.
+
+Paket `skills/` dizinini yayınlar. Faz 0'da iki skill:
+
+- **`security-audit`** — "şu projemin güvenlik analizini istiyorum" isteğinin karşılığı.
+  `scan_project` → önem sırasına göre okuma → `explain_finding` ile derinleştirme →
+  kullanıcıya sunum. Kanıtsız iddia yasağı ve kapsama beyanının kullanıcıya mutlaka
+  aktarılması bu skill'de zorlanır.
+- **`secure-by-default`** — henüz yazılmamış kod için. Kullanıcı yeni bir özellik yazarken
+  (auth akışı, dosya yükleme, API uç noktası, Keychain kullanımı) hangi güvenli varsayılanların
+  baştan uygulanacağını bilgi tabanından okur. Denetim değil, önleme.
+
+Sonraki fazlarda eklenecekler: `remediation` (Faz 1), `apple-app-hardening` (Faz 2),
+`threat-modeling` (Faz 1).
+
+### 10.5 macOS uygulaması (Faz 5)
+
+Hedef kullanıcı: Claude kullanmayan ya da görsel bir rapor isteyen geliştirici. Native SwiftUI,
+App Store veya doğrudan dağıtım.
+
+Bu fazın **tek gerçek mimari sorusu** motor köprüsüdür — motor TypeScript, uygulama Swift.
+Üç seçenek vardır ve karar Faz 5'in kendi spec'ine aittir, şimdi verilmez:
+
+1. Uygulama, paketlenmiş Node çalışma zamanı + CLI'ı alt süreç olarak çalıştırır ve JSON okur.
+   En az iş, motor tek yerde kalır; bedeli uygulama boyutu ve Node'un uygulamaya gömülmesi.
+2. Uygulama yerel bir arka plan servisi başlatır ve HTTP/IPC ile konuşur. Artımlı tarama ve
+   canlı izleme için daha uygun; bedeli bir servis yaşam döngüsü.
+3. Motorun Swift'e taşınması. Reddedilmesi muhtemel: iki motor iki doğruluk demektir ve bu
+   aracın tek satılık iddiası tutarlılıktır.
+
+Faz 0'ın kütüphane-önce kararı üç seçeneğin de önünü açık tutar; bu yüzden karar şimdi
+verilmek zorunda değildir.
+
+### 10.6 SaglitzDesign ile birlikte kurulum
 
 Kod düzeyinde çakışma yoktur: her iki sunucu da aynı `core` kurallarını çalıştırır ve aynı
 `ruleId`'leri üretir, dolayısıyla ikisini birden çalıştırmak çelişkili değil yalnızca
@@ -489,11 +537,12 @@ Altyapı: `vitest`, SaglitzDesign'daki kalıbın aynısı.
 
 | Faz | İçerik | Çıktı |
 |---|---|---|
-| **0** | Repo iskeleti · `core` paketi · IR sözleşmesi · 15 kural uçtan uca · CLI + MCP kabukları · rapor (JSON/SARIF/markdown) · bilgi tabanı çekirdeği · test altyapısı | Çalışan ilk sürüm |
-| 1 | `engine` paketi: TS/JS ön ucu, IR üreticisi, sembol tablosu · derin web/backend kuralları · `remediation_plan` · `verify_fixes` · `deep_review_protocol` · `threat_model` | Web tarafı tam derinlik |
-| 2 | `apple` paketi: tree-sitter-swift ön ucu · plist/entitlements/xcodeproj okuyucuları · Apple kuralları · bilgi tabanı apple bölümü | Apple tarafı tam derinlik |
+| **0** | Repo iskeleti · `core` paketi · IR sözleşmesi · 15 kural uçtan uca · CLI + MCP kabukları · 2 Claude skill · rapor (JSON/SARIF/markdown) · bilgi tabanı çekirdeği · test altyapısı | Çalışan ilk sürüm |
+| 1 | `engine` paketi: TS/JS ön ucu, IR üreticisi, sembol tablosu · derin web/backend kuralları · `remediation_plan` · `verify_fixes` · `deep_review_protocol` · `threat_model` · `remediation` ve `threat-modeling` skill'leri | Web tarafı tam derinlik |
+| 2 | `apple` paketi: tree-sitter-swift ön ucu · plist/entitlements/xcodeproj okuyucuları · Apple kuralları · bilgi tabanı apple bölümü · `apple-app-hardening` skill'i | Apple tarafı tam derinlik |
 | 3 | Taint/dataflow motoru — TS/JS · CFG · çağrı grafiği · sanitizer modeli | Anlamsal derinlik |
-| 4 | Taint — Swift · tedarik zinciri (`check_dependencies`) · canlı hedef testi · web arayüzü | Tam ürün |
+| 4 | Taint — Swift · tedarik zinciri (`check_dependencies`) · canlı hedef testi | Tam analiz kapsamı |
+| 5 | macOS uygulaması (SwiftUI) · motor köprüsü kararı (§10.5) · görsel rapor, proje geçmişi, düzeltme akışı | Claude'suz kullanılabilir ürün |
 
 Her faz kendi spec'ini ve implementasyon planını alır. Bu doküman Faz 0'ı bağlar; sonraki
 fazlar için yalnızca yön belirtir.
@@ -514,7 +563,8 @@ fazlar için yalnızca yön belirtir.
 6. CLI: `scan`, `explain`, `knowledge --freshness`. Çıkış kodları §9'daki gibi.
 7. MCP sunucusu: `scan_project`, `explain_finding`, `security_guide`, `knowledge_freshness`.
 8. Bilgi tabanı çekirdeği: 15 kuralın bağlandığı bölümler + loader + frontmatter doğrulayıcı.
-9. Test altyapısı ve §12'deki bütünlük testleri.
+9. İki Claude skill'i: `security-audit` ve `secure-by-default` (§10.4).
+10. Test altyapısı ve §12'deki bütünlük testleri.
 
 ### 14.2 Faz 0 kural listesi
 
@@ -567,7 +617,7 @@ Faz 0, aşağıdakilerin tamamı doğru olduğunda biter:
 ### 14.4 Faz 0'da bilinçli olarak yapılmayanlar
 
 IR üreticisi, TypeScript ön ucu, taint motoru, Swift/plist derin analizi, remediation
-üretimi, canlı besleme, web arayüzü. Bunların hepsi sonraki fazlara aittir ve Faz 0'ın
+üretimi, canlı besleme, macOS uygulaması. Bunların hepsi sonraki fazlara aittir ve Faz 0'ın
 sözleşmeleri onları engellemeyecek şekilde tasarlanmıştır.
 
 ---

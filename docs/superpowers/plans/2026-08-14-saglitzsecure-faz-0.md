@@ -74,6 +74,11 @@ packages/saglitzsecure/                      saglitzsecure (bin'ler)
     mcp.ts            bin: saglitzsecure-mcp
   tests/
 
+skills/                                      Claude skills (saglitzsecure paketiyle yayınlanır)
+  security-audit/SKILL.md
+  secure-by-default/SKILL.md
+  README.md
+
 knowledge/                                   bilgi tabanı (saglitzsecure paketiyle yayınlanır)
   doctrine/secrets-management.md
   doctrine/transport-security.md
@@ -5754,6 +5759,219 @@ git commit -m "feat(saglitzsecure): MCP server, package metadata and end-to-end 
 
 ---
 
+## Task 17: Claude Skills (`security-audit`, `secure-by-default`)
+
+MCP araç açıklaması Claude'a *ne yapabileceğini* söyler; skill *ne zaman ve hangi sırayla*
+yapacağını söyler. Faz 0'ın iki skill'i spec §10.4'te tanımlıdır.
+
+**Files:**
+- Create: `skills/security-audit/SKILL.md`, `skills/secure-by-default/SKILL.md`, `skills/README.md`
+- Modify: `packages/saglitzsecure/package.json` (`files` ve `prepack`)
+- Test: `packages/saglitzsecure/tests/skills.test.ts`
+
+**Interfaces:**
+- Consumes: MCP araç adları (Task 16), `ruleById`, `allRules` (Task 12), bilgi bölümü kimlikleri (Task 14)
+- Produces: `skills/` dizini — iki doğrulanmış skill
+
+- [ ] **Step 1: Başarısız test yaz**
+
+Skill'ler metindir, ama *yanlış* metin olabilirler: var olmayan bir araca ya da silinmiş bir
+kural kimliğine atıf yapan bir skill, Claude'u olmayan bir yeteneğe yönlendirir. Bu yüzden
+doğrulanırlar.
+
+`packages/saglitzsecure/tests/skills.test.ts`:
+
+```ts
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { allRules } from '@saglitz/security-core';
+import { describe, expect, it } from 'vitest';
+import { loadKnowledge } from '../src/knowledge.js';
+import { KNOWLEDGE_DIR } from '../src/cli.js';
+
+const SKILLS_DIR = fileURLToPath(new URL('../../../skills', import.meta.url));
+
+const MCP_TOOLS = ['scan_project', 'explain_finding', 'security_guide', 'knowledge_freshness'];
+
+function skillFiles(): Array<{ name: string; text: string }> {
+  return readdirSync(SKILLS_DIR, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => ({ name: e.name, text: readFileSync(join(SKILLS_DIR, e.name, 'SKILL.md'), 'utf8') }));
+}
+
+describe('skills', () => {
+  it('ships exactly the two phase 0 skills', () => {
+    expect(skillFiles().map((s) => s.name).sort()).toEqual(['secure-by-default', 'security-audit']);
+  });
+
+  it('gives every skill the frontmatter Claude needs to select it', () => {
+    for (const skill of skillFiles()) {
+      const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skill.text);
+      expect(match, skill.name).not.toBeNull();
+      expect(match![1], skill.name).toMatch(/^name:\s*\S+/m);
+      expect(match![1], skill.name).toMatch(/^description:\s*\S+/m);
+    }
+  });
+
+  it('names only MCP tools that actually exist', () => {
+    const known = new Set(MCP_TOOLS);
+    for (const skill of skillFiles()) {
+      const mentioned = skill.text.match(/`([a-z_]+)`/g) ?? [];
+      for (const raw of mentioned) {
+        const name = raw.replaceAll('`', '');
+        // Yalnızca araç adına benzeyenleri denetle: snake_case ve alt çizgi içeren.
+        if (!name.includes('_')) continue;
+        expect(known.has(name), `${skill.name} → ${name}`).toBe(true);
+      }
+    }
+  });
+
+  it('references only rule ids that exist', () => {
+    const known = new Set(allRules.map((r) => r.id));
+    for (const skill of skillFiles()) {
+      const mentioned = skill.text.match(/`([a-z]+\/[a-z0-9-]+)`/g) ?? [];
+      for (const raw of mentioned) {
+        const id = raw.replaceAll('`', '');
+        if (!/^(secret|header|transport|config|apple|deps)\//.test(id)) continue;
+        expect(known.has(id), `${skill.name} → ${id}`).toBe(true);
+      }
+    }
+  });
+
+  it('references only knowledge sections that exist', async () => {
+    const docs = await loadKnowledge(KNOWLEDGE_DIR);
+    for (const skill of skillFiles()) {
+      const mentioned = skill.text.match(/`((?:doctrine|web|apple|research|standards)\/[a-z0-9-]+)`/g) ?? [];
+      for (const raw of mentioned) {
+        const id = raw.replaceAll('`', '');
+        expect(docs.has(id), `${skill.name} → ${id}`).toBe(true);
+      }
+    }
+  });
+
+  it('makes the evidence rule and the coverage statement mandatory in the audit skill', () => {
+    const audit = skillFiles().find((s) => s.name === 'security-audit')!;
+    expect(audit.text).toContain('kanıt');
+    expect(audit.text).toContain('kapsama beyanı');
+  });
+});
+```
+
+- [ ] **Step 2: Testi çalıştır, başarısız olduğunu doğrula**
+
+Run: `npx vitest run packages/saglitzsecure/tests/skills.test.ts`
+Expected: FAIL — `ENOENT` (skills dizini yok)
+
+- [ ] **Step 3: `skills/security-audit/SKILL.md` yaz**
+
+```markdown
+---
+name: security-audit
+description: Kullanıcı bir projenin güvenlik analizini, denetimini veya "güvenli mi" sorusunun cevabını istediğinde kullanılır. Web sitesi, backend API, iOS/macOS uygulaması veya GitHub deposu fark etmez. Bulguları kanıtla sunar, kapsanmayan alanları açıkça söyler.
+---
+```
+
+Gövde şu adımları bu sırayla dayatmalıdır:
+
+1. **Tara.** `scan_project` çağrılır. Kullanıcı hedefi belirtmediyse `target: "auto"`.
+2. **Önce kapsama beyanını oku.** Rapordan kullanıcıya bir şey söylemeden önce
+   `coverage.rulesNotRun` ve `coverage.skipped` okunur. Bir kural çalışmadıysa o alan
+   *denetlenmemiştir*, temiz değildir — ve kullanıcıya bu söylenmeden rapor sunulmaz.
+3. **Önem sırasına göre oku, güveni ayrı aktar.** `certain` bulgular kesin ifadeyle,
+   `tentative` bulgular "şu koşulda geçerli" biçiminde aktarılır. Bir `tentative` bulguyu
+   kesinmiş gibi sunmak, kullanıcıyı gereksiz bir değişikliğe sokar ve aracın güvenilirliğini
+   bitirir.
+4. **Derinleştir.** Kullanıcı bir bulgu hakkında "neden" diye sorduğunda `explain_finding`
+   çağrılır. Cevap oradan gelir; hafızadan değil.
+5. **Sayfala.** `nextCursor` döndüyse ve kullanıcı tamamını istiyorsa aynı `scanId` ile
+   devam edilir. Tüm bulgular tek seferde okunmaz.
+
+Gövde ayrıca şu yasakları içermelidir:
+
+- **Kanıtsız iddia yok.** Motorun üretmediği bir bulgu, "muhtemelen şu da vardır" diye
+  eklenmez. Ek bir şüphe varsa, o bir bulgu değil bir sorudur ve öyle sorulur.
+- **Kapsama beyanı atlanmaz.** Rapor sunumu her zaman "neye bakılmadı" ile biter.
+- **Düzeltme bu fazda otomatik uygulanmaz.** Kullanıcı düzeltme isterse, bulgunun
+  `remediationHint` alanı ve `explain_finding` çıktısı temel alınarak değişiklik önerilir;
+  değişiklik uygulandıktan sonra `scan_project` yeniden çalıştırılıp bulgunun kapandığı
+  gösterilmeden "düzeltildi" denmez.
+
+- [ ] **Step 4: `skills/secure-by-default/SKILL.md` yaz**
+
+```markdown
+---
+name: secure-by-default
+description: Kullanıcı yeni bir özellik yazarken — oturum açma akışı, API uç noktası, dosya yükleme, çerez yönetimi, Keychain kullanımı, dış servis çağrısı — hangi güvenli varsayılanların baştan uygulanacağını belirlemek için kullanılır. Denetim değil, önleme; kod yazılmadan önce devreye girer.
+---
+```
+
+Gövde şunları içermelidir:
+
+1. **Konuyu bilgi tabanına bağla.** `security_guide` çağrılır. Dönen bölüm tarihlidir ve
+   birincil kaynak taşır; tavsiye oradan alınır.
+2. **Konu kapsanmıyorsa uydurma.** `security_guide` "kapsamda değil" dediğinde, cevap da bunu
+   söyler ve genel ilkelerle sınırlı kalır. Bir güvenlik aracında makul görünen yanlış
+   tavsiye, hiç tavsiye vermemekten kesinlikle daha kötüdür: kullanıcı ona güvenip konuyu
+   kapatır.
+3. **Yazılan kodu hemen doğrula.** Özellik yazıldıktan sonra `scan_project` çalıştırılır;
+   yeni kodun kural ihlali üretmediği gösterilir.
+
+Gövde ayrıca konu → bilgi bölümü eşlemesini vermelidir:
+
+| Kullanıcı ne yazıyor | Okunacak bölüm |
+|---|---|
+| API anahtarı, dış servis kimlik bilgisi, ortam değişkeni | `doctrine/secrets-management` |
+| Oturum, çerez, giriş/çıkış akışı | `doctrine/session-and-cookies` |
+| Dış servis çağrısı, webhook, üçüncü taraf API | `doctrine/transport-security` |
+| Tarayıcıdan çağrılan API, farklı origin | `web/cors-and-cross-origin` |
+| Sayfa şablonu, script yükleme, gömülü içerik | `web/security-headers-csp` |
+| Yeni bağımlılık, paket kurulumu | `doctrine/supply-chain` |
+| iOS/macOS ağ çağrısı | `apple/ats-and-networking` |
+| Kamera, konum, mikrofon, kişiler, Face ID erişimi | `apple/privacy-manifest-and-permissions` |
+
+- [ ] **Step 5: `skills/README.md` yaz**
+
+İki skill'i, ne zaman devreye girdiklerini ve sonraki fazlarda hangilerinin ekleneceğini
+(`remediation` ve `threat-modeling` Faz 1, `apple-app-hardening` Faz 2) listeleyen kısa bir
+dizin.
+
+- [ ] **Step 6: Skill'leri pakete bağla**
+
+`packages/saglitzsecure/package.json` içinde `files` dizisine `"skills"` ekle ve `prepack`
+betiğini iki dizini de kopyalayacak biçimde güncelle:
+
+```json
+"files": ["dist", "knowledge", "skills", "LICENSE", "README.md"],
+"scripts": {
+  "build": "tsc --build",
+  "prepack": "node -e \"const {cpSync}=require('node:fs');cpSync('../../knowledge','knowledge',{recursive:true});cpSync('../../skills','skills',{recursive:true})\""
+}
+```
+
+- [ ] **Step 7: Testi çalıştır, geçtiğini doğrula**
+
+Run: `npx vitest run packages/saglitzsecure/tests/skills.test.ts`
+Expected: PASS (6 test)
+
+"var olmayan araç adı" testi başarısız olursa, skill metninde backtick içinde alt çizgili bir
+kelime geçiyordur (örneğin bir alan adı). Ya adı backtick'ten çıkarın ya da gerçekten bir araç
+adıysa yazımını düzeltin — test kasıtlı olarak katıdır.
+
+- [ ] **Step 8: Tüm test paketini çalıştır**
+
+Run: `npm test`
+Expected: PASS — tüm dosyalar yeşil.
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add skills packages/saglitzsecure
+git commit -m "feat(skills): security-audit and secure-by-default Claude skills with reference validation"
+```
+
+---
+
 ## Faz 0 tamamlanma kontrolü
 
 Spec §14.3'teki kabul kriterlerinin her biri, yukarıdaki hangi adımla karşılandığı:
@@ -5768,13 +5986,16 @@ Spec §14.3'teki kabul kriterlerinin her biri, yukarıdaki hangi adımla karşı
 | `@saglitz/security-core` bağımlılıkları yalnızca `zod` | Task 16, Adım 10 |
 | Hiçbir çıktı maskesiz sır alıntısı içermez | Task 16, Adım 6 ("does not leak the secret value") |
 | Çıkış kodları 0 / 1 / 2 | Task 15, Adım 6; Task 16, Adım 6 |
+| İki Claude skill'i, referansları doğrulanmış | Task 17 |
 
 ## Faz 0'da bilinçli olarak yapılmayanlar
 
 Spec §14.4'ün karşılığı — bu plan bunları **kapsamaz** ve kapsamaya çalışan bir görev
 eklenmemelidir: IR üreticisi, TypeScript ön ucu, taint motoru, Swift kaynak analizi,
 `remediation_plan` / `verify_fixes` / `deep_review_protocol` / `threat_model` araçları,
-`check_dependencies` ve canlı besleme, web arayüzü.
+`check_dependencies` ve canlı besleme, macOS uygulaması (Faz 5 — motor köprüsü kararı o
+fazın kendi spec'ine aittir, bkz. spec §10.5), ve Faz 1–2'ye ait skill'ler (`remediation`,
+`threat-modeling`, `apple-app-hardening`).
 
 Faz 0'ın sözleşmeleri (IR tipleri, `Capability`, `Rule.requires`, kural↔bilgi bağı) bunların
 hiçbirini engellemeyecek şekilde tasarlanmıştır; her biri kendi spec'i ve planıyla gelir.
