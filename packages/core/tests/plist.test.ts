@@ -78,10 +78,57 @@ describe('parsePlist', () => {
   it('fails on a file that is not a plist at all', () => {
     const result = parsePlist('{"json": true}');
     expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('plist');
   });
 
   it('fails on a truncated plist instead of returning half a dictionary', () => {
     const result = parsePlist('<plist><dict><key>A</key><string>a');
     expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('kapatılmamış');
+  });
+
+  it('resolves a key that itself contains dots', () => {
+    const result = parsePlist(`<plist><dict>
+	<key>NSAppTransportSecurity</key>
+	<dict><key>NSExceptionDomains</key><dict>
+		<key>api.example.com</key>
+		<dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+	</dict></dict>
+</dict></plist>`);
+    if (!result.ok) throw new Error('parse failed');
+    expect(plistGet(result.value,
+      'NSAppTransportSecurity.NSExceptionDomains.api.example.com.NSExceptionAllowsInsecureHTTPLoads')).toBe(true);
+    expect(plistGet(result.value,
+      ['NSAppTransportSecurity', 'NSExceptionDomains', 'api.example.com', 'NSExceptionAllowsInsecureHTTPLoads'])).toBe(true);
+  });
+
+  it('returns undefined for a path that does not exist, not a partial match', () => {
+    const result = parsePlist('<plist><dict><key>a.b</key><string>x</string></dict></plist>');
+    if (!result.ok) throw new Error('parse failed');
+    expect(plistGet(result.value, 'a.b')).toBe('x');
+    expect(plistGet(result.value, 'a')).toBeUndefined();
+    expect(plistGet(result.value, 'a.b.c')).toBeUndefined();
+  });
+
+  it('keeps keyLines distinct for the same key name in sibling array dicts', () => {
+    const result = parsePlist(`<plist><dict>
+	<key>Items</key>
+	<array>
+		<dict><key>Name</key><string>first</string></dict>
+		<dict><key>Name</key><string>second</string></dict>
+	</array>
+</dict></plist>`);
+    if (!result.ok) throw new Error('parse failed');
+    expect(result.keyLines.get('Items.0.Name')).toBe(4);
+    expect(result.keyLines.get('Items.1.Name')).toBe(5);
+  });
+
+  it('does not silently coerce a non-decimal integer body', () => {
+    const result = parsePlist(
+      '<plist><dict><key>A</key><integer>0x1A</integer></dict></plist>');
+    if (!result.ok) throw new Error('parse failed');
+    expect(result.value.A).toBe('0x1A');
   });
 });

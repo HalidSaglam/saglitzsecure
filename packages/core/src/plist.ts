@@ -138,6 +138,10 @@ class Parser {
       case 'integer':
       case 'real': {
         const raw = this.readText(token.name);
+        // `Number()` `0x1A` gibi bir gövdeyi 26 olarak okur. Plist araçları
+        // ondalık yazar; ondalık olmayan bir gövde sessizce sayıya çevrilmez.
+        const numeric = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw.trim());
+        if (!numeric) return raw;
         const parsed = Number(raw);
         return Number.isNaN(parsed) ? raw : parsed;
       }
@@ -153,7 +157,11 @@ class Parser {
           const ahead = this.peek();
           if (ahead === undefined) throw new Error('`array` etiketi kapatılmamış');
           if (ahead.kind === 'close' && ahead.name === 'array') { this.index += 1; return items; }
-          items.push(this.parseValue(path));
+          // Dizi elemanları yola indeksleriyle katılır; aksi hâlde iki kardeş
+          // `dict` içindeki aynı adlı anahtar tek bir `keyLines` girdisine
+          // çakışır ve bulgu yanlış satırı gösterir.
+          const elementPath = path === '' ? String(items.length) : `${path}.${items.length}`;
+          items.push(this.parseValue(elementPath));
         }
       }
       case 'dict':
@@ -202,15 +210,54 @@ export function parsePlist(source: string): PlistResult {
   }
 }
 
-export function plistGet(
-  value: Record<string, PlistValue>,
-  path: string,
+function walkExact(
+  node: PlistValue | undefined,
+  segments: readonly string[],
 ): PlistValue | undefined {
-  let current: PlistValue | undefined = value;
-  for (const segment of path.split('.')) {
+  let current = node;
+  for (const segment of segments) {
     if (typeof current !== 'object' || current === null || Array.isArray(current)) return undefined;
     current = (current as Record<string, PlistValue>)[segment];
     if (current === undefined) return undefined;
   }
   return current;
+}
+
+function walkGreedy(
+  node: Record<string, PlistValue>,
+  path: string,
+): PlistValue | undefined {
+  let current: PlistValue = node;
+  let rest = path;
+  while (rest !== '') {
+    if (typeof current !== 'object' || current === null || Array.isArray(current)) return undefined;
+    const dict = current as Record<string, PlistValue>;
+    const key = Object.keys(dict)
+      .filter((candidate) => rest === candidate || rest.startsWith(`${candidate}.`))
+      .sort((a, b) => b.length - a.length)[0];
+    if (key === undefined) return undefined;
+    const next = dict[key];
+    if (next === undefined) return undefined;
+    current = next;
+    rest = rest.length === key.length ? '' : rest.slice(key.length + 1);
+  }
+  return current;
+}
+
+/**
+ * Dizi biçimi kesindir ve her anahtarı adresler.
+ *
+ * Dize biçimi ergonomiktir ama noktanın iki işi vardır: hem ayırıcıdır hem de
+ * anahtarın kendi karakteri olabilir. ATS'in `NSExceptionDomains` sözlüğü alan
+ * adlarıyla anahtarlanır (`api.example.com`), yani naif bir `split('.')` o
+ * anahtarı üç seviyeye böler ve "yok" der — kuralın görmesi gereken istisnayı
+ * sessizce kaçırır. Bu yüzden her seviyede, kalan yolun başına uyan EN UZUN
+ * anahtar seçilir. Hem `a` hem `a.b` anahtarı varsa uzun olan kazanır; tam
+ * kesinlik gerektiğinde dizi biçimi kullanılır.
+ */
+export function plistGet(
+  value: Record<string, PlistValue>,
+  path: string | readonly string[],
+): PlistValue | undefined {
+  return typeof path === 'string' ? walkGreedy(value, path) : walkExact(value, path);
 }
