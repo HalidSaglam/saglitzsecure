@@ -81,6 +81,14 @@ describe('security_guide', () => {
     expect(result.message).toContain('kapsamda değil');
     expect(result.availableTopics.length).toBeGreaterThan(0);
   });
+
+  it('treats a blank or whitespace-only topic as no query, not a match-everything query', async () => {
+    for (const topic of ['', '   ']) {
+      const result = await handlers.security_guide({ topic });
+      expect(result.matches).toHaveLength(0);
+      expect(result.availableTopics.length).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe('knowledge_freshness', () => {

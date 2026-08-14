@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
-import { allRules, toSarif } from '@saglitz/security-core';
+import { allRules, toMarkdown, toSarif } from '@saglitz/security-core';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../src/cli.js';
 import { scanProject } from '../src/scan.js';
@@ -40,8 +40,16 @@ describe('acceptance: a real Next.js project', () => {
 
   it('does not leak the secret value into any output surface', async () => {
     const report = await scanProject({ root: NEXT_APP });
-    const surfaces = [JSON.stringify(report), toSarif(report)];
-    for (const surface of surfaces) expect(surface).not.toContain('HIJKLMNOPQR');
+    const markdown = toMarkdown(report);
+    const surfaces = [JSON.stringify(report), toSarif(report), markdown];
+    for (const surface of surfaces) {
+      expect(surface).not.toContain('HIJKLMNOPQR');
+      expect(surface).not.toContain('sk_live_51HABCDEFGHIJKLMNOPQR');
+    }
+    // Masking must not go the other way either: the report is useless if it
+    // redacts everything, so the finding needs to stay identifiable by its
+    // masked prefix even though the full secret never appears.
+    expect(markdown).toContain('sk_live_51');
   });
 
   it('ends with a coverage statement', async () => {

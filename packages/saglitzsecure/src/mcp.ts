@@ -92,7 +92,22 @@ export function buildToolHandlers(): ToolHandlers {
 
     async security_guide(input) {
       const docs = await loadKnowledge(KNOWLEDGE_DIR);
-      const needle = input.topic.toLocaleLowerCase('tr');
+      const needle = input.topic.trim().toLocaleLowerCase('tr');
+
+      // Boş (veya yalnızca boşluktan oluşan) bir konu her belgeyle eşleşir
+      // (`''.includes('')` her zaman true'dur) — bu "her şey kapsamda" gibi
+      // okunur, oysa gerçek anlamı "sorgu boş". LLM çağıranlar için bu sıradan
+      // bir üretim hatasıdır; "her şey eşleşti" yerine "sorgu boş" demek daha
+      // dürüsttür. Kapsanmayan konu yoluyla aynı tutarlı cevabı verir.
+      if (needle === '') {
+        return {
+          matches: [],
+          message:
+            'Boş bir konu ile arama yapılamaz. Aşağıdaki başlıklardan birini verin; ' +
+            'kapsanmayan bir konuda bu araç tavsiye üretmez.',
+          availableTopics: [...docs.keys()].sort(),
+        };
+      }
 
       // Sıralama kasıtlı olarak deterministiktir. Dizin okuma sırası işletim
       // sistemine göre değişir; sıralamayı ona bırakmak, aynı sorgunun farklı
