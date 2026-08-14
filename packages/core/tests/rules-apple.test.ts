@@ -47,13 +47,28 @@ describe('apple/ats-arbitrary-loads', () => {
       'apple/ats-arbitrary-loads').findings).toHaveLength(0);
   });
 
-  it('reports itself as not-run rather than clean when a plist cannot be parsed', () => {
+  it('reports an unreadable plist as a finding instead of discarding the whole rule', () => {
     const result = run([{ path: 'MyApp/Info.plist', source: 'bplist00 binary junk' }],
       'apple/ats-arbitrary-loads');
-    expect(result.findings).toHaveLength(0);
-    expect(result.ranRuleIds).toHaveLength(0);
-    expect(result.diagnostics[0]).toMatchObject({ reason: 'threw' });
-    expect(result.diagnostics[0]!.message).toContain('Info.plist');
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]!.severity).toBe('info');
+    expect(result.findings[0]!.evidence[0].file).toBe('MyApp/Info.plist');
+    expect(result.findings[0]!.evidence[0].note).toContain('(binary) plist');
+    expect(result.findings[0]!.remediationHint).toContain('temiz');
+    expect(result.ranRuleIds).toEqual(['apple/ats-arbitrary-loads']);
+  });
+
+  it('keeps a real finding from one plist when a sibling plist cannot be read', () => {
+    const f = run([
+      plist(`	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>`),
+      { path: 'MyAppExt/Info.plist', source: 'bplist00 binary junk' },
+    ], 'apple/ats-arbitrary-loads').findings;
+    expect(f.filter((x) => x.severity === 'high')).toHaveLength(1);
+    expect(f.filter((x) => x.severity === 'info')).toHaveLength(1);
   });
 });
 
@@ -77,7 +92,7 @@ describe('apple/missing-usage-description', () => {
     ], 'apple/missing-usage-description').findings;
     expect(f).toHaveLength(1);
     expect(f[0]!.confidence).toBe('firm');
-    expect(f[0]!.title).toContain('İzin');
+    expect(f[0]!.title).toContain('kamera izni');
     expect(f[0]!.remediationHint).toContain('NSCameraUsageDescription');
   });
 

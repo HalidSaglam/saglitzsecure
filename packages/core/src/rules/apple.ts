@@ -8,14 +8,32 @@ function infoPlists(ctx: RuleContext): ScannedFile[] {
 }
 
 /**
- * Ayrıştırılamayan bir plist karşısında kural sessizce "temiz" dönemez.
- * Fırlatmak, kuralı kayıt defterinde "çalıştırılamadı" yapar ve kapsama
- * beyanında görünür (spec §9) — yanlış bir güvence vermekten iyidir.
+ * Ayrıştırılamayan bir plist, kuralın çökmesi değil, kuralın karşılaşmayı
+ * beklediği bir durumdur. Fırlatmak tüm kuralı düşürür ve o koşuda BAŞKA bir
+ * `Info.plist`'te gerçekten bulunmuş bir açığı da beraberinde götürür — bir
+ * uygulama + eklenti hedefi taşıyan sıradan bir Apple projesinde bu yaygın.
+ *
+ * Bunun yerine okunamayan her dosya `info` şiddetinde bir bulgu olarak
+ * bildirilir: kullanıcı raporda dosya adını ve neden okunamadığını görür,
+ * diğer dosyalardan gelen gerçek bulgular da yerinde kalır. "Bakılmadı" ile
+ * "temiz" yine ayrı kalır — ayrım artık raporun içindedir.
  */
-function parseOrThrow(file: ScannedFile): PlistOk {
-  const result = parsePlist(file.source);
-  if (!result.ok) throw new Error(`${file.path} okunamadı: ${result.reason}`);
-  return result;
+function reportUnreadable(ctx: RuleContext, rule: Rule, file: ScannedFile, reason: string): void {
+  ctx.report({
+    ruleId: rule.id,
+    title: `${rule.title} — dosya okunamadı`,
+    severity: 'info',
+    confidence: 'certain',
+    evidence: [{ file: file.path, line: 1, excerpt: '', note: reason }],
+    cwe: rule.cwe,
+    asvs: rule.asvs,
+    knowledgeId: rule.knowledgeId,
+    remediationHint:
+      'Bu dosya çözümlenemediği için bu kural onun üzerinde çalışmadı — sonucu "temiz" ' +
+      'sayılamaz. XML plist ise biçimini düzeltin; ikili plist ise `plutil -convert xml1` ' +
+      'ile dönüştürüp yeniden tarayın.',
+    scope: 'apple',
+  });
 }
 
 function keyEvidence(file: ScannedFile, parsed: PlistOk, path: string, note: string): Evidence {
@@ -35,7 +53,12 @@ const atsArbitraryLoads: Rule = {
   asvs: ['V9.1.1'],
   run(ctx) {
     for (const file of infoPlists(ctx)) {
-      const parsed = parseOrThrow(file);
+      const result = parsePlist(file.source);
+      if (!result.ok) {
+        reportUnreadable(ctx, atsArbitraryLoads, file, result.reason);
+        continue;
+      }
+      const parsed = result;
       const value = plistGet(parsed.value, 'NSAppTransportSecurity.NSAllowsArbitraryLoads');
       if (value !== true) continue;
 
@@ -89,7 +112,12 @@ const missingUsageDescription: Rule = {
     const declared = new Set<string>();
 
     for (const file of plists) {
-      const parsed = parseOrThrow(file);
+      const result = parsePlist(file.source);
+      if (!result.ok) {
+        reportUnreadable(ctx, missingUsageDescription, file, result.reason);
+        continue;
+      }
+      const parsed = result;
 
       for (const [key, value] of Object.entries(parsed.value)) {
         if (!/^NS\w+UsageDescription$/.test(key)) continue;
@@ -139,6 +167,7 @@ const missingUsageDescription: Rule = {
         scope: 'apple',
         limitations: [
           'Eşleşme API adının kaynakta geçmesine dayanır; kod ölü bir dalda ise izin hiç istenmiyor olabilir.',
+          'Aynı izni kullanan birden fazla dosya varsa yalnızca ilki gösterilir.',
         ],
       });
     }
