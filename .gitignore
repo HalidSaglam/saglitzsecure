@@ -3,3 +3,4 @@ dist/
 .saglitzsecure/
 .DS_Store
 *.log
+*.tsbuildinfo
