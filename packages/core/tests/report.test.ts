@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countBySeverity, exitCodeFor, type ScanReport } from '../src/report/types.js';
+import { countBySeverity, exitCodeFor, STANDING_COVERAGE_NOTES, type ScanReport } from '../src/report/types.js';
 import { toJson } from '../src/report/json.js';
 import { toMarkdown } from '../src/report/markdown.js';
 import type { Finding } from '../src/types.js';
@@ -90,6 +90,10 @@ describe('toMarkdown', () => {
     const md = toMarkdown(report([]));
     expect(md).toContain('Bulgu yok');
     expect(md).toContain('## Kapsama beyanı');
+    // "Bulgu yok" tek başına bir güvence değildir; rapor bunu açıkça söylemeli.
+    expect(md).toContain('kapsanmayan alanlar için aşağıdaki beyanı okuyun');
+    // Hiçbir koşulda temiz kağıt verilmez.
+    expect(md).not.toMatch(/güvenlidir|güvenli\b|sorun yok|temiz\b/i);
   });
 
   it('shows severity, confidence and evidence location for each finding', () => {
@@ -97,5 +101,13 @@ describe('toMarkdown', () => {
     expect(md).toContain('critical');
     expect(md).toContain('certain');
     expect(md).toContain('src/a.ts:3');
+  });
+
+  it('renders every standing coverage note verbatim', () => {
+    const r = report([]);
+    r.coverage.notes = [...STANDING_COVERAGE_NOTES];
+    const md = toMarkdown(r);
+    expect(STANDING_COVERAGE_NOTES.length).toBeGreaterThan(0);
+    for (const note of STANDING_COVERAGE_NOTES) expect(md).toContain(note);
   });
 });

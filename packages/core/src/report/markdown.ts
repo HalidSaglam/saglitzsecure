@@ -54,7 +54,7 @@ export function toMarkdown(report: ScanReport): string {
   }
 
   if (report.coverage.rulesNotRun.length > 0) {
-    lines.push('**Çalıştırılamayan kurallar** (bu alanlar denetlenmemiştir, temiz değildir):');
+    lines.push('**Çalıştırılamayan kurallar** (bu alanlar denetlenmemiştir):');
     for (const d of report.coverage.rulesNotRun) {
       lines.push(`- \`${d.ruleId}\` — ${d.message}`);
     }

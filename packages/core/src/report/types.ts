@@ -8,7 +8,7 @@ import { SEVERITY_ORDER } from '../types.js';
  * (spec §9), ve bu notlar o boşluğu okunur hale getirir.
  */
 export const STANDING_COVERAGE_NOTES: readonly string[] = [
-  'Bu denetim ağ isteği yapmaz. Bir CDN veya ters vekil sunucu tarafından eklenen güvenlik header\'ları görülemez; `header/*` bulguları yalnızca depodaki yapılandırmayı yansıtır.',
+  "Bu denetim ağ isteği yapmaz. Bir CDN veya ters vekil sunucu tarafından eklenen güvenlik header'ları görülemez; `header/*` bulguları yalnızca depodaki yapılandırmayı yansıtır.",
   'Yapılandırma dosyaları metin olarak okunur, çalıştırılmaz. Çalışma anında hesaplanan değerler görülemez.',
   'Bu sürüm veri akışı (taint) analizi yapmaz; girdiden tehlikeli hedefe uzanan zincirler değerlendirilmemiştir.',
 ];
