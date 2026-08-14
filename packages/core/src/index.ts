@@ -11,3 +11,4 @@ export * from './text.js';
 export { configAnchor } from './anchor.js';
 export { secretRules } from './rules/secrets.js';
 export * from './headers.js';
+export { headerRules } from './rules/headers.js';
