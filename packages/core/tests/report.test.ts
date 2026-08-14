@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { countBySeverity, exitCodeFor, type ScanReport } from '../src/report/types.js';
+import { toJson } from '../src/report/json.js';
+import { toMarkdown } from '../src/report/markdown.js';
+import type { Finding } from '../src/types.js';
+
+function finding(over: Partial<Finding> = {}): Finding {
+  return {
+    ruleId: 'secret/hardcoded-api-key',
+    title: 'Kaynakta gömülü API anahtarı',
+    severity: 'critical',
+    confidence: 'certain',
+    evidence: [{ file: 'src/a.ts', line: 3, excerpt: "const k = 'sk_live_51***'" }],
+    cwe: ['CWE-798'],
+    asvs: ['V6.4.1'],
+    knowledgeId: 'doctrine/secrets-management',
+    remediationHint: 'Anahtarı ortam değişkenine taşıyın.',
+    scope: 'shared',
+    ...over,
+  };
+}
+
+function report(findings: Finding[]): ScanReport {
+  return {
+    scanId: 'scan_test',
+    tool: { name: 'saglitzsecure', version: '0.1.0' },
+    startedAt: '2026-08-14T12:00:00.000Z',
+    root: '/tmp/project',
+    project: { root: '/tmp/project', kinds: ['web'], framework: ['next'] },
+    findings,
+    counts: countBySeverity(findings),
+    coverage: {
+      scannedFileCount: 12,
+      skipped: [{ path: 'big.ts', reason: 'Dosya boyut sınırını aşıyor.' }],
+      rulesNotRun: [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'ir yok' }],
+      notes: ['Bu denetim ağ isteği yapmaz.'],
+    },
+  };
+}
+
+describe('countBySeverity', () => {
+  it('counts every severity, including zeros', () => {
+    const counts = countBySeverity([finding(), finding({ severity: 'low' })]);
+    expect(counts).toEqual({ critical: 1, high: 0, medium: 0, low: 1, info: 0 });
+  });
+});
+
+describe('exitCodeFor', () => {
+  it('returns 1 when a certain finding meets the threshold', () => {
+    expect(exitCodeFor(report([finding()]), { failOn: 'high' })).toBe(1);
+  });
+
+  it('returns 0 when the only finding is below the threshold', () => {
+    expect(exitCodeFor(report([finding({ severity: 'low' })]), { failOn: 'high' })).toBe(0);
+  });
+
+  it('does not fail on a tentative finding by default', () => {
+    const f = finding({ confidence: 'tentative' });
+    expect(exitCodeFor(report([f]), { failOn: 'high' })).toBe(0);
+  });
+
+  it('fails on a tentative finding when explicitly asked', () => {
+    const f = finding({ confidence: 'tentative' });
+    expect(exitCodeFor(report([f]), { failOn: 'high', includeTentative: true })).toBe(1);
+  });
+
+  it('returns 0 for an empty report', () => {
+    expect(exitCodeFor(report([]), { failOn: 'low' })).toBe(0);
+  });
+});
+
+describe('toJson', () => {
+  it('round-trips through JSON.parse', () => {
+    const parsed = JSON.parse(toJson(report([finding()])));
+    expect(parsed.findings[0].ruleId).toBe('secret/hardcoded-api-key');
+    expect(parsed.coverage.scannedFileCount).toBe(12);
+  });
+});
+
+describe('toMarkdown', () => {
+  it('ends with a coverage statement naming what was not covered', () => {
+    const md = toMarkdown(report([finding()]));
+    expect(md).toContain('## Kapsama beyanı');
+    expect(md).toContain('big.ts');
+    expect(md).toContain('a/deep');
+    expect(md).toContain('Bu denetim ağ isteği yapmaz.');
+  });
+
+  it('states plainly when nothing was found rather than implying safety', () => {
+    const md = toMarkdown(report([]));
+    expect(md).toContain('Bulgu yok');
+    expect(md).toContain('## Kapsama beyanı');
+  });
+
+  it('shows severity, confidence and evidence location for each finding', () => {
+    const md = toMarkdown(report([finding()]));
+    expect(md).toContain('critical');
+    expect(md).toContain('certain');
+    expect(md).toContain('src/a.ts:3');
+  });
+});

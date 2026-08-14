@@ -1,0 +1,59 @@
+import type { Finding, ProjectProfile, Severity, SkippedFile } from '../types.js';
+import type { RuleDiagnostic } from '../registry.js';
+import { SEVERITY_ORDER } from '../types.js';
+
+/**
+ * Her raporda yer alan, koşudan bağımsız doğru olan uyarılar. Bir güvenlik
+ * aracının en tehlikeli hata modu bakmadığı yeri bakmış gibi göstermektir
+ * (spec §9), ve bu notlar o boşluğu okunur hale getirir.
+ */
+export const STANDING_COVERAGE_NOTES: readonly string[] = [
+  'Bu denetim ağ isteği yapmaz. Bir CDN veya ters vekil sunucu tarafından eklenen güvenlik header\'ları görülemez; `header/*` bulguları yalnızca depodaki yapılandırmayı yansıtır.',
+  'Yapılandırma dosyaları metin olarak okunur, çalıştırılmaz. Çalışma anında hesaplanan değerler görülemez.',
+  'Bu sürüm veri akışı (taint) analizi yapmaz; girdiden tehlikeli hedefe uzanan zincirler değerlendirilmemiştir.',
+];
+
+export interface CoverageStatement {
+  scannedFileCount: number;
+  skipped: SkippedFile[];
+  rulesNotRun: RuleDiagnostic[];
+  notes: string[];
+}
+
+export interface ScanReport {
+  scanId: string;
+  tool: { name: string; version: string };
+  startedAt: string;
+  root: string;
+  project: ProjectProfile;
+  findings: Finding[];
+  counts: Record<Severity, number>;
+  coverage: CoverageStatement;
+}
+
+export function countBySeverity(findings: readonly Finding[]): Record<Severity, number> {
+  const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const f of findings) counts[f.severity] += 1;
+  return counts;
+}
+
+export interface ExitCodeOptions {
+  failOn: Severity;
+  /**
+   * `tentative` bulgular varsayılan olarak kapıyı kapatmaz: motorun
+   * "göremediğim bir bağlam bunu geçersiz kılabilir" dediği bir şey,
+   * kimsenin derlemesini sessizce kırmamalıdır (spec §5.1).
+   */
+  includeTentative?: boolean;
+}
+
+export function exitCodeFor(report: ScanReport, opts: ExitCodeOptions): 0 | 1 {
+  const threshold = SEVERITY_ORDER.indexOf(opts.failOn);
+  const includeTentative = opts.includeTentative ?? false;
+
+  for (const f of report.findings) {
+    if (!includeTentative && f.confidence === 'tentative') continue;
+    if (SEVERITY_ORDER.indexOf(f.severity) >= threshold) return 1;
+  }
+  return 0;
+}
