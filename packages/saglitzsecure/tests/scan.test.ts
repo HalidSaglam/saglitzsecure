@@ -107,6 +107,13 @@ describe('scanstore', () => {
     const root = await project({ 'package.json': '{}' });
     expect(await loadLastScan(root)).toBeUndefined();
   });
+
+  it('rejects a scanId that is not the store\'s own format instead of resolving it as a path', async () => {
+    const root = await project({ 'package.json': '{}' });
+    for (const scanId of ['../../../../../../etc/passwd', 'scan_../../x', 'scan_ZZZ', '']) {
+      await expect(loadScan(root, scanId)).rejects.toThrow('Geçersiz tarama kimliği');
+    }
+  });
 });
 
 describe('paginate', () => {
@@ -130,5 +137,16 @@ describe('paginate', () => {
 
   it('treats an invalid cursor as the beginning rather than throwing', () => {
     expect(paginate(findings, 'nonsense', 10).findings).toHaveLength(10);
+  });
+
+  it('rejects a non-positive or non-integer limit instead of returning a misleading page', () => {
+    for (const limit of [0, -5, 1.5, NaN]) {
+      expect(() => paginate(findings, undefined, limit)).toThrow('Sayfa boyutu en az 1 olmalıdır');
+    }
+  });
+
+  it('still behaves as before for valid limits', () => {
+    expect(paginate(findings, undefined, 1).findings).toHaveLength(1);
+    expect(paginate(findings, undefined, 25).findings).toHaveLength(25);
   });
 });

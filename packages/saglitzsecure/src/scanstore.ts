@@ -5,6 +5,19 @@ import type { Finding, ScanReport } from '@saglitz/security-core';
 const DIR = '.saglitzsecure';
 
 /**
+ * `scanId` dosya yoluna girer. Bu tarayıcı taradığı depodan kod çalıştırmayı
+ * reddediyor; çağıranın verdiği bir dizeyle rastgele dosya okuması da aynı
+ * ölçüde kabul edilemez. Yalnızca deponun kendi ürettiği biçim kabul edilir.
+ */
+const SCAN_ID = /^scan_[0-9a-f]{16}$/;
+
+function assertScanId(scanId: string): void {
+  if (!SCAN_ID.test(scanId)) {
+    throw new Error(`Geçersiz tarama kimliği: ${scanId}`);
+  }
+}
+
+/**
  * Tam sonuç her zaman diske yazılır. MCP yanıtı sayfalandığı için (spec §10.2)
  * kalan bulguların kaybolmadığı tek yer burasıdır.
  */
@@ -19,6 +32,7 @@ export async function saveScan(root: string, report: ScanReport): Promise<string
 }
 
 export async function loadScan(root: string, scanId: string): Promise<ScanReport> {
+  assertScanId(scanId);
   const raw = await readFile(join(root, DIR, 'scans', `${scanId}.json`), 'utf8');
   return JSON.parse(raw) as ScanReport;
 }
@@ -41,6 +55,14 @@ export function paginate(
   cursor: string | undefined,
   limit: number,
 ): Page {
+  // Bir çağıranın geçersiz `limit` değeri kırpılıp geçerliymiş gibi
+  // yanıtlanmaz: 0 ilerlemeyen bir imleç üretir, negatif bir değer ise
+  // `Array.slice`in ikinci ucu geriye saydığı için neredeyse tüm listeyi
+  // döndürür — ikisi de "hata" yerine "makul bir sayfa" gibi görünür.
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new Error(`Sayfa boyutu en az 1 olmalıdır: ${limit}`);
+  }
+
   const parsed = cursor === undefined ? 0 : Number.parseInt(cursor, 10);
   // Bozuk bir imleci hata yapmak yerine baştan başlatmak, MCP istemcisinin
   // bir yazım hatası yüzünden tüm sonuca erişimini kaybetmesini önler.

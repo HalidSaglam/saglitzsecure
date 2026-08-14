@@ -11,6 +11,7 @@ export const STANDING_COVERAGE_NOTES: readonly string[] = [
   'Bu denetim ağ isteği yapmaz. Bir CDN veya ters vekil sunucu tarafından eklenen güvenlik header’ları görülemez; `header/*` bulguları yalnızca depodaki yapılandırmayı yansıtır.',
   'Yapılandırma dosyaları metin olarak okunur, çalıştırılmaz. Çalışma anında hesaplanan değerler görülemez.',
   'Bu sürüm veri akışı (taint) analizi yapmaz; girdiden tehlikeli hedefe uzanan zincirler değerlendirilmemiştir.',
+  'Bulgular test ve fixture dosyalarını da kapsar: bu sürüm, kasıtlı olarak güvensiz bir örnek ile gerçek bir açığı ayırt edemez. CI eşiklerinizi buna göre belirleyin.',
 ];
 
 export interface CoverageStatement {
