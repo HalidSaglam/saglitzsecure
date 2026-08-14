@@ -54,23 +54,50 @@ function isRealDate(value: string): boolean {
 }
 
 const isoDate = (field: string) =>
-  z.string().refine(isRealDate, `\`${field}\` geçerli bir ISO tarihi olmalıdır (YYYY-AA-GG)`);
+  z.string({
+    required_error: `\`${field}\` alanı zorunludur`,
+    invalid_type_error: `\`${field}\` bir metin olmalıdır`,
+  }).refine(isRealDate, `\`${field}\` geçerli bir ISO tarihi olmalıdır (YYYY-AA-GG)`);
 
 const SourceSchema = z.object({
-  title: z.string().min(1, '`title` boş olamaz'),
-  url: z.string().url('`url` geçerli bir URL olmalıdır'),
+  title: z.string({
+    required_error: 'Kaynak `title` alanı zorunludur',
+    invalid_type_error: 'Kaynak `title` bir metin olmalıdır',
+  }).min(1, 'Kaynak `title` boş olamaz'),
+  url: z.string({
+    required_error: 'Kaynak `url` alanı zorunludur',
+    invalid_type_error: 'Kaynak `url` bir metin olmalıdır',
+  }).url('`url` geçerli bir URL olmalıdır'),
   checked: isoDate('checked'),
 });
 
 const FrontmatterSchema = z.object({
-  id: z.string().regex(/^[a-z]+\/[a-z0-9-]+$/,
+  id: z.string({
+    required_error: '`id` alanı zorunludur',
+    invalid_type_error: '`id` bir metin olmalıdır',
+  }).regex(/^[a-z]+\/[a-z0-9-]+$/,
     '`id` tek düzeyli `kategori/ad` biçiminde olmalıdır (küçük harf, rakam ve tire)'),
-  title: z.string().min(1, '`title` boş olamaz'),
+  title: z.string({
+    required_error: '`title` alanı zorunludur',
+    invalid_type_error: '`title` bir metin olmalıdır',
+  }).min(1, '`title` boş olamaz'),
   updated: isoDate('updated'),
+  // `required_error`/`invalid_type_error` zod'un enum'larında yalnızca alan
+  // eksik ya da yanlış türdeyse devreye girer; değer bir metin ama izin
+  // verilen üç değerden biri değilse ('confidence: foo' gibi) o durum bu
+  // ikisinin dışında kalır ve İngilizce "Invalid enum value" sızar. Üç
+  // durumu da Türkçe karşılamak için özel bir errorMap gerekiyor.
   confidence: z.enum(['stable', 'evolving', 'volatile'], {
-    message: '`confidence` `stable`, `evolving` veya `volatile` olmalıdır',
+    errorMap: (issue, ctx) => {
+      if (issue.code === 'invalid_type' && ctx.data === undefined) {
+        return { message: '`confidence` alanı zorunludur' };
+      }
+      return { message: '`confidence` `stable`, `evolving` veya `volatile` olmalıdır' };
+    },
   }),
-  sources: z.array(SourceSchema).min(1, 'Bir bölüm en az bir birincil kaynak taşımalıdır'),
+  sources: z.array(SourceSchema, {
+    required_error: '`sources` alanı zorunludur',
+  }).min(1, 'Bir bölüm en az bir birincil kaynak taşımalıdır'),
 });
 
 export type KnowledgeSource = z.infer<typeof SourceSchema>;

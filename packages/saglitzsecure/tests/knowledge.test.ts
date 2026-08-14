@@ -63,6 +63,22 @@ describe('loadKnowledge', () => {
       'sources:\n  - title: S\n    url: https://x.example\n    checked: 2026-08-01\n---\nb\n', 'utf8');
     await expect(loadKnowledge(dir)).rejects.toThrow(/ISO tarihi/);
   });
+
+  it('reports a missing required field in Turkish', async () => {
+    const complete = {
+      id: 'web/a', title: 'T', updated: '2026-08-01', confidence: 'stable',
+      sources: '\n  - title: S\n    url: https://x.example\n    checked: 2026-08-01',
+    };
+    for (const omit of ['id', 'title', 'updated', 'confidence', 'sources'] as const) {
+      const dir = await mkdtemp(join(tmpdir(), 'kb-'));
+      await mkdir(join(dir, 'web'), { recursive: true });
+      const lines = Object.entries(complete)
+        .filter(([key]) => key !== omit)
+        .map(([key, value]) => (key === 'sources' ? `sources:${value}` : `${key}: ${value}`));
+      await writeFile(join(dir, 'web/a.md'), `---\n${lines.join('\n')}\n---\nb\n`, 'utf8');
+      await expect(loadKnowledge(dir), omit).rejects.toThrow(/zorunludur|boş olamaz/);
+    }
+  });
 });
 
 describe('ageInDays', () => {
