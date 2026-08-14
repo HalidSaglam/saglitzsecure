@@ -72,7 +72,7 @@ describe('parsePlist', () => {
     const result = parsePlist('bplist00');
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.reason).toContain('ikili');
+    expect(result.reason).toContain('(binary) plist');
   });
 
   it('fails on a file that is not a plist at all', () => {

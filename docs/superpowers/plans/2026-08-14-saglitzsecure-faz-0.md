@@ -3425,7 +3425,9 @@ describe('parsePlist', () => {
     const result = parsePlist('bplist00 ');
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.reason).toContain('ikili');
+    // Türkçe büyük İ (U+0130) düz ASCII `i`ye küçülmez; belirsiz karakteri
+    // içermeyen bir alt dize üzerinden doğrula.
+    expect(result.reason).toContain('(binary) plist');
   });
 
   it('fails on a file that is not a plist at all', () => {
@@ -6043,6 +6045,7 @@ plan metni senkronlandı; kayıt burada durur ki yeniden koşuda aynı kusurlar 
 | T9 | `cors({ origin: true, credentials: true })` hiç görülmüyordu — `origin: true`, cors paketinde "isteğin Origin'ini yansıt" demektir ve CWE-942'nin gerçek dünyadaki en yaygın yazımıdır. | Desene eklendi. |
 | T9 | CORS kuralı dosya kapsamlı korelasyon yapıp `certain` iddia ediyor, yalnızca origin konumunu kanıt gösteriyor ve kapsamı açıklamıyordu. | Her iki konum da kanıt; aynı ifadedeki ikili `certain`, uzaktaki ikili `firm`; dosya kapsamı `limitations`ta. |
 | T9 | `http://` eşleşmesi büyük/küçük harfe duyarlıydı (`HTTP://…` kaçıyordu); çerez şiddeti her zaman `high`'dı. | `gi` bayrağı + host küçük harfe indiriliyor; oturum çerezleri `high`, diğerleri `medium`, adı okunamayan `high`. |
+| T10 | Plist okuyucunun hata metni `'İkili (binary) plist…'` (Türkçe büyük İ) iken testi `toContain('ikili')` arıyordu; farklı kod noktaları olduğu için dize kendi testini asla geçemezdi. Testi geçirmek için metin küçük `i` yapılınca kullanıcıya giden Türkçe bozuldu. | Metin geri alındı; test belirsiz karakteri içermeyen `'(binary) plist'` alt dizesini arıyor. Bu, planda üçüncü kez "test ürün metnini bozdurdu" vakasıydı. |
 | T6 | `SECRET_NAME` yalnızca `UPPER_SNAKE_CASE` eşliyordu; `clientSecret`, `apiKey`, `dbPassword` görünmüyordu. Ayrıca `/^[A-Za-z ]+$/` guard'ı hem gerçek parolaları bastırıyor hem ASCII olmadığı için Türkçe arayüz dizelerini sır sanıyordu. | `normaliseIdentifier` ile camelCase normalize ediliyor; guard üç dar kurala bölündü (boşluk = cümle, tek karakter tekrarı = doldurma, ad PLACEHOLDER/EXAMPLE/DUMMY diyorsa atla). |
 
 Kuralların güncel hâli için `packages/core/src/rules/secrets.ts` ve `packages/core/src/text.ts`

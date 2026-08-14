@@ -183,7 +183,7 @@ class Parser {
 
 export function parsePlist(source: string): PlistResult {
   if (source.startsWith('bplist')) {
-    return { ok: false, reason: 'ikili (binary) plist bu sürümde desteklenmiyor.' };
+    return { ok: false, reason: 'İkili (binary) plist bu sürümde desteklenmiyor.' };
   }
   if (!/<plist\b/.test(source)) {
     return { ok: false, reason: '`<plist>` kök öğesi bulunamadı; dosya XML plist değil.' };
