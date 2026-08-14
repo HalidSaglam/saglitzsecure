@@ -15,3 +15,4 @@ export { headerRules } from './rules/headers.js';
 export { transportRules } from './rules/transport.js';
 export { configRules } from './rules/config.js';
 export * from './plist.js';
+export { appleRules, PERMISSION_APIS } from './rules/apple.js';
