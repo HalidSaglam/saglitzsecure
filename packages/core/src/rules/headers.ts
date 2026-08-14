@@ -103,7 +103,22 @@ const nosniffMissing = missingHeaderRule({
 });
 
 const UNSAFE_INLINE = "'unsafe-inline'";
-const NONCE_OR_HASH = /^'(?:nonce-|sha(?:256|384|512)-)/;
+
+/**
+ * `'unsafe-inline'`i etkisiz kılan kaynaklar. Tarayıcı bunlardan biri varsa
+ * `'unsafe-inline'`ı yok sayar — yani bu birleşim bir açık değil, eski
+ * tarayıcılar için bilinçli bir geri düşüştür.
+ *
+ * `'strict-dynamic'` de aynı gruptadır ve Google'ın önerdiği "Strict CSP"
+ * kalıbının parçasıdır (`'nonce-…' 'strict-dynamic' 'unsafe-inline' https:`).
+ * Onu saymamak, doğru yapılandırılmış modern bir siteye — üstelik bu dosyanın
+ * tek `certain` kuralıyla — yanlış bulgu vermek demekti.
+ *
+ * Nonce ve hash için en az bir karakter aranır: `'nonce-'` CSP dilbilgisine
+ * göre geçerli bir kaynak değildir ve tarayıcı onu yok sayar.
+ */
+const NEUTRALISES_UNSAFE_INLINE =
+  /^'(?:nonce-[A-Za-z0-9+/=_-]+|sha(?:256|384|512)-[A-Za-z0-9+/=_-]+|strict-dynamic)'$/i;
 
 const cspUnsafeInline: Rule = {
   id: 'header/csp-unsafe-inline',
@@ -122,10 +137,11 @@ const cspUnsafeInline: Rule = {
 
     const directive = effectiveDirective(parseCsp(hit.value), 'script-src');
     if (directive === undefined) return;
-    if (!directive.includes(UNSAFE_INLINE)) return;
-    // Bir nonce veya hash varsa modern tarayıcılar `'unsafe-inline'` değerini
-    // yok sayar; bu, eski tarayıcılar için bilinçli bir geri düşüş kalıbıdır.
-    if (directive.some((token) => NONCE_OR_HASH.test(token))) return;
+    if (!directive.some((token) => token.toLowerCase() === UNSAFE_INLINE)) return;
+    // Bir nonce, hash veya strict-dynamic varsa modern tarayıcılar
+    // `'unsafe-inline'` değerini yok sayar; bu, eski tarayıcılar için
+    // bilinçli bir geri düşüş kalıbıdır.
+    if (directive.some((token) => NEUTRALISES_UNSAFE_INLINE.test(token))) return;
 
     const file = ctx.files.find((f) => f.path === hit.file);
     const evidence = file === undefined
@@ -152,6 +168,14 @@ const cspUnsafeInline: Rule = {
   },
 };
 
+/**
+ * `X-Frame-Options`ın koruma sağlayan tek iki değeri. `ALLOWALL` gibi uydurma
+ * değerler hiçbir koruma vermez; `ALLOW-FROM` ise modern tarayıcıların
+ * hiçbirinde desteklenmiyor. Header'ın VARLIĞINI koruma saymak, tam da bu
+ * durumlarda susmak demekti.
+ */
+const PROTECTIVE_XFO = /^(?:deny|sameorigin)$/i;
+
 function indexOfLine(source: string, line: number): number {
   const lines = source.split('\n');
   let index = 0;
@@ -170,7 +194,10 @@ const frameAncestorsMissing: Rule = {
   run(ctx) {
     if (!isWeb(ctx)) return;
     const hits = extractHeaders(ctx.files);
-    if (hits.has('x-frame-options')) return;
+    const xfo = hits.get('x-frame-options');
+    // Değeri okunamıyorsa yargı verilemez — üç-durum doktrini gereği sessiz kal.
+    if (xfo !== undefined && xfo.value === undefined) return;
+    if (xfo?.value !== undefined && PROTECTIVE_XFO.test(xfo.value.trim())) return;
 
     const csp = hits.get('content-security-policy');
     // CSP var ama değeri okunamıyorsa `frame-ancestors` içerip içermediği
@@ -179,13 +206,16 @@ const frameAncestorsMissing: Rule = {
     if (csp !== undefined && csp.value === undefined) return;
     if (csp?.value !== undefined && parseCsp(csp.value).has('frame-ancestors')) return;
 
+    const note = xfo?.value !== undefined
+      ? `\`X-Frame-Options: ${xfo.value.trim()}\` koruma sağlamıyor ve CSP \`frame-ancestors\` yönergesi de yok.`
+      : 'Ne CSP `frame-ancestors` yönergesi ne de `X-Frame-Options` header\'ı bulundu.';
+
     ctx.report({
       ruleId: frameAncestorsMissing.id,
       title: frameAncestorsMissing.title,
       severity: 'medium',
       confidence: 'tentative',
-      evidence: [configAnchor(ctx.files,
-        'Ne CSP `frame-ancestors` yönergesi ne de `X-Frame-Options` header\'ı bulundu.')],
+      evidence: [configAnchor(ctx.files, note)],
       cwe: frameAncestorsMissing.cwe,
       asvs: frameAncestorsMissing.asvs,
       knowledgeId: frameAncestorsMissing.knowledgeId,

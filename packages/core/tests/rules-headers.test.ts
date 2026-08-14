@@ -79,6 +79,30 @@ describe('header/csp-unsafe-inline', () => {
       `{ key: 'Content-Security-Policy', value: "default-src 'self'; style-src 'unsafe-inline'" }`)],
       'header/csp-unsafe-inline')).toHaveLength(0);
   });
+
+  it('does not flag strict-dynamic, which also neutralises unsafe-inline', () => {
+    expect(run([pkg, nextConfig(
+      `{ key: 'Content-Security-Policy', value: "script-src 'strict-dynamic' 'unsafe-inline' https:" }`)],
+      'header/csp-unsafe-inline')).toHaveLength(0);
+  });
+
+  it('does not flag the recommended strict CSP pattern', () => {
+    expect(run([pkg, nextConfig(
+      `{ key: 'Content-Security-Policy', value: "script-src 'nonce-r4nd0m' 'strict-dynamic' 'unsafe-inline' https:" }`)],
+      'header/csp-unsafe-inline')).toHaveLength(0);
+  });
+
+  it('flags an empty nonce, which is not a valid source', () => {
+    expect(run([pkg, nextConfig(
+      `{ key: 'Content-Security-Policy', value: "script-src 'unsafe-inline' 'nonce-'" }`)],
+      'header/csp-unsafe-inline')).toHaveLength(1);
+  });
+
+  it('matches source keywords case-insensitively', () => {
+    expect(run([pkg, nextConfig(
+      `{ key: 'Content-Security-Policy', value: "script-src 'UNSAFE-INLINE'" }`)],
+      'header/csp-unsafe-inline')).toHaveLength(1);
+  });
 });
 
 describe('header/hsts-missing', () => {
@@ -125,6 +149,25 @@ describe('header/frame-ancestors-missing', () => {
   });
 
   it('does not flag when a CSP exists but its value is unreadable', () => {
+    expect(run([pkg, { path: 'server.ts', source: "import helmet from 'helmet';\napp.use(helmet());" }],
+      'header/frame-ancestors-missing')).toHaveLength(0);
+  });
+
+  it('flags a non-protective X-Frame-Options value', () => {
+    const f = run([pkg, nextConfig(`{ key: 'X-Frame-Options', value: 'ALLOWALL' }`)],
+      'header/frame-ancestors-missing');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.evidence[0].note).toContain('ALLOWALL');
+  });
+
+  it('accepts DENY and SAMEORIGIN, in any case', () => {
+    expect(run([pkg, nextConfig(`{ key: 'X-Frame-Options', value: 'deny' }`)],
+      'header/frame-ancestors-missing')).toHaveLength(0);
+    expect(run([pkg, nextConfig(`{ key: 'X-Frame-Options', value: 'SameOrigin' }`)],
+      'header/frame-ancestors-missing')).toHaveLength(0);
+  });
+
+  it('stays silent when X-Frame-Options is declared but its value cannot be read', () => {
     expect(run([pkg, { path: 'server.ts', source: "import helmet from 'helmet';\napp.use(helmet());" }],
       'header/frame-ancestors-missing')).toHaveLength(0);
   });
