@@ -10,3 +10,4 @@ export { toSarif, sarifLevelFor } from './report/sarif.js';
 export * from './text.js';
 export { configAnchor } from './anchor.js';
 export { secretRules } from './rules/secrets.js';
+export * from './headers.js';
