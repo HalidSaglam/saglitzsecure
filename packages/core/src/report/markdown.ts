@@ -61,6 +61,15 @@ export function toMarkdown(report: ScanReport): string {
     '',
   );
 
+  if (report.coverage.excluded.count > 0) {
+    const patterns = report.coverage.excluded.patterns.map((p) => `\`${p}\``).join(', ');
+    lines.push(
+      `Kullanıcı yapılandırmasıyla dışlanan dosya: ${report.coverage.excluded.count} ` +
+      `(desenler: ${patterns})`,
+      '',
+    );
+  }
+
   if (report.coverage.skipped.length > 0) {
     lines.push('**Atlanan dosyalar:**');
     for (const s of report.coverage.skipped) lines.push(`- \`${s.path}\` — ${s.reason}`);

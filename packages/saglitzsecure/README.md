@@ -9,9 +9,35 @@ tabanına dayandırır. Hem komut satırından hem de bir MCP sunucusu olarak ku
 ```bash
 npx saglitzsecure scan .
 npx saglitzsecure scan . --target apple --format sarif --fail-on high
+npx saglitzsecure scan . --exclude 'tests/**' --exclude '*.fixture.ts'
 npx saglitzsecure explain apple/ats-arbitrary-loads
 npx saglitzsecure knowledge --freshness
 ```
+
+## Dosyaları taramadan çıkarma
+
+Varsayılan olarak hiçbir şey dışlanmaz — kendi test/fixture dizinleriniz dahil, her dosya taranır ve
+raporlanır. Kapsamı daraltmak tamamen sizin tercihinizdir ve **asla sessiz değildir**: dışladığınız
+her şey kapsama beyanında sayı ve desenle birlikte görünür.
+
+İki yol vardır, ikisi de aynı `.gitignore` söz dizimini (yorumlar, `!` olumsuzlama, `/` dizin eki,
+`*`/`**` joker karakterleri) kullanır ve birlikte kullanılabilir:
+
+- **`.saglitzsecureignore`** — tarama kökünde, `.gitignore` gibi bir dosya. Depoya commit edilir,
+  pull request'te gözden geçirilebilir, takımca paylaşılır.
+- **`--exclude <desen>`** — tekrarlanabilir bir bayrak, tek seferlik kullanım için.
+
+```
+tests/**
+*.fixture.ts
+!tests/keep.ts
+```
+
+Bu, `.gitignore`'un sessiz davranışından kasıtlı olarak farklıdır: `.gitignore` deponuzdaki normal
+dışlamalar için sessiz kalmaya devam eder, ama `.saglitzsecureignore`/`--exclude` ile dışladığınız
+her dosya kapsama beyanında `Kullanıcı yapılandırmasıyla dışlanan dosya: N (desenler: ...)` satırıyla
+raporlanır — dışlamanın kendisi, hangi bulguların gözden kaçtığı gibi kullanıcının bilmesi gereken
+bir bilgidir.
 
 ## MCP yapılandırması
 
@@ -23,7 +49,7 @@ Sunucu dört araç sunar:
 
 | Araç | Ne yapar |
 | --- | --- |
-| `scan_project` | Bir proje dizinini tarar; bulguları önem sırasına göre sayfalanmış olarak, sayım, `scanId` ve kapsama beyanıyla döner. Sonraki sayfa aynı `scanId` ve dönen `cursor` ile istenir. |
+| `scan_project` | Bir proje dizinini tarar; bulguları önem sırasına göre sayfalanmış olarak, sayım, `scanId` ve kapsama beyanıyla döner. Sonraki sayfa aynı `scanId` ve dönen `cursor` ile istenir. İsteğe bağlı `exclude` dizisi (gitignore söz dizimi) taramadan bilinçli olarak çıkarılacak desenleri verir; dışlananlar sessiz değildir, dönen kapsama beyanındaki `excluded` alanında sayı ve desenlerle raporlanır. |
 | `explain_finding` | Bir kural kimliğini, bağlı olduğu bilgi tabanı bölümünden açıklar: istismar senaryosu, doğru yapılandırma, tarihli kaynaklar. Bilinmeyen bir kural için hata fırlatır. |
 | `security_guide` | Bir güvenlik konusunda tarihli, birincil kaynaklı rehber döner. Konu bilgi tabanında yoksa tavsiye üretmez, kapsanmadığını ve mevcut başlıkları söyler. |
 | `knowledge_freshness` | Bilgi tabanının her bölümünün son güncelleme tarihini ve yaşını listeler. |

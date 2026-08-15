@@ -155,6 +155,83 @@ describe('discover', () => {
     expect(result.files.map((f) => f.path)).toContain('a/b/c.ts');
   });
 
+  it('yields excluded={count:0,patterns:[]} when nothing is configured', async () => {
+    const root = await fixture({ 'package.json': '{}', 'src/index.ts': 'const a = 1;' });
+    const result = await discover(root);
+    expect(result.excluded).toEqual({ count: 0, patterns: [] });
+  });
+
+  it('excludes files matched by a .saglitzsecureignore at the scan root', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      '.saglitzsecureignore': 'tests/**\n',
+      'tests/fixture.ts': "const k = 'sk_live_x';",
+      'src/index.ts': 'const a = 1;',
+    });
+    const result = await discover(root);
+    const paths = result.files.map((f) => f.path);
+    expect(paths).toContain('src/index.ts');
+    expect(paths).not.toContain('tests/fixture.ts');
+    expect(result.excluded).toEqual({ count: 1, patterns: ['tests/**'] });
+  });
+
+  it('excludes files matched by opts.exclude without a .saglitzsecureignore file present', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tests/fixture.ts': "const k = 'sk_live_x';",
+      'src/index.ts': 'const a = 1;',
+    });
+    const result = await discover(root, { exclude: ['tests/**'] });
+    const paths = result.files.map((f) => f.path);
+    expect(paths).not.toContain('tests/fixture.ts');
+    expect(result.excluded).toEqual({ count: 1, patterns: ['tests/**'] });
+  });
+
+  it('combines .saglitzsecureignore and opts.exclude, deduplicating identical patterns', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      '.saglitzsecureignore': 'tests/**\n',
+      'tests/fixture.ts': "const k = 'x';",
+      'fixtures/other.ts': 'const b = 2;',
+    });
+    const result = await discover(root, { exclude: ['tests/**', 'fixtures/**'] });
+    const paths = result.files.map((f) => f.path);
+    expect(paths).not.toContain('tests/fixture.ts');
+    expect(paths).not.toContain('fixtures/other.ts');
+    expect(result.excluded.count).toBe(2);
+    expect(result.excluded.patterns).toEqual(['tests/**', 'fixtures/**']);
+  });
+
+  it('honours negation across the exclude sources: tests/** plus !tests/keep.ts still scans tests/keep.ts', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      '.saglitzsecureignore': 'tests/**\n!tests/keep.ts\n',
+      'tests/fixture.ts': "const k = 'x';",
+      'tests/keep.ts': 'const a = 1;',
+    });
+    const result = await discover(root);
+    const paths = result.files.map((f) => f.path);
+    expect(paths).toContain('tests/keep.ts');
+    expect(paths).not.toContain('tests/fixture.ts');
+    expect(result.excluded.count).toBe(1);
+  });
+
+  it('places an excluded file in excluded, never in skipped', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tests/huge.ts': 'x'.repeat(2000),
+    });
+    const result = await discover(root, { exclude: ['tests/**'], maxFileBytes: 100 });
+    expect(result.skipped.find((s) => s.path === 'tests/huge.ts')).toBeUndefined();
+    expect(result.excluded.count).toBe(1);
+  });
+
+  it('keeps a pattern that matches nothing in patterns, so a typo is visible rather than silent', async () => {
+    const root = await fixture({ 'package.json': '{}', 'src/index.ts': 'const a = 1;' });
+    const result = await discover(root, { exclude: ['nonexistent/**'] });
+    expect(result.excluded).toEqual({ count: 0, patterns: ['nonexistent/**'] });
+  });
+
   it('records an unreadable directory as skipped instead of failing the whole scan', async () => {
     const root = await fixture({
       'package.json': '{}',

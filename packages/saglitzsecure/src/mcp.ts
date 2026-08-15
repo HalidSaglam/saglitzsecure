@@ -24,6 +24,7 @@ export interface ToolHandlers {
   scan_project(input: {
     path: string; target?: 'auto' | 'web' | 'apple' | undefined; minSeverity?: string | undefined;
     scanId?: string | undefined; cursor?: string | undefined; limit?: number | undefined;
+    exclude?: string[] | undefined;
   }): Promise<ScanToolResult>;
   explain_finding(input: { ruleId: string }): Promise<{
     ruleId: string; title: string; cwe: string[]; asvs: string[];
@@ -50,7 +51,11 @@ export function buildToolHandlers(): ToolHandlers {
       // aynı `scanId` ile iki farklı sonuç dönmek, sayfalamayı anlamsız kılar.
       let report;
       if (input.scanId === undefined) {
-        report = await scanProject({ root: input.path, target: input.target ?? 'auto' });
+        report = await scanProject({
+          root: input.path,
+          target: input.target ?? 'auto',
+          ...(input.exclude === undefined ? {} : { exclude: input.exclude }),
+        });
         await saveScan(input.path, report);
       } else {
         report = await loadScan(input.path, input.scanId);
@@ -155,7 +160,10 @@ export function createServer(): McpServer {
     description:
       'Bir proje dizinini güvenlik açısından tarar (web/backend kaynağı ve Apple platform ' +
       'yapılandırması). Bulguları önem sırasına göre sayfalanmış olarak, kapsama beyanıyla ' +
-      'birlikte döner. Sonraki sayfa için aynı `scanId` ve dönen `cursor` ile tekrar çağırın.',
+      'birlikte döner. Sonraki sayfa için aynı `scanId` ve dönen `cursor` ile tekrar çağırın. ' +
+      '`exclude` ile verilen desenler (gitignore söz dizimi) taramadan bilinçli olarak çıkarılır ' +
+      've dönen kapsama beyanındaki `excluded` alanında sayı ve desenlerle birlikte raporlanır — ' +
+      'bu dışlama asla sessiz değildir.',
     inputSchema: {
       path: z.string().describe('Taranacak proje dizininin mutlak yolu'),
       target: z.enum(['auto', 'web', 'apple']).optional(),
@@ -163,6 +171,8 @@ export function createServer(): McpServer {
       scanId: z.string().optional().describe('Var olan bir taramadan sayfalamak için'),
       cursor: z.string().optional(),
       limit: z.number().int().min(1).max(100).optional(),
+      exclude: z.array(z.string()).optional()
+        .describe('Gitignore söz dizimli, bilinçli olarak dışlanacak desenler'),
     },
   }, async (input) => asText(await handlers.scan_project(input)));
 

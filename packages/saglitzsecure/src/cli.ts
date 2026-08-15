@@ -13,7 +13,7 @@ const USAGE = `saglitzsecure — güvenlik taraması
 
   saglitzsecure scan [dizin] [--target auto|web|apple] [--format text|json|sarif]
                              [--fail-on critical|high|medium|low|info] [--fail-on-tentative]
-                             [--no-cache]
+                             [--exclude <desen>]... [--no-cache]
   saglitzsecure explain <ruleId>
   saglitzsecure knowledge --freshness
 
@@ -35,6 +35,7 @@ async function scanCommand(argv: string[], write: Write): Promise<0 | 1 | 2> {
       'fail-on': { type: 'string', default: 'high' },
       'fail-on-tentative': { type: 'boolean', default: false },
       'no-cache': { type: 'boolean', default: false },
+      exclude: { type: 'string', multiple: true, default: [] },
     },
   });
 
@@ -51,7 +52,7 @@ async function scanCommand(argv: string[], write: Write): Promise<0 | 1 | 2> {
     return 2;
   }
 
-  const report = await scanProject({ root, target });
+  const report = await scanProject({ root, target, exclude: values.exclude as string[] });
   if (values['no-cache'] !== true) await saveScan(root, report);
 
   switch (values.format) {

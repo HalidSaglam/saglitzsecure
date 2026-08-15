@@ -6,6 +6,12 @@ export interface DiscoveryResult {
   project: ProjectProfile;
   files: ScannedFile[];
   skipped: SkippedFile[];
+  /**
+   * Kullanıcının `.saglitzsecureignore` veya `--exclude` ile bilinçli olarak
+   * dışladığı, taranmaya uygun dosyalar. `skipped`'dan ayrıdır: biri
+   * kullanıcının kararı, diğeri aracın kendi sınırıdır.
+   */
+  excluded: { count: number; patterns: string[] };
 }
 
 const ALWAYS_EXCLUDED = new Set([
@@ -147,9 +153,54 @@ function isScannedFile(name: string): boolean {
   return dot > 0 && SCANNED_EXTENSIONS.has(name.slice(dot));
 }
 
+const IGNORE_FILENAME = '.saglitzsecureignore';
+
+/**
+ * `parseGitignore`'ın yorum/boş satır ayıklama kuralını tekrar eder, ama
+ * eşleştirme mantığına (glob → regex) dokunmaz — o tek yerde, `globToRegExp`
+ * içinde kalır. Burada amaç yalnızca kullanıcıya geri gösterilecek ham desen
+ * metnini çıkarmaktır (spec: "eşleşmeyen bir desen bile `patterns`'ta kalır").
+ */
+function rawPatterns(content: string): string[] {
+  const patterns: string[] = [];
+  for (const raw of content.split('\n')) {
+    const line = raw.replace(/\r$/, '').trim();
+    if (line === '' || line.startsWith('#')) continue;
+    patterns.push(line);
+  }
+  return patterns;
+}
+
+async function readExcludeRules(
+  root: string,
+  exclude: readonly string[] | undefined,
+): Promise<{ rules: IgnoreRule[]; patterns: string[] }> {
+  let rules: IgnoreRule[] = [];
+  const patterns: string[] = [];
+
+  try {
+    const content = await readFile(join(root, IGNORE_FILENAME), 'utf8');
+    rules = rules.concat(parseGitignore(content));
+    patterns.push(...rawPatterns(content));
+  } catch {
+    // .saglitzsecureignore isteğe bağlıdır; yoksa yalnızca --exclude kalır.
+  }
+
+  for (const pattern of exclude ?? []) {
+    const trimmed = pattern.trim();
+    if (trimmed === '') continue;
+    rules = rules.concat(parseGitignore(`${trimmed}\n`));
+    patterns.push(trimmed);
+  }
+
+  // Aynı desen her iki kaynaktan da gelmiş olabilir; kullanıcıya kapsama
+  // beyanında tekrar tekrar göstermek yerine bir kez sayılır.
+  return { rules, patterns: [...new Set(patterns)] };
+}
+
 export async function discover(
   root: string,
-  opts: { maxFileBytes?: number } = {},
+  opts: { maxFileBytes?: number; exclude?: readonly string[] } = {},
 ): Promise<DiscoveryResult> {
   const maxFileBytes = opts.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
 
@@ -160,23 +211,33 @@ export async function discover(
     // .gitignore yoksa varsayılan dışlamalar yeterlidir.
   }
 
+  const { rules: excludeRules, patterns: excludedPatterns } =
+    await readExcludeRules(root, opts.exclude);
+
   const files: ScannedFile[] = [];
   const skipped: SkippedFile[] = [];
   const allPaths: string[] = [];
+  let excludedCount = 0;
 
-  async function walk(dir: string): Promise<void> {
+  async function walk(dir: string, parentExcluded: boolean): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
       const full = join(dir, entry.name);
       const rel = relative(root, full).split(sep).join('/');
       allPaths.push(rel);
 
+      const isDir = entry.isDirectory();
+      // Kullanıcının kendi tercihiyle dışladığı bir yol — üst dizini zaten
+      // dışlanmışsa (parentExcluded) veya kendisi bir --exclude/.saglitzsecureignore
+      // desenine uyuyorsa. `.gitignore`'dan tamamen ayrı tutulur: biri
+      // kullanıcının bilinçli kararı, diğeri aracın sessiz varsayılanı.
+      const excludedHere = parentExcluded || isIgnored(rel, isDir, excludeRules);
+
       if (entry.isSymbolicLink()) {
-        skipped.push({ path: rel, reason: 'Sembolik bağlantı — izlenmez.' });
+        if (!excludedHere) skipped.push({ path: rel, reason: 'Sembolik bağlantı — izlenmez.' });
         continue;
       }
 
-      const isDir = entry.isDirectory();
       if (ALWAYS_EXCLUDED.has(entry.name) || isIgnored(rel, isDir, ignoreRules)) continue;
 
       if (isDir) {
@@ -184,27 +245,40 @@ export async function discover(
         // proje tespiti için allPaths'e zaten yazıldı.
         if (entry.name.endsWith('.xcodeproj') || entry.name.endsWith('.xcworkspace')) continue;
         try {
-          await walk(full);
+          await walk(full, excludedHere);
         } catch (error) {
           // Tek bir okunamayan dizin (EACCES, ELOOP, ...) taramanın
           // tamamını düşürmemeli — "sessiz kayıp yok" burada da geçerlidir.
-          skipped.push({
-            path: rel,
-            reason: `Dizin okunamadı: ${error instanceof Error ? error.message : String(error)}`,
-          });
+          // Dışlanmış bir dizin zaten kapsam dışıdır; okunamaması ayrıca
+          // raporlanacak bir şey değildir.
+          if (!excludedHere) {
+            skipped.push({
+              path: rel,
+              reason: `Dizin okunamadı: ${error instanceof Error ? error.message : String(error)}`,
+            });
+          }
         }
         continue;
       }
 
       if (!entry.isFile()) {
-        skipped.push({
-          path: rel,
-          reason: 'Normal dosya değil (soket, FIFO veya aygıt düğümü) — okunmadı.',
-        });
+        if (!excludedHere) {
+          skipped.push({
+            path: rel,
+            reason: 'Normal dosya değil (soket, FIFO veya aygıt düğümü) — okunmadı.',
+          });
+        }
         continue;
       }
 
       if (!isScannedFile(entry.name)) continue;
+
+      if (excludedHere) {
+        // Taranmaya uygun bir dosya, ama kullanıcı onu bilinçli olarak
+        // dışladı. `skipped`'a asla düşmez — bu ikisi farklı kategorilerdir.
+        excludedCount += 1;
+        continue;
+      }
 
       try {
         const info = await stat(full);
@@ -235,12 +309,17 @@ export async function discover(
   }
 
   try {
-    await walk(root);
+    await walk(root, false);
   } catch (error) {
     throw new Error(
       `Keşif başarısız oldu: ${root} taranamadı — ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 
-  return { project: detectProject(root, allPaths), files, skipped };
+  return {
+    project: detectProject(root, allPaths),
+    files,
+    skipped,
+    excluded: { count: excludedCount, patterns: excludedPatterns },
+  };
 }

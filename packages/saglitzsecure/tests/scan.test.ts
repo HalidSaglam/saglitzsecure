@@ -116,6 +116,23 @@ describe('scanProject', () => {
     expect(toMarkdown(report)).not.toContain('Hiçbir dosya okunmadı');
   });
 
+  it('threads exclude through to the coverage statement and keeps the excluded finding out of results', async () => {
+    const root = await project({
+      'package.json': '{"dependencies":{"next":"^16.0.0"}}',
+      'package-lock.json': '{"lockfileVersion":3}',
+      'tests/fixture.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+    });
+    const report = await scanProject({ root, exclude: ['tests/**'] });
+    expect(report.findings.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(false);
+    expect(report.coverage.excluded).toEqual({ count: 1, patterns: ['tests/**'] });
+  });
+
+  it('has an empty excluded statement when nothing is configured', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const report = await scanProject({ root });
+    expect(report.coverage.excluded).toEqual({ count: 0, patterns: [] });
+  });
+
   it('produces a unique scan id per run', async () => {
     const root = await project({ 'package.json': '{}' });
     const a = await scanProject({ root });

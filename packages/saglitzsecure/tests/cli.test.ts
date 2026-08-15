@@ -76,6 +76,18 @@ describe('runCli scan', () => {
     expect(await runCli(['frobnicate'], sink.write)).toBe(2);
   });
 
+  it('exits 0 via --exclude when the only finding lives in an excluded file', async () => {
+    const root = await project({
+      ...CLEAN,
+      'tests/fixture.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+    });
+    const sink = capture();
+    expect(await runCli(
+      ['scan', root, '--fail-on', 'high', '--exclude', 'tests/**', '--no-cache'], sink.write,
+    )).toBe(0);
+    expect(sink.out.join('\n')).toContain('dışlanan');
+  });
+
   // ── fix round 2, C3: a crashed rule is a tool error (exit 2), not a clean scan ──
   it('exits 2 when a rule threw, even with zero findings and a low --fail-on', async () => {
     vi.resetModules();
@@ -93,6 +105,7 @@ describe('runCli scan', () => {
         rulesNotRun: [{ ruleId: 'headers/csp-missing', reason: 'threw', message: 'boom' }],
         ranRuleIds: [],
         notes: [],
+        excluded: { count: 0, patterns: [] },
       },
     };
     vi.doMock('../src/scan.js', () => ({
@@ -125,6 +138,7 @@ describe('runCli scan', () => {
         rulesNotRun: [{ ruleId: 'headers/csp-missing', reason: 'missing-capability', message: 'ir yok' }],
         ranRuleIds: [],
         notes: [],
+        excluded: { count: 0, patterns: [] },
       },
     };
     vi.doMock('../src/scan.js', () => ({

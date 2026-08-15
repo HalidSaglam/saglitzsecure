@@ -16,6 +16,8 @@ export interface ScanOptions {
   root: string;
   target?: 'auto' | 'web' | 'apple';
   maxFileBytes?: number;
+  /** Gitignore söz dizimli, kullanıcının bilinçli olarak dışladığı desenler. */
+  exclude?: string[];
 }
 
 /** Faz 0'da yalnızca metin yeteneği vardır; 'ir' ve 'taint' sonraki fazlarda gelir. */
@@ -23,10 +25,10 @@ const CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>(['text']);
 
 export async function scanProject(options: ScanOptions): Promise<ScanReport> {
   const startedAt = new Date().toISOString();
-  const discovery = await discover(
-    options.root,
-    options.maxFileBytes === undefined ? {} : { maxFileBytes: options.maxFileBytes },
-  );
+  const discovery = await discover(options.root, {
+    ...(options.maxFileBytes === undefined ? {} : { maxFileBytes: options.maxFileBytes }),
+    ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
+  });
 
   const target = options.target ?? 'auto';
   const rules = target === 'auto'
@@ -49,6 +51,7 @@ export async function scanProject(options: ScanOptions): Promise<ScanReport> {
       rulesNotRun: run.diagnostics,
       ranRuleIds: run.ranRuleIds,
       notes: [...STANDING_COVERAGE_NOTES, ...DISCOVERY_LIMITATIONS],
+      excluded: discovery.excluded,
     },
   };
 }

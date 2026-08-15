@@ -20,6 +20,13 @@ export interface CoverageStatement {
   rulesNotRun: RuleDiagnostic[];
   ranRuleIds: string[];
   notes: string[];
+  /**
+   * Kullanıcının kendi tercihiyle dışladığı dosyalar. Aracın kendi kararıyla
+   * atladığı dosyalardan (`skipped`) ayrı tutulur: biri kullanıcının bilinçli
+   * bir kararı, diğeri aracın sınırı. İkisi de görünür olmalı, ama karıştırmak
+   * kullanıcının kendi kararını aracın eksikliği gibi gösterir.
+   */
+  excluded: { count: number; patterns: string[] };
 }
 
 export interface ScanReport {

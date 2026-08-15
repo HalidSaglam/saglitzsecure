@@ -38,6 +38,7 @@ function report(findings: Finding[]): ScanReport {
       rulesNotRun: [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'ir yok' }],
       ranRuleIds: ['secret/hardcoded-api-key'],
       notes: ['Bu denetim ağ isteği yapmaz.'],
+      excluded: { count: 0, patterns: [] },
     },
   };
 }
@@ -165,5 +166,20 @@ describe('toMarkdown', () => {
   it('does not show the "nothing was read" warning when files were scanned', () => {
     const md = toMarkdown(report([]));
     expect(md).not.toContain('Hiçbir dosya okunmadı');
+  });
+
+  // ── user-configured exclusion must be visible, never silent ──
+  it('does not mention exclusions when none are configured', () => {
+    const md = toMarkdown(report([]));
+    expect(md).not.toContain('dışlanan');
+  });
+
+  it('reports the count and the patterns when exclusions are configured', () => {
+    const r = report([]);
+    r.coverage.excluded = { count: 12, patterns: ['tests/**', '*.fixture.ts'] };
+    const md = toMarkdown(r);
+    expect(md).toContain('12');
+    expect(md).toContain('tests/**');
+    expect(md).toContain('*.fixture.ts');
   });
 });
