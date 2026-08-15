@@ -1,8 +1,8 @@
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
+import { KNOWLEDGE_DIR } from '../src/knowledge.js';
 import { buildToolHandlers } from '../src/mcp.js';
 
 const handlers = buildToolHandlers();
@@ -95,16 +95,46 @@ describe('security_guide', () => {
   });
 });
 
+/**
+ * Beklenen kimlikler DİSKTEN, `loadKnowledge`'a hiç uğramadan çıkarılır.
+ * Karşılaştırmanın diğer tarafı da `loadKnowledge` olursa iddia totolojiye
+ * döner: `freshnessReport` `docs.values()` üzerinde birebir bir `map`'tir,
+ * yani iki taraf aynı çağrının aynı sonucudur ve test HİÇBİR koşulda
+ * kırılamaz. Asıl yakalanması gereken kusur da tam buradan kaçar:
+ * frontmatter'ı bozulan bir belge `loadKnowledge`'tan sessizce düşer ve
+ * eşitliğin İKİ tarafından birden eksilir.
+ */
+async function knowledgeIdsOnDisk(dir: string): Promise<string[]> {
+  const ids: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+    const full = join(entry.parentPath, entry.name);
+    ids.push(relative(dir, full).split(sep).join('/').replace(/\.md$/, ''));
+  }
+  return ids.sort();
+}
+
 describe('knowledge_freshness', () => {
-  it('lists every section with an age', async () => {
+  it('lists every section on disk, with a usable age', async () => {
     const result = await handlers.knowledge_freshness({});
-    // Sabit bir sayı ("8") bu testi bilgi tabanının BOYUTUNA bağlar, oysa
-    // iddia "her bölüm listeleniyor"dur: yeni bir bölüm eklendiğinde test
-    // kırılır ama listeden bir bölüm DÜŞTÜĞÜNDE de aynı biçimde kırılır ve
-    // ikisi ayırt edilemez. Sayım, tabanın kendisinden okunur; böylece
-    // eksik bir bölüm hâlâ yakalanır, yeni bir bölüm ise yakalanmaz.
-    const docs = await loadKnowledge(KNOWLEDGE_DIR);
-    expect(result.sections.length).toBe(docs.size);
-    expect(result.sections[0]).toHaveProperty('ageDays');
+    const expected = await knowledgeIdsOnDisk(KNOWLEDGE_DIR);
+
+    // Taban: okunamayan ya da boşalmış bir bilgi dizini SESSİZCE geçmemeli.
+    // İki taraf birden sıfıra düştüğünde eşitlik hâlâ sağlanır; bu yüzden
+    // eşitlikten önce bir zemin gerekir. (Faz 0'da preflight betiğinin
+    // öğrendiği aynı ders: okunamayan bir kaynak "sorun yok" demek değildir.)
+    expect(expected.length).toBeGreaterThanOrEqual(11);
+
+    // Sayı değil KİMLİK KÜMESİ karşılaştırılır: düşen bir bölümü de,
+    // beklenmeyen fazladan bir bölümü de yakalar ve hata mesajı hangisi
+    // olduğunu söyler.
+    expect(result.sections.map((s) => s.id).sort()).toEqual(expected);
+
+    for (const section of result.sections) {
+      // `toHaveProperty('ageDays')` alanın DEĞERİNE bakmaz; NaN bir yaş da
+      // o iddiayı geçer — Faz 0'ın tazelik çalışmasının düzelttiği kusur
+      // tam olarak buydu. Sayının kullanılabilir olması ayrıca denetlenir.
+      expect(Number.isFinite(section.ageDays), section.id).toBe(true);
+    }
   });
 });
