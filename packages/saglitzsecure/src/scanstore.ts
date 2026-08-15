@@ -18,6 +18,49 @@ function assertScanId(scanId: string): void {
 }
 
 /**
+ * `Finding.fingerprint` bu dalda ZORUNLU hale geldi (saglitzsecure 0.2.0,
+ * `CHANGELOG.md`). Ondan ÖNCE yazılmış bir tarama dosyasında (0.1.0 ve
+ * öncesi) her bulgunun `fingerprint`i yoktur — `JSON.parse` bunu sessizce
+ * kabul eder, tip sistemi diskten okunanı doğrulamaz. Sorun `undefined`ın
+ * kendisi değil, onu KULLANAN kod: `verifyFixes` `new Map(findings.map(f =>
+ * [f.fingerprint, f]))` kurar; tüm bulgular `fingerprint`siz olduğunda
+ * hepsi TEK bir `undefined` anahtarına çöker, on bir bulgudan onu sessizce
+ * kaybolur ve hayatta kalan tek anahtar hem `closed` hem `introduced`
+ * kümesinde aynı anda görünür — "düzeltildi" diyebileceğimiz TEK kümenin
+ * içine yanlış bir bulgu sızar, hem de hatasız.
+ *
+ * Bu fonksiyon o raporun karşılaştırmaya hiç ULAŞMAMASINI sağlar: hangi
+ * çağıran (`verifyFixes`, `remediation_plan`, `scan_project`'in `scanId` ile
+ * sayfalama yolu) `loadScan`'a uğrarsa uğrasın, aynı kapıdan geçer.
+ * `tool.version` burada ayrıca KARŞILAŞTIRILMAZ — asıl garanti alanın
+ * kendisinin var olup olmadığıdır, bir sürüm numarasının sözü değil; hangi
+ * sürümün fingerprint algoritmasını nasıl değiştirdiğini izleyen ikinci bir
+ * uyumluluk tablosu tutmadan sürümü karşılaştırmak ya gereksiz yere katı
+ * (her yama sürümünü reddeder) ya da yanlışlıkla gevşek (algoritma
+ * değişikliğini kaçırır) olurdu. `tool.version`, hatayı OKUNUR kılmak için
+ * mesaja eklenir; kapıyı `fingerprint` alanının kendisi kapatır.
+ */
+function assertFingerprinted(report: ScanReport, scanId: string): void {
+  const findings = Array.isArray(report.findings) ? report.findings : [];
+  const unfingerprinted = findings.filter(
+    (f) => typeof (f as { fingerprint?: unknown }).fingerprint !== 'string'
+      || (f as { fingerprint: string }).fingerprint === '',
+  );
+  if (unfingerprinted.length === 0) return;
+
+  const version = report.tool?.version ?? 'bilinmiyor';
+  throw new Error(
+    `Tarama okunamadı: ${scanId} (araç sürümü: ${version}). ${unfingerprinted.length} bulguda ` +
+      '`fingerprint` alanı yok. Bu alan saglitzsecure 0.2.0\'da ZORUNLU hale geldi; bu tarama ' +
+      'muhtemelen ondan ÖNCEKİ bir sürümle yazıldı. Böyle bir rapor karşılaştırmaya ASLA ' +
+      'sokulmaz — eksik parmak izleri tek bir `undefined` anahtarına çöker ve bulguların çoğu ' +
+      'hem "kapandı" hem "yeni ortaya çıkan" kümesinden sessizce kaybolur; hayatta kalan tek ' +
+      'kayıt ise yanlışlıkla "düzeltildi" sayılır. `scan_project`i yeniden çağırıp bu projeden ' +
+      'yeni bir temel tarama alın.',
+  );
+}
+
+/**
  * `.saglitzsecure/scans/`'te kalıcı olarak tutulan en yeni tarama sayısı.
  * `verifyFixes` HER çağrıda tam bir anlık görüntü yazar ve bir düzeltme
  * döngüsü onu tekrar tekrar çağırabilir (ör. iki peş peşe no-op doğrulama iki
@@ -58,7 +101,9 @@ export async function loadScan(root: string, scanId: string): Promise<ScanReport
     }
     throw error;
   }
-  return JSON.parse(raw) as ScanReport;
+  const report = JSON.parse(raw) as ScanReport;
+  assertFingerprinted(report, scanId);
+  return report;
 }
 
 /**

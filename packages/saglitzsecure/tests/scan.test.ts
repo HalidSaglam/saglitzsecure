@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -167,6 +167,38 @@ describe('scanstore', () => {
     await expect(loadScan(root, 'scan_0000000000000000')).rejects.toThrow(
       /Tarama bulunamadı: scan_0000000000000000.*saklama/s,
     );
+  });
+
+  // ── review-bulan hata (C1): `Finding.fingerprint` bu dalda ZORUNLU oldu, ama
+  // 0.1.0'da yazılmış bir tarama dosyasında hiçbir bulguda bu alan yok. Böyle
+  // bir raporu `JSON.parse(...) as ScanReport` sessizce kabul eder;
+  // karşılaştırma yapan koda ULAŞMASI, tüm bulguların TEK bir `undefined`
+  // anahtarına çökmesine yol açar. `loadScan` bunu yüklerken reddetmelidir. ──
+  it('refuses a scan report shaped like a pre-0.2.0 baseline (findings with no fingerprint) instead of silently letting it through', async () => {
+    const root = await project({
+      'package.json': '{"dependencies":{"next":"^16.0.0"}}',
+      'package-lock.json': '{"lockfileVersion":3}',
+      'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+    });
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+    expect(report.findings.length).toBeGreaterThan(0);
+
+    // 0.1.0'ın yazacağı şekli elle üret: `fingerprint` alanı yok, `tool.version` eski.
+    const path = join(root, '.saglitzsecure', 'scans', `${report.scanId}.json`);
+    const raw = JSON.parse(await readFile(path, 'utf8')) as {
+      tool: { version: string };
+      findings: Array<Record<string, unknown>>;
+    };
+    raw.tool.version = '0.1.0';
+    raw.findings = raw.findings.map((f) => {
+      const { fingerprint: _fingerprint, ...rest } = f;
+      return rest;
+    });
+    await writeFile(path, JSON.stringify(raw, null, 2), 'utf8');
+
+    await expect(loadScan(root, report.scanId)).rejects.toThrow(/fingerprint/);
+    await expect(loadScan(root, report.scanId)).rejects.toThrow(/0\.1\.0/);
   });
 });
 

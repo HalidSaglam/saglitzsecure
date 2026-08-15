@@ -5,10 +5,14 @@
 Faz 1a: düzeltme (remediation) döngüsü. Bir bulguyu bulmak artık son adım değil; araç
 planlar, Claude uygular, araç kanıtlar.
 
-- **Kırıcı değişiklik:** `Finding.fingerprint` içerik-kararlı bir parmak izine geçti (satır
-  numarası yerine kanıt metnine dayanır). `core`'u gömen bir tüketici (SaglitzDesign gibi)
-  bu sürüme geçerken kendi sürümünü yükseltmelidir — eski parmak izleriyle karşılaştırma
-  yapan hiçbir kod artık aynı sonucu üretmez.
+- **Kırıcı değişiklik:** `Finding.fingerprint` artık ZORUNLU ve içerik-kararlı bir parmak
+  izine geçti (satır numarası yerine kanıt metnine dayanır). `core`'u gömen bir tüketici
+  (SaglitzDesign gibi) bu sürüme geçerken kendi sürümünü yükseltmelidir — eski parmak
+  izleriyle karşılaştırma yapan hiçbir kod artık aynı sonucu üretmez. Bu, yalnızca API
+  tüketicilerini değil, `.saglitzsecure/scans/`'te 0.2.0'dan ÖNCE yazılmış tarama
+  dosyalarını da etkiler: `fingerprint`i olmayan bir bulgu taşıyan böyle bir dosya artık
+  `loadScan` tarafından ("Tarama okunamadı: ...") yüksek sesle reddedilir — sessizce
+  `undefined` anahtarına çökmez.
 - Dört yeni MCP aracı (toplam sekiz): `remediation_plan` (bilgi tabanına dayalı düzeltme
   planı üretir, hiçbir dosyaya yazmaz), `verify_fixes` (bir düzeltmeden sonra yeniden tarar;
   `closed`/`stillOpen`/`introduced` kümelerini ayırır), `threat_model` (varlıklar, güven
