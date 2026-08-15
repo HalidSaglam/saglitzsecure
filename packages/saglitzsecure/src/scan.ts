@@ -88,6 +88,9 @@ async function runScan(options: ScanOptions): Promise<InternalScanResult> {
       notes: [...STANDING_COVERAGE_NOTES, ...DISCOVERY_LIMITATIONS],
       excluded: discovery.excluded,
     },
+    // `verifyFixes`'in bu taramayı bir sonraki doğrulama için AYNEN
+    // tekrarlayabilmesi için (bkz. `ScanReport.scanOptions` belgesi).
+    scanOptions: { target, exclude: [...(options.exclude ?? [])] },
   };
 
   return { report, scannedFiles: discovery.files.map((f) => f.path) };

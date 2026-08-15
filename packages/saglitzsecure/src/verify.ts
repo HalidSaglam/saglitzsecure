@@ -1,19 +1,34 @@
 import { stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
-import type { Finding } from '@saglitz/security-core';
-import { scanProjectInternal } from './scan.js';
+import { hasRuleFailure, type CoverageStatement, type Finding } from '@saglitz/security-core';
+import { scanProjectInternal, type ScanOptions } from './scan.js';
 import { loadScan, saveScan } from './scanstore.js';
 
 export interface VerifyResult {
   baselineScanId: string;
   currentScanId: string;
-  /** Temel taramada vardı, artık yok. "Düzeltildi" YALNIZCA buradan söylenir. */
+  /**
+   * Temel taramada vardı, artık yok. "Düzeltildi" YALNIZCA buradan söylenir —
+   * ama tek başına yeterli DEĞİLDİR: bir bulgu `notProvenFixed` işaretiyle
+   * geldiyse (kanıt dosyası bu taramada okunmadı ama diskte duruyor) ya da
+   * `coverage`ta ait olduğu kural çökmüşse (`hasRuleFailure`), buradaki
+   * varlığı bir kapanış KANITI değil, tarayıcının artık bakmadığının
+   * işaretidir. `limitations` her iki durumu da adıyla anar.
+   */
   closed: Finding[];
   /** İkisinde de var. */
   stillOpen: Finding[];
   /** Temel taramada yoktu, şimdi var — düzeltmenin kendi açtığı açıklar burada. */
   introduced: Finding[];
   limitations: string[];
+  /**
+   * Doğrulama taramasının (temel değil, BU taramanın) tam kapsama beyanı.
+   * `scan_project` bunu her zaman döner; `verify_fixes` de aynı şeffaflığı
+   * borçludur — aksi hâlde çağıran, `coverage.rulesNotRun`u (`reason:
+   * 'threw'`, tam olarak `hasRuleFailure`'ın CLI çıkış kodu için baktığı
+   * alan) kendi kontrol edemez.
+   */
+  coverage: CoverageStatement;
 }
 
 /**
@@ -66,9 +81,26 @@ async function existsOnDisk(root: string, relPath: string): Promise<boolean> {
   }
 }
 
+/**
+ * Temel taramanın `scanOptions`ını (`target`, `exclude`) doğrulama taraması
+ * için bir `ScanOptions`a çevirir. Temel tarama bu alanı taşımıyorsa (bu
+ * düzeltmeDEN ÖNCE yazılmış bir rapor) `undefined` döner — varsayılan
+ * (tam kapsamlı) bir tarama yapılır, ama bunu SESSİZCE yapmayız: çağıran
+ * `limitations`e bir uyarı ekler (bkz. `verifyFixes`).
+ */
+function verifyOptionsFor(root: string, baseline: { scanOptions?: { target: 'auto' | 'web' | 'apple'; exclude: string[] } }): ScanOptions {
+  if (baseline.scanOptions === undefined) return { root };
+  return { root, target: baseline.scanOptions.target, exclude: baseline.scanOptions.exclude };
+}
+
 export async function verifyFixes(root: string, baselineScanId: string): Promise<VerifyResult> {
   const baseline = await loadScan(root, baselineScanId);
-  const { report: current, scannedFiles } = await scanProjectInternal({ root });
+  // Temel tarama `exclude`/`target` ile daraltılmış bir kapsamda alındıysa,
+  // doğrulama taraması da AYNI kapsamla yapılır — yoksa temel taramanın
+  // bilinçli olarak dışladığı/dışında bıraktığı her şey bu turda "introduced"
+  // gibi görünür (ör. bir `--exclude` kullanıcısına, fixi hiç açmadığı bir
+  // açığın kendi düzeltmesinin açtığı söylenir).
+  const { report: current, scannedFiles } = await scanProjectInternal(verifyOptionsFor(root, baseline));
   await saveScan(root, current);
 
   const before = new Map(baseline.findings.map((f) => [f.fingerprint, f]));
@@ -117,6 +149,27 @@ export async function verifyFixes(root: string, baselineScanId: string): Promise
     closed[i] = { ...finding, notProvenFixed: true };
   }
 
+  // Bir kural bu doğrulama taramasında ÇÖKTÜYSE (`coverage.rulesNotRun`,
+  // `reason: 'threw'`), o kurala ait "kapandı" bulguları da aynı "ben artık
+  // bakmadım" durumundadır — kural düzeltmeyi görüp onayladığı için değil,
+  // hiç ÇALIŞAMADIĞI için `after` haritasında yoklar. CLI bunu
+  // `hasRuleFailure` ile çıkış kodu 2 yapar (spec); `verify_fixes` aynı
+  // sinyali sessizce yutup "kapandı" demeye devam edemez — "izlemeyi
+  // bıraktım" durumu, `notProvenFixed`'in zaten ele aldığı durumla AYNI
+  // muameleyi görür.
+  const crashedRuleIds = hasRuleFailure(current)
+    ? new Set(current.coverage.rulesNotRun.filter((d) => d.reason === 'threw').map((d) => d.ruleId))
+    : new Set<string>();
+  const affectedByCrash = new Set<string>();
+  if (crashedRuleIds.size > 0) {
+    for (let i = 0; i < closed.length; i += 1) {
+      const finding = closed[i]!;
+      if (!crashedRuleIds.has(finding.ruleId)) continue;
+      affectedByCrash.add(finding.ruleId);
+      if (finding.notProvenFixed !== true) closed[i] = { ...finding, notProvenFixed: true };
+    }
+  }
+
   const limitations = [...LIMITATIONS];
   if (staleFiles.size > 0) {
     const fileList = [...staleFiles].sort().map((f) => `\`${f}\``).join(', ');
@@ -127,6 +180,30 @@ export async function verifyFixes(root: string, baselineScanId: string): Promise
         'eklendi, bir dışlama desenine uydu) bulguyu bir daha görmedi.',
     );
   }
+  if (affectedByCrash.size > 0) {
+    const ruleList = [...affectedByCrash].sort().map((id) => `\`${id}\``).join(', ');
+    limitations.push(
+      `Şu kurallar bu doğrulama taramasında ÇÖKTÜ ve hiç çalışmadı: ${ruleList}. Bu kurallara ` +
+        'ait "kapandı" bulgular düzeltildikleri KANITLANMADI için değil, tarayıcı bu turda o ' +
+        'kuralı hiç ÇALIŞTIRAMADIĞI için görünmüyor olabilir — `coverage.rulesNotRun`a bakın.',
+    );
+  }
+  if (baseline.scanOptions === undefined) {
+    limitations.push(
+      'Temel tarama bu düzeltmeDEN ÖNCEKİ bir sürümle alınmış ve hangi `target`/`exclude` ' +
+        'seçenekleriyle çalıştığını taşımıyor. Bu doğrulama taraması bu yüzden VARSAYILAN ' +
+        '(tam kapsamlı) ayarlarla yapıldı: temel tarama daraltılmış bir kapsamda (`--exclude` ' +
+        'ya da belirli bir `target`) alındıysa, `introduced` kümesindeki bulgular gerçekte yeni ' +
+        'değil, yalnızca temel taramanın BAKMADIĞI yerler olabilir.',
+    );
+  }
+  if (baseline.tool.version !== current.tool.version) {
+    limitations.push(
+      `Temel tarama saglitzsecure ${baseline.tool.version} ile alınmış, bu doğrulama ise ` +
+        `${current.tool.version} ile yapıldı. Sürümler arasında kural kümesi ya da parmak izi ` +
+        'hesaplaması değiştiyse iki farklı ölçüt karşılaştırılıyor olabilir.',
+    );
+  }
 
   return {
     baselineScanId,
@@ -135,5 +212,6 @@ export async function verifyFixes(root: string, baselineScanId: string): Promise
     stillOpen,
     introduced,
     limitations,
+    coverage: current.coverage,
   };
 }

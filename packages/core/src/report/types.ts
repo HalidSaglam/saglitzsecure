@@ -38,6 +38,17 @@ export interface ScanReport {
   findings: Finding[];
   counts: Record<Severity, number>;
   coverage: CoverageStatement;
+  /**
+   * Bu taramayı üreten çağrının kendi `target`/`exclude` seçenekleri.
+   * `verifyFixes` doğrulama taramasını AYNI yapılandırmayla tekrarlamak için
+   * bunu okur (bkz. `verify.ts`) — yoksa `exclude` ya da `target` verilen bir
+   * temel tarama, tam varsayılan bir taramayla karşılaştırılır ve temel
+   * taramanın bilinçli olarak dışarıda bıraktığı her şey "introduced" gibi
+   * görünür. Bu alan bu düzeltmeDEN ÖNCE yazılmış raporlarda YOKTUR
+   * (`undefined`); `verifyFixes` bunu bir hataya çevirmez, eldekiyle
+   * karşılaştırır ve `limitations`e açık bir uyarı ekler.
+   */
+  scanOptions?: { target: 'auto' | 'web' | 'apple'; exclude: string[] };
 }
 
 export function countBySeverity(findings: readonly Finding[]): Record<Severity, number> {

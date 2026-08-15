@@ -1,9 +1,10 @@
-import { chmod, mkdtemp, mkdir, stat, writeFile, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, stat, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { countBySeverity } from '@saglitz/security-core';
 import { scanProject } from '../src/scan.js';
-import { saveScan } from '../src/scanstore.js';
+import { loadScan, saveScan } from '../src/scanstore.js';
 import { verifyFixes } from '../src/verify.js';
 
 async function project(files: Record<string, string>): Promise<string> {
@@ -210,5 +211,125 @@ describe('verifyFixes', () => {
 
     const after = await import('node:fs/promises').then((fs) => fs.readFile(join(root, 'src/a.ts'), 'utf8'));
     expect(after).toBe(before);
+  });
+
+  // ── review-bulan hata (H1): `verifyFixes` temel taramanın `exclude`/`target`
+  // seçeneklerini yok sayıp `scanProjectInternal({ root })` (tam varsayılan)
+  // çağırıyordu. Temel tarama `exclude:['tests/**']` ile alınmışsa, dışlanan
+  // dosyadaki bulgu doğrulama taramasında "introduced" olarak geri döner —
+  // oysa hiçbir şey DEĞİŞMEDİ, yalnızca bu turda bakıldı. ──
+  it('does not report an excluded baseline file as introduced when the baseline exclude is reproduced', async () => {
+    const root = await project({
+      ...BASE,
+      'tests/fixture.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+    });
+    const report = await scanProject({ root, exclude: ['tests/**'] });
+    await saveScan(root, report);
+    expect(report.findings.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(false);
+
+    const result = await verifyFixes(root, report.scanId);
+    expect(result.introduced.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(false);
+  });
+
+  // Aynı hatanın `target` biçimi: temel tarama `target: 'web'` ile alınmışsa
+  // apple kuralları hiç çalışmamıştır; doğrulama taraması bunu varsayılana
+  // (`auto`) döndürürse, bir Apple bulgusu "introduced" gibi görünür.
+  it('does not report an out-of-target baseline finding as introduced when the baseline target is reproduced', async () => {
+    const root = await project({
+      ...BASE,
+      'App/Info.plist': [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<plist version="1.0"><dict>',
+        '\t<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>',
+        '</dict></plist>',
+      ].join('\n'),
+    });
+    const report = await scanProject({ root, target: 'web' });
+    await saveScan(root, report);
+    expect(report.findings.some((f) => f.ruleId === 'apple/ats-arbitrary-loads')).toBe(false);
+
+    const result = await verifyFixes(root, report.scanId);
+    expect(result.introduced.some((f) => f.ruleId === 'apple/ats-arbitrary-loads')).toBe(false);
+  });
+
+  // Bu düzeltmeDEN ÖNCE yazılmış bir tarama (`scanOptions` alanı yok) hataya
+  // çevrilmez — ama varsayılan ayarla karşılaştırıldığı SESSİZCE geçilmez.
+  it('adds a limitations entry naming the mismatch when a pre-fix baseline has no scanOptions to reproduce', async () => {
+    const root = await project(BASE);
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+
+    const path = join(root, '.saglitzsecure', 'scans', `${report.scanId}.json`);
+    const raw = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+    delete raw['scanOptions'];
+    await writeFile(path, JSON.stringify(raw, null, 2), 'utf8');
+
+    const result = await verifyFixes(root, report.scanId);
+    expect(result.limitations.join(' ')).toContain('target');
+    expect(result.limitations.join(' ')).toContain('exclude');
+  });
+
+  // ── review-bulan hata (M1): bir kural doğrulama taramasında ÇÖKERSE, ona
+  // ait temel bulgu `after` haritasında hiç yer almaz (kural hiç çalışmadı)
+  // ve sessizce "kapandı"ya düşer — `notProvenFixed` işareti YOK, `limitations`
+  // sessiz. Aynı raporla CLI `hasRuleFailure` yüzünden çıkış kodu 2 verirken
+  // `verify_fixes` "düzeltildi" demeye devam eder. `VerifyResult.coverage` da
+  // yoktu, yani çağıran bunu kendi de göremezdi. ──
+  it('does not report a closed finding as proven fixed when its rule crashed during verification, and forwards coverage', async () => {
+    const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const id = await baseline(root);
+    const baselineReport = await loadScan(root, id);
+    expect(baselineReport.findings.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(true);
+
+    vi.resetModules();
+    vi.doMock('../src/scan.js', () => ({
+      VERSION: '0.2.0',
+      scanProjectInternal: async () => ({
+        report: {
+          scanId: 'scan_1111111111111111',
+          tool: { name: 'saglitzsecure', version: '0.2.0' },
+          startedAt: new Date().toISOString(),
+          root,
+          project: baselineReport.project,
+          // Kural çöktüğü için hiçbir bulgu üretmedi — bulgunun düzeltildiği
+          // için değil.
+          findings: [],
+          counts: countBySeverity([]),
+          coverage: {
+            scannedFileCount: 1,
+            skipped: [],
+            rulesNotRun: [
+              { ruleId: 'secret/hardcoded-api-key', reason: 'threw', message: 'boom' },
+            ],
+            ranRuleIds: [],
+            notes: [],
+            excluded: { count: 0, patterns: [] },
+          },
+        },
+        scannedFiles: ['src/a.ts'],
+      }),
+    }));
+
+    const { verifyFixes: verifyFixesWithCrash } = await import('../src/verify.js');
+    const result = await verifyFixesWithCrash(root, id);
+
+    const finding = result.closed.find((f) => f.ruleId === 'secret/hardcoded-api-key');
+    expect(finding).toBeDefined();
+    expect(finding?.notProvenFixed).toBe(true);
+    expect(result.limitations.join(' ')).toContain('secret/hardcoded-api-key');
+    expect(result.coverage.rulesNotRun.some((d) => d.reason === 'threw')).toBe(true);
+
+    vi.doUnmock('../src/scan.js');
+    vi.resetModules();
+  });
+
+  it('forwards the verification scan\'s coverage statement on the happy path too', async () => {
+    const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const id = await baseline(root);
+    await writeFile(join(root, 'src/a.ts'), 'const k = process.env.STRIPE_KEY;', 'utf8');
+
+    const result = await verifyFixes(root, id);
+    expect(result.coverage.scannedFileCount).toBeGreaterThan(0);
+    expect(result.coverage.ranRuleIds.length).toBeGreaterThan(0);
   });
 });
