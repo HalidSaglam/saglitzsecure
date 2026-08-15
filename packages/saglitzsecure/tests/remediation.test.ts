@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scanProject } from '../src/scan.js';
 import { saveScan } from '../src/scanstore.js';
-import { remediationPlan } from '../src/remediation.js';
+import { remediationPlan, sectionOf, applyTailoredInvariant } from '../src/remediation.js';
 
 async function project(files: Record<string, string>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'sgs-rem-'));
@@ -110,5 +110,85 @@ describe('remediationPlan', () => {
     await remediationPlan(root, report.scanId, [report.findings[0]!.fingerprint]);
 
     expect(await readFile(join(root, 'src/a.ts'), 'utf8')).toBe(before);
+  });
+
+  // ── Fix round 1 — C1: secret/* bulguları koşulsuzca "uyarlandı" DEĞİLDİR ──
+  it('does not present the generic secrets snippet as project-fitted when no framework is detected (Vault-shaped project)', async () => {
+    // `BASE` içinde `package.json` "next"e bağımlı görünse de framework
+    // yalnızca `next.config.*` gibi işaretçi dosyalarından okunur — burada
+    // yok. `.env.example` de yok. Bu, Express + node-vault kullanan, hiçbir
+    // proje kalıbı okunamayan bir depoyu taklit eder.
+    const root = await project({ ...BASE, 'src/vault.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+    const target = report.findings.find((f) => f.ruleId === 'secret/hardcoded-api-key')!;
+
+    const plan = await remediationPlan(root, report.scanId, [target.fingerprint]);
+    expect(plan.steps[0]!.change.tailored).toBe(false);
+    expect(plan.steps[0]!.change.idiom).toEqual([]);
+    expect(plan.notes.join(' ')).toContain('secret/hardcoded-api-key');
+    expect(plan.notes.join(' ')).toContain('geneldir');
+  });
+
+  it('the tailored invariant forces false whenever a step would claim tailoring with zero supporting facts', () => {
+    // Kural tablosu (`isTailored`) ileride kayabilir; bu denetim doğrudan
+    // kanıtlanır, bir kuralın bugün bu durumu üretip üretmediğine bağlı kalınmaz.
+    expect(applyTailoredInvariant(true, [])).toBe(false);
+    expect(applyTailoredInvariant(true, ['framework: next'])).toBe(true);
+    expect(applyTailoredInvariant(false, [])).toBe(false);
+    expect(applyTailoredInvariant(false, ['framework: next'])).toBe(false);
+  });
+
+  // ── Fix round 1 — I1: sectionOf satır başına demirlenir, çitleri atlar ──
+  it('sectionOf ignores a heading-shaped line that only appears inside an earlier code fence', () => {
+    const body = [
+      '## Kısa cevap',
+      'a',
+      '```md',
+      '## Doğru yapılandırma',
+      'BU BİR ÖRNEKTİR, gerçek bölüm değil',
+      '```',
+      '## Doğru yapılandırma',
+      'gerçek içerik burada',
+      '## Sınırlar',
+      'sınır metni',
+    ].join('\n');
+
+    expect(sectionOf(body, '## Doğru yapılandırma')).toBe('gerçek içerik burada');
+  });
+
+  it('sectionOf does not truncate a section at a heading-shaped line inside its own code fence', () => {
+    const body = [
+      '## Doğru yapılandırma',
+      '```ts',
+      'const x = 1;',
+      '## bu satır çit içinde, başlık değildir',
+      'const y = 2;',
+      '```',
+      'çitten sonraki düz metin',
+      '## Sınırlar',
+      'sınır metni',
+    ].join('\n');
+
+    const section = sectionOf(body, '## Doğru yapılandırma');
+    expect(section).toContain('const y = 2;');
+    expect(section).toContain('çitten sonraki düz metin');
+    expect(section).not.toContain('sınır metni');
+  });
+
+  // ── Fix round 1 — M2: yinelenen parmak izleri tekilleştirilir ──
+  it('deduplicates a repeated fingerprint into a single step and a single note', async () => {
+    const root = await project(BASE);
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+    const target = report.findings.find((f) => f.ruleId === 'header/csp-missing')!;
+
+    const plan = await remediationPlan(
+      root,
+      report.scanId,
+      [target.fingerprint, target.fingerprint, target.fingerprint],
+    );
+    expect(plan.steps).toHaveLength(1);
+    expect(plan.notes).toHaveLength(1);
   });
 });

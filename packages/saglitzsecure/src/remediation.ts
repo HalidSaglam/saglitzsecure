@@ -56,13 +56,41 @@ const ORDER: Record<string, number> = {
 };
 const DEFAULT_ORDER = 100;
 
-/** Bilgi belgesinden bir bölümü çıkarır. Bulunamazsa boş döner — uydurmaz. */
-function sectionOf(body: string, heading: string): string {
-  const start = body.indexOf(heading);
+/**
+ * Bilgi belgesinden bir bölümü çıkarır. Bulunamazsa boş döner — uydurmaz.
+ *
+ * `knowledge-integrity.test.ts`'teki `headingsOf` ile aynı iki kural burada
+ * da geçerlidir: arama SATIR BAŞINA demirlenir (bir örnekte ya da bir iç
+ * bağlantıda geçen başlık metni eşleşmez) ve kod çitleri (```) içindeki
+ * `## `-şeklindeki satırlar başlık SAYILMAZ — aksi hâlde bölüm bir çitin
+ * ortasında kesilir ve kapatılmamış bir kod çiti "güvenli kod" diye sunulur.
+ */
+export function sectionOf(body: string, heading: string): string {
+  const lines = body.split('\n');
+  let inFence = false;
+  let start = -1;
+  let end = lines.length;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (line.trimStart().startsWith('```')) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+
+    if (start < 0) {
+      if (line.trim() === heading) start = i + 1;
+      continue;
+    }
+    if (line.startsWith('## ')) {
+      end = i;
+      break;
+    }
+  }
+
   if (start < 0) return '';
-  const rest = body.slice(start + heading.length);
-  const end = rest.search(/\n## /);
-  return (end < 0 ? rest : rest.slice(0, end)).trim();
+  return lines.slice(start, end).join('\n').trim();
 }
 
 /**
@@ -88,13 +116,30 @@ function idiomFor(ruleId: string, idiom: ProjectIdiom): string[] {
   return facts;
 }
 
-/** Kuralın ilgilendiği kalıp tespit edildiyse uyarlanmış sayılır. */
+/**
+ * Kuralın ilgilendiği kalıp tespit edildiyse uyarlanmış sayılır. `secret/*`
+ * için özel bir kısayol YOKTUR: `.gitignore`/ortam değişkeni yaklaşımı her
+ * projede aynı olsa da, bilgi belgesinin `snippet`i (ör. Next.js'in
+ * `NEXT_PUBLIC_` öneki, `app/api/.../route.ts`) framework'e özgü olabilir —
+ * o yüzden secret kuralları da diğer her şey gibi genel `framework`
+ * denetiminden geçer.
+ */
 function isTailored(ruleId: string, idiom: ProjectIdiom): boolean {
   if (ruleId.startsWith('config/cookie')) return idiom.cookieApi !== undefined;
   if (ruleId.startsWith('header/')) return idiom.headerConfigFile !== undefined;
   if (ruleId === 'deps/lockfile-missing') return idiom.packageManager !== undefined;
-  if (ruleId.startsWith('secret/')) return true; // .gitignore ve ortam değişkeni her projede aynıdır
   return idiom.framework.length > 0;
+}
+
+/**
+ * Bir adım "uyarlandı" derken hiçbir proje gerçeği taşımıyorsa bu bir
+ * çelişkidir: uyarlama iddiasının kanıtı olmalıdır. `isTailored`in kural
+ * bazlı tablosu ilerleyen kurallarla kayabilir; bu tek yönlü değişmez
+ * (invariant) kayamaz — kanıtsız her "uyarlandı" iddiası burada otomatik
+ * olarak genele düşer.
+ */
+export function applyTailoredInvariant(tailored: boolean, facts: readonly string[]): boolean {
+  return tailored && facts.length > 0;
 }
 
 export async function remediationPlan(
@@ -105,7 +150,12 @@ export async function remediationPlan(
   const report = await loadScan(root, scanId);
   const byFingerprint = new Map(report.findings.map((f) => [f.fingerprint, f]));
 
-  const missing = fingerprints.filter((fp) => !byFingerprint.has(fp));
+  // Aynı parmak izi çağıran tarafından birden çok kez verilebilir; ilk
+  // görülen sıra korunarak tekilleştirilir — aksi hâlde aynı adım ve aynı
+  // not birden fazla kez üretilir.
+  const uniqueFingerprints = [...new Set(fingerprints)];
+
+  const missing = uniqueFingerprints.filter((fp) => !byFingerprint.has(fp));
   if (missing.length > 0) {
     throw new Error(`Bu taramada bulunmayan parmak izi: ${missing.join(', ')}`);
   }
@@ -117,7 +167,7 @@ export async function remediationPlan(
   const notes: string[] = [];
   const steps: RemediationStep[] = [];
 
-  for (const fingerprint of fingerprints) {
+  for (const fingerprint of uniqueFingerprints) {
     const finding = byFingerprint.get(fingerprint) as Finding;
     const rule = ruleById.get(finding.ruleId);
     const doc = rule === undefined ? undefined : docs.get(rule.knowledgeId);
@@ -125,8 +175,8 @@ export async function remediationPlan(
       throw new Error(`\`${finding.ruleId}\` için bilgi bölümü çözülemedi`);
     }
 
-    const tailored = isTailored(finding.ruleId, idiom);
     const facts = idiomFor(finding.ruleId, idiom);
+    const tailored = applyTailoredInvariant(isTailored(finding.ruleId, idiom), facts);
     if (!tailored) {
       notes.push(
         `\`${finding.ruleId}\` için projenin kalıbı okunamadı; önerilen kod geneldir ve ` +
