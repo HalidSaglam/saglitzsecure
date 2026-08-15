@@ -6,3 +6,7 @@ export { detectIdiom, type ProjectIdiom } from './idiom.js';
 export { remediationPlan, type RemediationPlan, type RemediationStep } from './remediation.js';
 export { buildToolHandlers, createServer } from './mcp.js';
 export { runCli } from './cli.js';
+export {
+  threatModel, deepReviewProtocol, REVIEW_AREAS,
+  type ThreatModel, type ReviewProtocol, type ReviewArea,
+} from './advisory.js';
