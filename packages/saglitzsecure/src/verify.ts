@@ -34,10 +34,17 @@ export interface VerifyResult {
 /**
  * Doğrulamanın kendi sınırları. Her sonuçta bulunur: bir doğrulama aracının
  * ne göremediğini söylememesi, doğrulamanın kendisini bir iddiaya çevirir.
+ *
+ * Sürüm farkı burada ARTIK genel bir "olabilir" varsayımı olarak yer almaz
+ * (fix round 1'in bulduğu çakışma): `verifyFixes` `tool.version`ı gerçekten
+ * KARŞILAŞTIRIYOR (aşağıda) ve yalnızca gerçekten farklıysa, gerçek sürüm
+ * numaralarını adıyla anan bir satır ekliyor. Bunu HER sonuca sabit bir
+ * hipotez olarak eklemek, tam eşleşen sürümlerde bile aracın ZATEN çözdüğü
+ * bir şüpheyi yeniden uyandırırdı; farklıyken de aynı bilgiyi iki kez, biri
+ * genel biri somut, vermiş olurduk.
  */
 const LIMITATIONS: readonly string[] = [
   'Parmak izi dosya yolunu içerir: yeniden adlandırılan bir dosyanın bulguları "kapandı" ve "yeni ortaya çıkan" olarak İKİ kez görünür.',
-  'Temel tarama ile bu tarama arasında paket sürümü değiştiyse iki farklı kural kümesi karşılaştırılıyor olabilir.',
   'Aynı dosyada aynı kuralın aynı metinli iki bulgusu tek parmak izi taşır; ikisi de aynı düzeltmeyi gerektirdiği için küme mantığı bunu kabul eder.',
   'Parmak izi maskelenmiş kanıt üzerinden hesaplanır: bir sırrın DEĞERİ değişse de maskelenmiş hâli aynı kalabilir. Sırrı döndürmek ama sabit yazılı bırakmak bulguyu KAPATMAZ — doğrusu budur, çünkü sorun anahtarın kendisi değil, sabit yazılmış olmasıdır.',
 ];
@@ -82,15 +89,25 @@ async function existsOnDisk(root: string, relPath: string): Promise<boolean> {
 }
 
 /**
- * Temel taramanın `scanOptions`ını (`target`, `exclude`) doğrulama taraması
- * için bir `ScanOptions`a çevirir. Temel tarama bu alanı taşımıyorsa (bu
- * düzeltmeDEN ÖNCE yazılmış bir rapor) `undefined` döner — varsayılan
- * (tam kapsamlı) bir tarama yapılır, ama bunu SESSİZCE yapmayız: çağıran
- * `limitations`e bir uyarı ekler (bkz. `verifyFixes`).
+ * Temel taramanın `scanOptions`ını (`target`, `exclude`, `maxFileBytes`)
+ * doğrulama taraması için bir `ScanOptions`a çevirir. Temel tarama bu alanı
+ * taşımıyorsa (bu düzeltmeDEN ÖNCE yazılmış bir rapor) `undefined` döner —
+ * varsayılan (tam kapsamlı) bir tarama yapılır, ama bunu SESSİZCE yapmayız:
+ * çağıran `limitations`e bir uyarı ekler (bkz. `verifyFixes`).
  */
-function verifyOptionsFor(root: string, baseline: { scanOptions?: { target: 'auto' | 'web' | 'apple'; exclude: string[] } }): ScanOptions {
+function verifyOptionsFor(
+  root: string,
+  baseline: { scanOptions?: { target: 'auto' | 'web' | 'apple'; exclude: string[]; maxFileBytes?: number } },
+): ScanOptions {
   if (baseline.scanOptions === undefined) return { root };
-  return { root, target: baseline.scanOptions.target, exclude: baseline.scanOptions.exclude };
+  return {
+    root,
+    target: baseline.scanOptions.target,
+    exclude: baseline.scanOptions.exclude,
+    ...(baseline.scanOptions.maxFileBytes === undefined
+      ? {}
+      : { maxFileBytes: baseline.scanOptions.maxFileBytes }),
+  };
 }
 
 export async function verifyFixes(root: string, baselineScanId: string): Promise<VerifyResult> {
@@ -202,6 +219,30 @@ export async function verifyFixes(root: string, baselineScanId: string): Promise
       `Temel tarama saglitzsecure ${baseline.tool.version} ile alınmış, bu doğrulama ise ` +
         `${current.tool.version} ile yapıldı. Sürümler arasında kural kümesi ya da parmak izi ` +
         'hesaplaması değiştiyse iki farklı ölçüt karşılaştırılıyor olabilir.',
+    );
+  }
+
+  // H1 kalıntı 1 (fix round 1): `scanOptions.exclude` yalnızca ÇAĞRININ kendi
+  // `--exclude` argümanını taşır — `.saglitzsecureignore` her taramada
+  // KASITLI olarak diskten yeniden okunur (dosya değişebilir, tarama zamanı
+  // sabit bir kopya yanlış olurdu). Ama bu, dosyanın temel tarama ile bu
+  // tarama ARASINDA daraltıldığı (bir desen SİLİNDİĞİ) durumu sessiz bırakır:
+  // hiçbir kaynak dosya değişmeden, sadece `.saglitzsecureignore` boşaltılarak
+  // önceden dışlanmış bir dosya yeniden taranır ve içindeki bulgu
+  // "introduced" gibi görünür — H1'in ta kendisi, `scanOptions`ın kapsamadığı
+  // TEK dışlama kaynağından. Bir desenin EKLENMESİ zaten stale-file yoluyla
+  // yakalanır (bulgu `notProvenFixed` ile `closed`'a düşer); yalnızca
+  // GENİŞLEME (bir desenin kaldırılması) sessizdir.
+  const widenedExclusions = baseline.coverage.excluded.patterns.filter(
+    (p) => !current.coverage.excluded.patterns.includes(p),
+  );
+  if (widenedExclusions.length > 0) {
+    const patternList = widenedExclusions.sort().map((p) => `\`${p}\``).join(', ');
+    limitations.push(
+      `Temel taramada dışlanan şu desenler bu taramada artık dışlı değil: ${patternList}. ` +
+        'Bu genellikle `.saglitzsecureignore` iki tarama arasında değiştirildiği anlamına gelir ' +
+        '— hiçbir kaynak dosya değişmemiş olabilir. Bu desenlere uyan dosyalardaki bulgular ' +
+        '`introduced` görünebilir; bu, düzeltmenin AÇTIĞI bir açık değil, kapsamın GENİŞLEMESİ olabilir.',
     );
   }
 

@@ -39,16 +39,29 @@ export interface ScanReport {
   counts: Record<Severity, number>;
   coverage: CoverageStatement;
   /**
-   * Bu taramayı üreten çağrının kendi `target`/`exclude` seçenekleri.
-   * `verifyFixes` doğrulama taramasını AYNI yapılandırmayla tekrarlamak için
-   * bunu okur (bkz. `verify.ts`) — yoksa `exclude` ya da `target` verilen bir
-   * temel tarama, tam varsayılan bir taramayla karşılaştırılır ve temel
-   * taramanın bilinçli olarak dışarıda bıraktığı her şey "introduced" gibi
-   * görünür. Bu alan bu düzeltmeDEN ÖNCE yazılmış raporlarda YOKTUR
-   * (`undefined`); `verifyFixes` bunu bir hataya çevirmez, eldekiyle
-   * karşılaştırır ve `limitations`e açık bir uyarı ekler.
+   * Bu taramayı üreten çağrının kendi `target`/`exclude`/`maxFileBytes`
+   * seçenekleri. `verifyFixes` doğrulama taramasını AYNI yapılandırmayla
+   * tekrarlamak için bunu okur (bkz. `verify.ts`) — yoksa `exclude`, `target`
+   * ya da `maxFileBytes` verilen bir temel tarama, tam varsayılan bir
+   * taramayla karşılaştırılır ve temel taramanın bilinçli olarak dışarıda
+   * bıraktığı her şey "introduced" gibi görünür. Bu alan bu düzeltmeDEN ÖNCE
+   * yazılmış raporlarda YOKTUR (`undefined`); `verifyFixes` bunu bir hataya
+   * çevirmez, eldekiyle karşılaştırır ve `limitations`e açık bir uyarı ekler.
+   *
+   * `maxFileBytes` yalnızca çağıran onu AÇIKÇA verdiyse mevcuttur (fix round
+   * 1'in H1 kalıntı 2 notu): dolduruluyor olsa bile `undefined` bırakılması,
+   * "bu tarama varsayılan boyut sınırıyla alındı" ile "bu alan bu düzeltmeden
+   * önceki bir sürümden geldiği için bilinmiyor" arasındaki farkı `exclude`/
+   * `target`'ın aksine kaybeder — ama `verifyOptionsFor` `undefined`ı
+   * `scanProjectInternal`e hiç geçirmediği için davranış her iki durumda da
+   * aynıdır (paket varsayılanı kullanılır).
+   *
+   * `exclude`, `.saglitzsecureignore`'u KAPSAMAZ: o dosya her taramada
+   * diskten yeniden okunur (kasıtlı — bkz. `verify.ts`'teki
+   * `excluded.patterns` karşılaştırması), bu alan yalnızca çağrının kendi
+   * `exclude` argümanını taşır.
    */
-  scanOptions?: { target: 'auto' | 'web' | 'apple'; exclude: string[] };
+  scanOptions?: { target: 'auto' | 'web' | 'apple'; exclude: string[]; maxFileBytes?: number };
 }
 
 export function countBySeverity(findings: readonly Finding[]): Record<Severity, number> {

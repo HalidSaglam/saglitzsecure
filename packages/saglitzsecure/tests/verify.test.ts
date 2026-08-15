@@ -332,4 +332,57 @@ describe('verifyFixes', () => {
     expect(result.coverage.scannedFileCount).toBeGreaterThan(0);
     expect(result.coverage.ranRuleIds.length).toBeGreaterThan(0);
   });
+
+  // ── fix round 1, H1 kalıntı 1: `scanOptions.exclude` yalnızca çağrının
+  // KENDİ `--exclude`'unu taşır; `.saglitzsecureignore` her taramada diskten
+  // yeniden okunur (bilerek — dosya değişebilir). Bu dosya iki tarama
+  // arasında BOŞALTILIRSA, hiçbir kaynak dosya değişmeden önceden dışlanan
+  // bir bulgu "introduced" olarak geri döner — bu, `scanOptions`ın
+  // KAPSAMADIĞI tek dışlama kaynağından H1'in kendisi. Sessizce olmaz: bir
+  // limitations girdisi bunu adıyla anar. ──
+  it('adds a limitations entry when .saglitzsecureignore is widened between baseline and verification, even though the phantom introduced remains', async () => {
+    const root = await project({
+      ...BASE,
+      'secrets/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+    });
+    await writeFile(join(root, '.saglitzsecureignore'), 'secrets/\n', 'utf8');
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+    expect(report.findings.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(false);
+
+    // Kaynak dosyaya HİÇ dokunulmadı — yalnızca dışlama dosyası boşaltıldı.
+    await writeFile(join(root, '.saglitzsecureignore'), '', 'utf8');
+
+    const result = await verifyFixes(root, report.scanId);
+    expect(result.introduced.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(true);
+    expect(result.limitations.join(' ')).toContain('secrets/');
+  });
+
+  it('does not add the widened-exclusion limitations entry when nothing changed', async () => {
+    const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const id = await baseline(root);
+    await writeFile(join(root, 'src/a.ts'), 'const k = process.env.STRIPE_KEY;', 'utf8');
+
+    const result = await verifyFixes(root, id);
+    expect(result.limitations.join(' ')).not.toContain('artık dışlı değil');
+  });
+
+  // ── fix round 1, H1 kalıntı 2: `maxFileBytes` `ScanOptions`ın üçüncü alanı
+  // ve `scanOptions` bunu taşımıyordu — bir boyut sınırıyla alınan temel
+  // tarama, doğrulamada varsayılan (sınırsız) boyutla tekrar taranır ve
+  // sınır yüzünden hiç okunmamış (dolayısıyla hiç değerlendirilmemiş) bir
+  // dosyadaki bulgu "introduced" olarak geri döner. ──
+  it('does not report a finding as introduced when the baseline maxFileBytes is reproduced', async () => {
+    const root = await project({
+      ...BASE,
+      'src/big.ts': `const padding = '${'x'.repeat(200)}';\nconst k = 'sk_live_51HABCDEFGHIJKLMN';`,
+    });
+    const report = await scanProject({ root, maxFileBytes: 50 });
+    await saveScan(root, report);
+    expect(report.coverage.skipped.map((s) => s.path)).toContain('src/big.ts');
+    expect(report.findings.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(false);
+
+    const result = await verifyFixes(root, report.scanId);
+    expect(result.introduced.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(false);
+  });
 });

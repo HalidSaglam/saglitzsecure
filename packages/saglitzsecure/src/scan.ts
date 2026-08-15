@@ -90,7 +90,11 @@ async function runScan(options: ScanOptions): Promise<InternalScanResult> {
     },
     // `verifyFixes`'in bu taramayı bir sonraki doğrulama için AYNEN
     // tekrarlayabilmesi için (bkz. `ScanReport.scanOptions` belgesi).
-    scanOptions: { target, exclude: [...(options.exclude ?? [])] },
+    scanOptions: {
+      target,
+      exclude: [...(options.exclude ?? [])],
+      ...(options.maxFileBytes === undefined ? {} : { maxFileBytes: options.maxFileBytes }),
+    },
   };
 
   return { report, scannedFiles: discovery.files.map((f) => f.path) };
