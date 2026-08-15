@@ -56,12 +56,25 @@ describe('knowledge base', () => {
     expect([...new Set(missing)]).toEqual([]);
   });
 
+  /**
+   * Hiçbir kurala bağlı olmayan ama kasıtlı olarak var olan bölümler:
+   * `deep_review_protocol`, motorun ulaşamadığı alanlar için bunlara dayanır.
+   * Liste açıktır ki yanlışlıkla eklenen bir yetim bölüm hâlâ yakalansın.
+   */
+  const ADVISORY_SECTIONS = new Set([
+    'doctrine/authorization',
+    'doctrine/tenant-isolation',
+    'doctrine/business-logic-abuse',
+  ]);
+
   it('has no orphan section that no rule and no guide topic uses', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     const used = new Set(allRules.map((r) => r.knowledgeId));
     // Faz 0'da her bölüm en az bir kurala bağlıdır; bu değişirse bu test
     // kasıtlı olarak gevşetilmelidir, sessizce değil.
-    for (const id of docs.keys()) expect(used.has(id), `kullanılmayan bölüm: ${id}`).toBe(true);
+    for (const id of docs.keys()) {
+      expect(used.has(id) || ADVISORY_SECTIONS.has(id), `kullanılmayan bölüm: ${id}`).toBe(true);
+    }
   });
 
   it('gives every section the required headings, in order', async () => {

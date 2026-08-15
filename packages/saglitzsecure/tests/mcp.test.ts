@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 import { buildToolHandlers } from '../src/mcp.js';
 
 const handlers = buildToolHandlers();
@@ -97,7 +98,13 @@ describe('security_guide', () => {
 describe('knowledge_freshness', () => {
   it('lists every section with an age', async () => {
     const result = await handlers.knowledge_freshness({});
-    expect(result.sections.length).toBe(8);
+    // Sabit bir sayı ("8") bu testi bilgi tabanının BOYUTUNA bağlar, oysa
+    // iddia "her bölüm listeleniyor"dur: yeni bir bölüm eklendiğinde test
+    // kırılır ama listeden bir bölüm DÜŞTÜĞÜNDE de aynı biçimde kırılır ve
+    // ikisi ayırt edilemez. Sayım, tabanın kendisinden okunur; böylece
+    // eksik bir bölüm hâlâ yakalanır, yeni bir bölüm ise yakalanmaz.
+    const docs = await loadKnowledge(KNOWLEDGE_DIR);
+    expect(result.sections.length).toBe(docs.size);
     expect(result.sections[0]).toHaveProperty('ageDays');
   });
 });
