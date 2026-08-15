@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { allRules } from '@saglitz/security-core';
 import { describe, expect, it } from 'vitest';
-import { KNOWLEDGE_DIR } from '../src/knowledge.js';
+import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 import { buildToolHandlers, createServer } from '../src/mcp.js';
 import { ADVISORY_SECTIONS } from './advisory-sections.js';
 
@@ -123,6 +123,74 @@ describe('security_guide', () => {
     const upper = await handlers.security_guide({ topic: 'İZOLASYON' });
     expect(upper.matches.length).toBeGreaterThan(0);
     expect(upper.matches.map((m) => m.id)).toEqual(lower.matches.map((m) => m.id));
+  });
+
+  // ── fix round 1: H2 was NOT fixed, it was inverted. `safeLowerCase` used
+  // plain `toLowerCase()`, which always folds ASCII `I` to DOTTED `i` — a
+  // Turkish caps-lock user typing 'SIR' means the DOTLESS `ı` (`sır`), but
+  // `safeLowerCase('SIR')` produces `sir`, while the corpus text `Sır
+  // yönetimi` (written with a real, already-lowercase `ı`) survives
+  // `safeLowerCase` as `sır yönetimi` — the two sides read the same ASCII
+  // `I` differently and never meet. This is why the previous test suite
+  // (only `session`/`ISOLATION`/`izolasyon`/`İZOLASYON` — no dotless `ı`
+  // anywhere) could not see it: 11/11 own-title round-trips passed before
+  // round 1's fix, 2/11 with `safeLowerCase` alone, 11/11 again once needle
+  // AND haystack are both folded through `foldTurkishDiacritics`. ──
+  it('finds every knowledge section by its own title, queried in both lower and upper case', async () => {
+    const docs = await loadKnowledge(KNOWLEDGE_DIR);
+    expect(docs.size).toBeGreaterThan(0);
+
+    for (const doc of docs.values()) {
+      const lower = await handlers.security_guide({ topic: doc.title.toLowerCase() });
+      expect(lower.matches.some((m) => m.id === doc.id), `lower-case '${doc.title}' → ${doc.id}`)
+        .toBe(true);
+
+      const upper = await handlers.security_guide({ topic: doc.title.toUpperCase() });
+      expect(upper.matches.some((m) => m.id === doc.id), `UPPER-CASE '${doc.title}' → ${doc.id}`)
+        .toBe(true);
+    }
+  });
+
+  // Aynı hatanın somut örnekleri: dördü de dotless `ı` taşıyan Türkçe kelimeler
+  // içeriyor, üzerinde `safeLowerCase` tek başına yanlış tarafa yanılıyordu.
+  it('resolves caps-lock Turkish queries containing a dotless ı to their section', async () => {
+    const cases: Array<{ topic: string; id: string }> = [
+      { topic: 'SIR YÖNETİMİ', id: 'doctrine/secrets-management' },
+      { topic: 'İŞ MANTIĞI', id: 'doctrine/business-logic-abuse' },
+      { topic: 'KİRACI', id: 'doctrine/tenant-isolation' },
+      { topic: 'TAŞIMA KATMANI', id: 'doctrine/transport-security' },
+    ];
+    for (const { topic, id } of cases) {
+      const result = await handlers.security_guide({ topic });
+      expect(result.matches.some((m) => m.id === id), `'${topic}' → ${id}`).toBe(true);
+    }
+  });
+
+  // Unaccented queries (bir İngilizce klavyede yazan bir Türkçe kullanıcının
+  // gerçekte yazacağı biçim) da artık çalışıyor — `foldTurkishDiacritics`in
+  // `security_guide`'a getirdiği bedava kazanım.
+  it('resolves an unaccented Turkish query to the accented section', async () => {
+    const result = await handlers.security_guide({ topic: 'kiraci' });
+    expect(result.matches.some((m) => m.id === 'doctrine/tenant-isolation')).toBe(true);
+  });
+
+  // Kimlikler `-` ile ayrılır (`tenant-isolation`), sorgu boşlukla gelebilir.
+  // Bu SADECE kimlik eşleşmesinde eşdeğer sayılır (bkz. `mcp.ts`); başlık/
+  // gövde serbest metin araması hâlâ ayırıcıları KORUR (aşağıdaki test).
+  it('treats a space and a hyphen as equivalent when matching against a topic id', async () => {
+    const result = await handlers.security_guide({ topic: 'TENANT ISOLATION' });
+    expect(result.matches.some((m) => m.id === 'doctrine/tenant-isolation')).toBe(true);
+  });
+
+  // Ayırıcı eşdeğerliği kimlik eşleşmesine ÖZGÜDÜR — başlık/gövde serbest
+  // metin araması hâlâ TAM ALT DİZE arar, kelime çantası (bag-of-words)
+  // değil. Ayırıcılar silinseydi (`normalizeAreaName`in yaptığı gibi) kelime
+  // sırası önemsiz hâle gelir, bu sorgu de eşleşirdi — eşleşmediği için bu,
+  // ayırıcı temizliğinin gövde aramasına SIZMADIĞININ kanıtıdır (bkz.
+  // `normalizeAreaName`'in belgesi, `advisory.ts`).
+  it('still requires an exact substring — reversed word order does not match free text', async () => {
+    const result = await handlers.security_guide({ topic: 'yönetimi oturum' });
+    expect(result.matches).toHaveLength(0);
   });
 });
 

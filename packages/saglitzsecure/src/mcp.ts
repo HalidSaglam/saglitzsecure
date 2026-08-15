@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ruleById, type CoverageStatement, type Finding } from '@saglitz/security-core';
 import { z } from 'zod';
-import { deepReviewProtocol, safeLowerCase, threatModel, type ReviewProtocol, type ThreatModel } from './advisory.js';
+import { deepReviewProtocol, foldTurkishDiacritics, safeLowerCase, threatModel, type ReviewProtocol, type ThreatModel } from './advisory.js';
 import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR, type KnowledgeSource } from './knowledge.js';
 import { remediationPlan, type RemediationPlan } from './remediation.js';
 import { scanProject, VERSION } from './scan.js';
@@ -107,11 +107,22 @@ export function buildToolHandlers(): ToolHandlers {
       // `toLocaleLowerCase('tr')` BİLEREK kullanılmaz: Türkçe yerel ayarı ASCII
       // `I`'yı noktasız `ı`ya katlar, yani 'SESSION'.toLocaleLowerCase('tr')
       // 'sessıon' olur ve hiçbir belgeyle eşleşmez — kapsanan bir konu
-      // "henüz kapsamda değil" diye reddedilir. `safeLowerCase`, `advisory.ts`
-      // içindeki `normalizeAreaName`in de kullandığı, bu tuzağı atlayan TEK
-      // küçültme fonksiyonudur (bkz. onun belgesi); üçüncü bir varyant burada
-      // YENİDEN YAZILMAZ.
-      const needle = safeLowerCase(input.topic.trim());
+      // "henüz kapsamda değil" diye reddedilir.
+      //
+      // Ama `safeLowerCase` TEK BAŞINA yeterli değildir (fix round 1'in
+      // bulduğu hata): düz `toLowerCase()` yerel ayardan bağımsızdır ve ASCII
+      // `I`'yı HER ZAMAN noktalı `i`ye çevirir. 'SIR'ı caps-lock ile yazan bir
+      // kullanıcı noktasız `ı`yı kastediyordur (`sır`) — `safeLowerCase` bunu
+      // `sir` yapar; gövdedeki `Sır yönetimi` ise kaynakta zaten noktasız `ı`
+      // ile yazılı olduğundan `sır yönetimi` olarak kalır. İkisi ASCII `I`'yı
+      // FARKLI okur ve asla eşleşmez. `foldTurkishDiacritics` bu belirsizliği
+      // ORTADAN KALDIRIR: noktalı `i` ile noktasız `ı`yı aynı ASCII `i`ye
+      // katlar (bkz. o fonksiyonun belgesi, `advisory.ts`). İkisi de
+      // `normalizeAreaName`in kullandığı PAYLAŞILAN yardımcılardır; üçüncü
+      // bir varyant burada YENİDEN YAZILMAZ. Ayırıcı (boşluk/tire/alt çizgi)
+      // temizliği ise BİLEREK devralınmaz — çok kelimeli bir konu aramasını
+      // kırar (bkz. `normalizeAreaName`'in belgesi).
+      const needle = foldTurkishDiacritics(safeLowerCase(input.topic.trim()));
 
       // Boş (veya yalnızca boşluktan oluşan) bir konu her belgeyle eşleşir
       // (`''.includes('')` her zaman true'dur) — bu "her şey kapsamda" gibi
@@ -132,9 +143,15 @@ export function buildToolHandlers(): ToolHandlers {
       // sistemine göre değişir; sıralamayı ona bırakmak, aynı sorgunun farklı
       // makinelerde farklı ilk sonucu vermesi demektir.
       const rank = (doc: { id: string; title: string; body: string }): number => {
-        if (doc.id.includes(needle)) return 0;
-        if (safeLowerCase(doc.title).includes(needle)) return 1;
-        if (safeLowerCase(doc.body).includes(needle)) return 2;
+        // Kimlikler (`doctrine/tenant-isolation`) `-` ile ayrılır, kullanıcının
+        // sorgusu (`tenant isolation`) boşlukla. Bu SADECE kimlik eşleşmesinde
+        // ikisini eşdeğer sayar — `security_guide('TENANT ISOLATION')` artık
+        // `availableTopics`te zaten listelenen aynı konuyu bulur. Başlık/gövde
+        // serbest metin aramasına BULAŞMAZ: oradaki ayırıcılar (boşluklar)
+        // aramanın çok kelimeli çalışmasının ta kendisidir, silinmez.
+        if (doc.id.includes(needle) || doc.id.replace(/-/g, ' ').includes(needle)) return 0;
+        if (foldTurkishDiacritics(safeLowerCase(doc.title)).includes(needle)) return 1;
+        if (foldTurkishDiacritics(safeLowerCase(doc.body)).includes(needle)) return 2;
         return 3;
       };
 

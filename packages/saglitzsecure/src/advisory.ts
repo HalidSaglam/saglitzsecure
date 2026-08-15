@@ -83,6 +83,42 @@ export function safeLowerCase(value: string): string {
 }
 
 /**
+ * `safeLowerCase`'in KENDİ tuzağı — fix round 1'in bulduğu hata: düz
+ * `toLowerCase()` yerel ayardan bağımsızdır ve ASCII büyük `I`'yı HER ZAMAN
+ * noktalı `i`ye çevirir. Bir Türkçe kullanıcı caps-lock ile 'SIR' yazdığında
+ * kastettiği harf noktasız `ı`dır (`SIR` → `sır`) — ama `safeLowerCase`
+ * `toLocaleLowerCase('tr')` KULLANMADIĞI için bunu `sir` yapar; gövdedeki
+ * `Sır yönetimi` ise kaynakta zaten noktasız `ı` ile yazılı olduğundan
+ * `safeLowerCase` sonrası `sır yönetimi` olarak kalır. İkisi ASCII `I`'nın
+ * hangi Türkçe harfe karşılık geldiğini FARKLI okur ve hiçbir zaman
+ * eşleşmez — `safeLowerCase` tek başına, hangi yöne kayarsa kaysın, bu
+ * belirsizliği çözemez.
+ *
+ * Çözüm belirsizliği ORTADAN KALDIRMAK: noktalı `i` ile noktasız `ı`yı AYNI
+ * ASCII `i`ye katlamak. Bu adım hem `safeLowerCase` çıktısının zaten `i`
+ * olduğu tarafta (değişiklik yok) hem `ı` tarafında (bu fonksiyon `ı`yı da
+ * `i`ye katlar) tek bir harfe iner — hangi taraf hangi klavye/yazım
+ * alışkanlığıyla üretilmiş olursa olsun, ikisi de aynı anahtara düşer.
+ * Diğer Türkçe harfler (`ğ ş ç ö ü`) için böyle bir belirsizlik yok (ASCII
+ * köklerine tek yönlü katlanırlar) ama tutarlılık için aynı yerde katlanır.
+ *
+ * `normalizeAreaName` VE `security_guide`'ın konu araması TARAFINDAN
+ * PAYLAŞILIR — bu fonksiyonun kendisi bir üçüncü varyantı önler. Ayırıcı
+ * (boşluk/tire/alt çizgi) temizliği burada YAPILMAZ: bu yalnızca
+ * `normalizeAreaName`'e özgüdür (bkz. onun belgesi) ve çok kelimeli serbest
+ * metin aramasını kırar.
+ */
+export function foldTurkishDiacritics(value: string): string {
+  return value
+    .replace(new RegExp(String.fromCodePoint(0x0131), 'g'), 'i') // dotless i
+    .replace(new RegExp(String.fromCodePoint(0x011f), 'g'), 'g') // g with breve
+    .replace(new RegExp(String.fromCodePoint(0x015f), 'g'), 's') // s with cedilla
+    .replace(new RegExp(String.fromCodePoint(0x00e7), 'g'), 'c') // c with cedilla
+    .replace(new RegExp(String.fromCodePoint(0x00f6), 'g'), 'o') // o with diaeresis
+    .replace(new RegExp(String.fromCodePoint(0x00fc), 'g'), 'u'); // u with diaeresis
+}
+
+/**
  * Bilinen bir alan adının farklı yazımlarını (büyük/küçük harf, baştaki/
  * sondaki boşluk, boşluk/tire/alt çizgi ayırıcıları, Türkçe aksan işaretleri)
  * tek bir karşılaştırma anahtarına indirger. Bu SADECE yazım farkını yutar,
@@ -90,33 +126,26 @@ export function safeLowerCase(value: string): string {
  * sayede kendi kapsanan alanının doğrudan aynısı olarak çözülür —
  * reddedilip sonra kendisine geri önerilmez.
  *
- * Küçültme adımı `safeLowerCase`'e bırakılır (bkz. o fonksiyonun belgesi).
- * Burada eklenen tek şey: diğer Türkçe harflerin (`ı ğ ş ç ö ü`) ASCII
- * köklerine katlanması. Bu, tabloda hem 'kiracı' hem 'kiraci' gibi iki ayrı
+ * Küçültme `safeLowerCase`'e, diyakritik katlama `foldTurkishDiacritics`'e
+ * bırakılır (ikisi de `security_guide`'ın konu aramasıyla PAYLAŞILIR — bkz.
+ * o fonksiyonların belgesi). Burada eklenen tek şey ayırıcı (boşluk/tire/alt
+ * çizgi) temizliğidir. Bu, tabloda hem 'kiracı' hem 'kiraci' gibi iki ayrı
  * girdi tutma zorunluluğunu kaldırır ve elle sayılmamış yazımları da kapsar
  * — bu yüzden `AREA_ALIASES` artık yalnızca aksanlı doğru yazımı tutar (bkz.
  * çakışma kontrolü testi: dört alan ve tüm eşanlamlılar için normalize
  * edilmiş anahtarların hiçbiri farklı bir alanla çakışmaz).
  *
- * Bu diyakritik katlama ve ayırıcı (boşluk/tire/alt çizgi) temizliği,
- * `security_guide`'ın serbest metin araması için KASITLI olarak
- * kullanılmaz: sabit sayıda alan adını eşleştirmek başka, çok kelimeli bir
- * konu dizesini bir belge gövdesinde ARAMAK başkadır — ayırıcıları
- * silmek çok kelimeli bir aramayı kırar (bkz. `mcp.ts`).
+ * Ayırıcı temizliği `security_guide`'ın serbest metin araması için KASITLI
+ * olarak devralınmaz: sabit sayıda alan adını eşleştirmek başka, çok
+ * kelimeli bir konu dizesini bir belge gövdesinde ARAMAK başkadır —
+ * ayırıcıları silmek çok kelimeli bir aramayı kırar (bkz. `mcp.ts`).
  */
 // Test tarafından doğrudan sınanır (`advisory.test.ts`): `AREA_ALIASES` ve
 // `REVIEW_AREAS`'ın normalize edilmiş anahtarları arasında bir çakışma
 // olmadığı, bu fonksiyonun KENDİSİ çağrılarak doğrudan doğrulanır.
 export function normalizeAreaName(value: string): string {
-  const lowered = safeLowerCase(value.trim());
-  const foldedDiacritics = lowered
-    .replace(new RegExp(String.fromCodePoint(0x0131), 'g'), 'i') // dotless i
-    .replace(new RegExp(String.fromCodePoint(0x011f), 'g'), 'g') // g with breve
-    .replace(new RegExp(String.fromCodePoint(0x015f), 'g'), 's') // s with cedilla
-    .replace(new RegExp(String.fromCodePoint(0x00e7), 'g'), 'c') // c with cedilla
-    .replace(new RegExp(String.fromCodePoint(0x00f6), 'g'), 'o') // o with diaeresis
-    .replace(new RegExp(String.fromCodePoint(0x00fc), 'g'), 'u'); // u with diaeresis
-  return foldedDiacritics.replace(/[\s_-]+/g, '');
+  const folded = foldTurkishDiacritics(safeLowerCase(value.trim()));
+  return folded.replace(/[\s_-]+/g, '');
 }
 
 const CANONICAL_BY_NORMALIZED: ReadonlyMap<string, ReviewArea> = new Map(
