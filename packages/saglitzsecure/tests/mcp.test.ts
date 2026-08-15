@@ -1,9 +1,11 @@
 import { mkdtemp, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { allRules } from '@saglitz/security-core';
 import { describe, expect, it } from 'vitest';
 import { KNOWLEDGE_DIR } from '../src/knowledge.js';
 import { buildToolHandlers } from '../src/mcp.js';
+import { ADVISORY_SECTIONS } from './advisory-sections.js';
 
 const handlers = buildToolHandlers();
 
@@ -100,16 +102,24 @@ describe('security_guide', () => {
  * Karşılaştırmanın diğer tarafı da `loadKnowledge` olursa iddia totolojiye
  * döner: `freshnessReport` `docs.values()` üzerinde birebir bir `map`'tir,
  * yani iki taraf aynı çağrının aynı sonucudur ve test HİÇBİR koşulda
- * kırılamaz. Asıl yakalanması gereken kusur da tam buradan kaçar:
- * frontmatter'ı bozulan bir belge `loadKnowledge`'tan sessizce düşer ve
- * eşitliğin İKİ tarafından birden eksilir.
+ * kırılamaz — bir bölüm dosyası silindiğinde iki taraf birlikte düşer ve
+ * test yemyeşil kalır. Bağımsız sayım bunu kapatır.
+ *
+ * `readdir`'ın `recursive` seçeneği ve `Dirent.parentPath` Node 20.12+
+ * gerektirir; paket `engines` alanında `>=20` diyor. Bir testin kolaylığı
+ * için yayınlanan paketin desteklediği aralığı daraltmak yanlış takas
+ * olurdu, bu yüzden dizin ağacı elle dolaşılır.
  */
-async function knowledgeIdsOnDisk(dir: string): Promise<string[]> {
+async function knowledgeIdsOnDisk(dir: string, base = dir): Promise<string[]> {
   const ids: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      ids.push(...(await knowledgeIdsOnDisk(full, base)));
+      continue;
+    }
     if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
-    const full = join(entry.parentPath, entry.name);
-    ids.push(relative(dir, full).split(sep).join('/').replace(/\.md$/, ''));
+    ids.push(relative(base, full).split(sep).join('/').replace(/\.md$/, ''));
   }
   return ids.sort();
 }
@@ -117,18 +127,24 @@ async function knowledgeIdsOnDisk(dir: string): Promise<string[]> {
 describe('knowledge_freshness', () => {
   it('lists every section on disk, with a usable age', async () => {
     const result = await handlers.knowledge_freshness({});
-    const expected = await knowledgeIdsOnDisk(KNOWLEDGE_DIR);
+    const onDisk = await knowledgeIdsOnDisk(KNOWLEDGE_DIR);
 
-    // Taban: okunamayan ya da boşalmış bir bilgi dizini SESSİZCE geçmemeli.
-    // İki taraf birden sıfıra düştüğünde eşitlik hâlâ sağlanır; bu yüzden
-    // eşitlikten önce bir zemin gerekir. (Faz 0'da preflight betiğinin
-    // öğrendiği aynı ders: okunamayan bir kaynak "sorun yok" demek değildir.)
-    expect(expected.length).toBeGreaterThanOrEqual(11);
+    // Zemin, elle sayılmış bir sayı DEĞİL, gerçek bağımlılıklardan türetilir.
+    // Sabit bir taban (">= 11") yeni bir bölüm eklenir eklenmez işlevini
+    // yitirir: 12 bölüm varken biri silinse sayım 11'de kalır ve test susar.
+    // Gerekli küme ise "bir kuralın işaret ettiği her bölüm" ile "kasıtlı
+    // olarak kuralsız duran bölümler"in birleşimidir; bu küme diskte tam
+    // olarak bulunmak zorundadır. Asimetri istediğimiz gibi olur: bölüm
+    // EKLEMEK testi hiç kırmaz, bağımlı olunan bir bölümü SİLMEK her zaman kırar.
+    const required = new Set([...allRules.map((r) => r.knowledgeId), ...ADVISORY_SECTIONS]);
+    const present = new Set(onDisk);
+    const missing = [...required].filter((id) => !present.has(id));
+    expect(missing, 'diskte bulunmayan, bağımlı olunan bölüm').toEqual([]);
 
-    // Sayı değil KİMLİK KÜMESİ karşılaştırılır: düşen bir bölümü de,
-    // beklenmeyen fazladan bir bölümü de yakalar ve hata mesajı hangisi
-    // olduğunu söyler.
-    expect(result.sections.map((s) => s.id).sort()).toEqual(expected);
+    // Sayı değil KİMLİK KÜMESİ karşılaştırılır: handler'ın atladığı bir
+    // bölümü de, beklenmeyen fazladan bir bölümü de yakalar ve hata mesajı
+    // hangisi olduğunu adıyla söyler.
+    expect(result.sections.map((s) => s.id).sort()).toEqual(onDisk);
 
     for (const section of result.sections) {
       // `toHaveProperty('ageDays')` alanın DEĞERİNE bakmaz; NaN bir yaş da

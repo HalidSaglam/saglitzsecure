@@ -101,11 +101,19 @@ UPDATE orders SET state = 'kargolandi'
 **2. Tekrarı ve yarışı idempotency anahtarları ile veritabanı kısıtları etkisiz kılar.** İstemci her mantıksal işlem için bir anahtar üretir; sunucu o anahtarı **benzersiz** bir kolonda saklar. İkinci deneme yeni bir işlem yaratmaz, ilkinin sonucunu döndürür.
 
 ```sql
-CREATE TABLE payment_attempts (
-  idempotency_key text PRIMARY KEY,
+CREATE TABLE refund_attempts (
+  user_id         uuid NOT NULL,
+  idempotency_key text NOT NULL,
   order_id        uuid NOT NULL,
   response        jsonb NOT NULL,
-  created_at      timestamptz NOT NULL DEFAULT now()
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  -- Anahtar KULLANICIYLA BİRLİKTE benzersizdir. Yalnızca
+  -- `idempotency_key text PRIMARY KEY` yazmak onu küresel olarak benzersiz
+  -- kılar; anahtarı istemci ürettiği için iki kullanıcının anahtarı
+  -- çakışabilir ve ikinci kullanıcıya BİRİNCİNİN saklanmış yanıtı döner.
+  -- Tahmin edilemez bir anahtar bunu düzeltmez: bir kimliğin tahmin
+  -- edilemez olması onu bir yetkilendirme yapmaz.
+  PRIMARY KEY (user_id, idempotency_key)
 );
 
 -- Tek kullanımlık hak, uygulama koduyla değil kısıtla korunur:
@@ -144,26 +152,75 @@ const RefundSchema = z.object({
 
 export async function refund(input: unknown, session: Session) {
   const data = RefundSchema.parse(input);
-  const order = await db.order.findFirst({
-    where: { id: data.orderId, ownerId: session.userId },
-  });
-  if (order === null) throw new NotFoundError();
 
-  assertTransition(order.state, 'iade_edildi');
-  const alreadyRefunded = await refundedTotal(order.id);
-  if (data.amountCents > order.paidCents - alreadyRefunded) {
-    throw new BusinessRuleError('İade tutarı ödenen tutarı aşamaz');
-  }
-  // Tüm adımlar tek bir işlemde: ya hepsi olur ya hiçbiri.
-  return db.$transaction(async (tx) => { /* … */ });
+  // HER ŞEY işlemin içinde. Kuralı işlemin DIŞINDA okuyup içeride yazmak,
+  // bu belgenin "oku-kontrol-et-yaz" diye adlandırdığı hatanın ta kendisidir:
+  // eşzamanlı iki iade isteği aynı `alreadyRefunded` değerini okur, ikisi de
+  // kontrolü geçer ve sipariş iki kez iade edilir.
+  return db.$transaction(async (tx: typeof db) => {
+    // 1. Tekrar denetimi: bu anahtar daha önce işlendiyse yeni bir iade
+    //    üretilmez, ilk çağrının sonucu aynen döndürülür.
+    const replay = await tx.refundAttempt.findUnique({
+      where: {
+        userId_idempotencyKey: {
+          userId: session.userId,
+          idempotencyKey: data.idempotencyKey,
+        },
+      },
+    });
+    if (replay !== null) return replay.response;
+
+    // 2. Siparişi KİLİTLE. Kilit, bu siparişe ait tüm iadeleri sıraya sokar;
+    //    sonraki okuma artık yarışa açık değildir. Sahiplik koşulu da burada,
+    //    sorgunun kendisindedir.
+    const rows = await tx.$queryRaw`
+      SELECT id, state, paid_cents FROM orders
+       WHERE id = ${data.orderId} AND owner_id = ${session.userId}
+       FOR UPDATE`;
+    const order = rows[0];
+    if (order === undefined) throw new NotFoundError();
+
+    // 3. Kurallar kilidin ARDINDAN ve aynı işlemin içinde değerlendirilir.
+    assertTransition(order.state, 'iade_edildi');
+    const alreadyRefunded = await refundedTotal(tx, order.id);
+    if (data.amountCents > order.paid_cents - alreadyRefunded) {
+      throw new BusinessRuleError('İade tutarı ödenen tutarı aşamaz');
+    }
+
+    const created = await tx.refund.create({
+      data: { orderId: order.id, amountCents: data.amountCents },
+    });
+
+    // 4. Anahtar SONUÇLA birlikte yazılır — yazılmazsa 1. adım hiçbir zaman
+    //    isabet etmez ve idempotency alanı şemada durup işlevsiz kalır.
+    await tx.refundAttempt.create({
+      data: {
+        userId: session.userId,
+        idempotencyKey: data.idempotencyKey,
+        orderId: order.id,
+        response: created,
+      },
+    });
+    return created;
+  });
 }
 ```
 
 Kaynak tüketimi de bir iş kuralıdır ve aynı yerde sınırlanır: sayfa başına kayıt sayısına üst sınır, tek istekte toplanabilecek işlem sayısına (GraphQL batching gibi) üst sınır, yükleme boyutuna üst sınır, ve ücretli üçüncü taraf entegrasyonlarının her birine harcama limiti.
 
 ```ts
-// Sayfa boyutu istemciden gelir ama SUNUCUDA kırpılır.
-const take = Math.min(Number(searchParams.get('limit') ?? 25), 100);
+// Sayfa boyutu istemciden gelir ama SUNUCUDA kırpılır — İKİ YÖNDE birden.
+// Yalnızca `Math.min(..., 100)` yazmak üst sınırı koyar ve altını açık
+// bırakır: "-5" → -5 (Prisma'da ters yönde sayfalama), "abc" → NaN (sorgu
+// hata verir), "" ve "0" → 0. Bu belgenin "Sıfırı ve boş kümeyi unutmak"
+// maddesi tam olarak bu satır içindir.
+const DEFAULT_LIMIT = 25;
+const MAX_LIMIT = 100;
+
+const raw = Number(searchParams.get('limit') ?? DEFAULT_LIMIT);
+const take = Number.isFinite(raw)
+  ? Math.min(Math.max(Math.trunc(raw), 1), MAX_LIMIT)  // alt sınır 1, üst sınır 100
+  : DEFAULT_LIMIT;                                      // NaN → varsayılana dön
 ```
 
 **4. Her iş kuralı bir testle yazılır.** Bu bölümdeki hiçbir şey bir tarayıcı tarafından doğrulanamayacağı için, kuralların tek kanıtı testlerdir: negatif tutar reddedilir, kupon ikinci kez uygulanmaz, ödeme adımı atlanamaz, ve eşzamanlı yirmi istek tek bir sonuç üretir.

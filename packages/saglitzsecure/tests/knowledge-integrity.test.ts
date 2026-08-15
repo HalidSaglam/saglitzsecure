@@ -1,6 +1,7 @@
 import { allRules } from '@saglitz/security-core';
 import { describe, expect, it } from 'vitest';
 import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
+import { ADVISORY_SECTIONS } from './advisory-sections.js';
 
 /**
  * Dizin yolu burada elle kurulmaz. `resolveKnowledgeDir()` yayınlanmış pakette
@@ -55,17 +56,6 @@ describe('knowledge base', () => {
       .filter((id) => !docs.has(id));
     expect([...new Set(missing)]).toEqual([]);
   });
-
-  /**
-   * Hiçbir kurala bağlı olmayan ama kasıtlı olarak var olan bölümler:
-   * `deep_review_protocol`, motorun ulaşamadığı alanlar için bunlara dayanır.
-   * Liste açıktır ki yanlışlıkla eklenen bir yetim bölüm hâlâ yakalansın.
-   */
-  const ADVISORY_SECTIONS = new Set([
-    'doctrine/authorization',
-    'doctrine/tenant-isolation',
-    'doctrine/business-logic-abuse',
-  ]);
 
   it('has no orphan section that no rule and no guide topic uses', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);

@@ -109,24 +109,37 @@ SELECT set_config('app.tenant_id', $1, true);  -- üçüncü argüman: yalnızca
 
 Uygulamanın bağlandığı rolün `BYPASSRLS` yetkisi olmamalı ve süper kullanıcı olmamalıdır; süper kullanıcılar ve `BYPASSRLS` özniteliği taşıyan roller satır güvenliğini her koşulda atlar.
 
-**2b. RLS mümkün değilse — sorgu düzeyinde zorunlu koşul.** Koşul her çağrı yerinde elle yazılmaz; ORM'in genişletme noktasında **merkezî olarak** eklenir, böylece unutulması mümkün olmaz.
+**2b. RLS mümkün değilse — sorgu düzeyinde zorunlu koşul.** Koşul her çağrı yerinde elle yazılmaz; kiracı kapsamını **tek bir yardımcının** ürettiği bir nesneden alır ve veri erişimi yalnızca o yardımcının döndürdüğü nesne üzerinden yapılır.
+
+Burada ORM'in "her sorguya `where` enjekte et" tarzı genel bir kancasını **bilerek kullanmıyoruz**: ekleme (`create`, `createMany`) işlemleri `where` argümanı kabul etmez, dolayısıyla her işleme körlemesine `where` ekleyen bir kanca tam olarak kiracı koşulunun en kritik olduğu yerde — satır **yazılırken** — hata verir. Kapsam açıkça, işlem türüne göre yazılır:
 
 ```ts
-// Prisma istemci uzantısı: her sorguya kiracı koşulu enjekte edilir.
-const scoped = (tenantId: string) =>
-  prisma.$extends({
-    query: {
-      $allModels: {
-        async $allOperations({ args, query }) {
-          const where = (args as { where?: object }).where ?? {};
-          return query({ ...(args as object), where: { ...where, tenantId } });
-        },
-      },
-    },
-  });
-// Not: bu uzantı `$queryRaw` ve `$executeRaw` çağrılarını KAPSAMAZ.
-// Ham SQL yazan her yer, koşulu kendisi taşımak zorundadır.
+// lib/scoped-db.ts — kiracıya bağlı veri erişiminin tek adresi.
+// `where` kabul EDEN işlemlerde koşul otomatik eklenir; `create` gibi
+// kabul ETMEYEN işlemlerde kiracı, verinin kendisine yazılır.
+export function scopedDb(tenantId: string) {
+  const scope = <T extends object>(where?: T) => ({ ...(where ?? {}), tenantId });
+
+  return {
+    // Okuma ve koşullu yazma: kapsam `where`'e girer.
+    findMany: (where?: object) => db.invoice.findMany({ where: scope(where) }),
+    findOne: (where: object) => db.invoice.findFirst({ where: scope(where) }),
+    count: (where?: object) => db.invoice.count({ where: scope(where) }),
+    updateMany: (where: object, data: object) =>
+      db.invoice.updateMany({ where: scope(where), data }),
+    deleteMany: (where: object) => db.invoice.deleteMany({ where: scope(where) }),
+
+    // Ekleme: `where` YOKTUR. Kiracı kimliği verinin parçası olarak
+    // yazılır ve çağıranın gönderdiği bir `tenantId` varsa EZİLİR —
+    // istemciden gelen bir kiracı değeri asla kaydedilmez.
+    create: (data: object) => db.invoice.create({ data: { ...data, tenantId } }),
+    createMany: (rows: object[]) =>
+      db.invoice.createMany({ data: rows.map((r) => ({ ...r, tenantId })) }),
+  };
+}
 ```
+
+Bu kalıbın iki bilinen boşluğu vardır ve ikisi de kapatılmak zorundadır: **ham SQL** (`$queryRaw`, `$executeRaw` ya da doğrudan sürücü çağrıları) bu yardımcıdan geçmez ve koşulu kendisi taşımalıdır; **tekil kayıt sorguları** (`findUnique`, birincil anahtarla `update`/`delete`) çoğu ORM'de yalnızca benzersiz alan kabul ettiği için kiracı koşulunu `where`'e almayabilir — bu yüzden yukarıda `findFirst`/`updateMany`/`deleteMany` tercih edilmiştir; bunlar rastgele bir koşul kabul eder ve kiracıya ait olmayan bir kayıt için sıfır satır döndürür. Genel olarak: **bu katman bir kolaylıktır, bir garanti değildir.** Garanti veren tek katman 2a'daki RLS'tir; 2b yalnızca RLS'in mümkün olmadığı yerde ikinci en iyi seçenektir.
 
 **3. Önbellek anahtarları ve arka plan işleri kiracıyı taşır.** Paylaşılan her anahtar alanı kiracıyla parçalanır; oturumu olmayan her yürütme bağlamına kiracı kimliği açık bir argüman olarak geçirilir.
 

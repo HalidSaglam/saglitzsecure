@@ -102,7 +102,13 @@ export function requirePermission(session: Session, permission: Permission): voi
   // başlıktan değil. Oturumdaki rol de her istekte kaynağından tazelenir —
   // yetkisi alınmış bir kullanıcı, elindeki eski oturumla çalışmaya devam
   // edemez (ASVS 8.3.2: yetki kararına giren değerler ANINDA yansır).
-  const granted = PERMISSIONS[session.role] ?? [];
+  //
+  // Tip açıklaması ZORUNLUDUR, süs değil: `PERMISSIONS[session.role]` üç
+  // ayrı `as const` demetinin birleşimidir ve `.includes()` o birleşimde
+  // parametresini demetlerin KESİŞİMİNE daraltır — yani yalnızca her üç
+  // rolde de bulunan izne. `readonly string[]` demeden bu satır derlenmez
+  // (TS2345) ve bir kullanıcıya "güvenli kod" olarak verilemez.
+  const granted: readonly string[] = PERMISSIONS[session.role] ?? [];
   if (!granted.includes(permission)) {
     throw new ForbiddenError();
   }
@@ -124,6 +130,8 @@ export function middleware(request: Request): Response | undefined {
   return undefined;
 }
 ```
+
+**Middleware tek başına bir yetkilendirme katmanı değildir ve öyle kullanılmamalıdır.** Next.js middleware'i kaba bir ilk süzgeçtir: yalnızca kimliğin var olup olmadığına bakar, `matcher` yapılandırmasının kapsamadığı yolları hiç görmez ve kaynağın sahibini bilmez. Yetkilendirme kararı, veriye gerçekten dokunan yerde — route handler'da, sunucu eyleminde ya da veri erişim katmanında — **ayrıca** verilmelidir; yukarıdaki 1. ve 2. maddeler bu yüzden middleware'in yerine değil, ona **ek olarak** vardır.
 
 Bu üç kural, ASVS 5.0.0'ın V8 bölümündeki üç iddianın kod karşılığıdır: veri düzeyi erişimin açık izinle sınırlanması (8.2.2), yetkilendirme kurallarının **güvenilen bir servis katmanında** zorlanması (8.3.1) ve yetki kararına giren değerlerin değişiminin anında yansıması (8.3.2).
 
@@ -159,6 +167,6 @@ it('başka kullanıcının faturasını döndürmez', async () => {
 ## Kaynaklar
 
 - **OWASP ASVS 5.0.0 — V8 Authorization** — 8.2.2 (veri düzeyi erişimin açık izne bağlanması; IDOR ve BOLA'nın azaltılması), 8.2.3 (alan düzeyi erişim, BOPLA), 8.3.1 (kuralların güvenilen bir servis katmanında zorlanması, istemcinin oynayabileceği denetimlere dayanılmaması), 8.3.2 (yetki kararına giren değer değişikliklerinin anında uygulanması), 8.3.3 (erişimin araya giren servisin değil, asıl öznenin izinlerine dayanması). Sürüm etiketine sabitlenmiş kalıcı bağlantı. <https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x17-V8-Authorization.md> (kontrol: 2026-08-15)
-- **CWE-285: Improper Authorization** — zayıflığın kanonik tanımı: ürün, bir aktör bir kaynağa erişmeye ya da bir eylemi gerçekleştirmeye çalıştığında yetkilendirme kontrolünü yapmaz ya da yanlış yapar. <https://cwe.mitre.org/data/definitions/285.html> (kontrol: 2026-08-15)
+- **CWE-285: Improper Authorization** — alanın üst düzey tanımı: ürün, bir aktör bir kaynağa erişmeye ya da bir eylemi gerçekleştirmeye çalıştığında yetkilendirme kontrolünü yapmaz ya da yanlış yapar. **Eşleme durumu DISCOURAGED'dır**: MITRE bunu bir Pillar'ın çocuğu olan 1. seviye Class sayar ("CWE-285 is high-level and lower-level CWEs can frequently be used instead") ve yerine daha alt seviye kimliklerin kullanılmasını önerir — **CWE-862 (Missing Authorization)**, **CWE-863 (Incorrect Authorization)**, CWE-732. Belirli bir bulguya kimlik verilecekse 285 değil, bu alt kimliklerden biri (ya da bu bölümdeki IDOR senaryosu için CWE-639) kullanılmalıdır. <https://cwe.mitre.org/data/definitions/285.html> (kontrol: 2026-08-15)
 - **CWE-639: Authorization Bypass Through User-Controlled Key** — IDOR'un kanonik tanımı (Base seviyesi, ebeveyni CWE-863): kaydı tanımlayan anahtar değeri değiştirilerek bir kullanıcının başka bir kullanıcının verisine erişmesi. Saldırganın kimliği doğrulanmış bir kullanıcı olması gerektiğini ve eksik olanın veri erişim işlemindeki yetki kontrolü olduğunu açıkça belirtir. <https://cwe.mitre.org/data/definitions/639.html> (kontrol: 2026-08-15)
 - **OWASP API Security Top 10 (2023) — API1:2023 Broken Object Level Authorization** — istekte gönderilen nesne kimliğinin oynanmasıyla sömürü; önleme olarak istemci girdisiyle kayda erişen **her** işlevde yetki doğrulaması, tahmin edilemez kimlikler ve yetkilendirme mekanizmasını sınayan testlerin sürdürülmesi. <https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/> (kontrol: 2026-08-15)
