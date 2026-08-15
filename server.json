@@ -7,13 +7,13 @@
     "url": "https://github.com/HalidSaglam/saglitzsecure",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "saglitzsecure",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "runtimeHint": "npx",
       "runtimeArguments": [
         {

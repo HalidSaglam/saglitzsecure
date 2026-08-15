@@ -1,10 +1,17 @@
 import { readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import { allRules, toMarkdown, toSarif } from '@saglitz/security-core';
 import { describe, expect, it } from 'vitest';
+import { threatModel } from '../src/advisory.js';
 import { runCli } from '../src/cli.js';
+import { remediationPlan } from '../src/remediation.js';
 import { scanProject } from '../src/scan.js';
+import { saveScan } from '../src/scanstore.js';
+import { verifyFixes } from '../src/verify.js';
 
 const NEXT_APP = fileURLToPath(new URL('./fixtures/next-app', import.meta.url));
 const IOS_APP = fileURLToPath(new URL('./fixtures/ios-app', import.meta.url));
@@ -27,6 +34,106 @@ function capture() {
   const out: string[] = [];
   return { out, write: (line: string) => { out.push(line); } };
 }
+
+async function project(files: Record<string, string>): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'sgs-acceptance-'));
+  for (const [rel, content] of Object.entries(files)) {
+    const full = join(root, rel);
+    await mkdir(join(full, '..'), { recursive: true });
+    await writeFile(full, content, 'utf8');
+  }
+  return root;
+}
+
+/**
+ * Proje ağacının TAMAMININ bir anlık görüntüsü: her yol + içeriği,
+ * `.saglitzsecure/` hariç (araç kendi depolama alanına orada yazar; testin
+ * asıl iddiası "kaynak dosyalara hiç dokunulmaz" olduğu için o dizin kasıtlı
+ * olarak dışarıda tutulur). Tek bir dosyayı geri okumak (`readFile(...a.ts)`)
+ * yalnızca o dosyanın değişmediğini kanıtlar — bu fonksiyon onun yerine
+ * araca tanımadığı hiçbir yolun oluşmadığını, silinmediğini ya da başka bir
+ * dosyanın sessizce değiştirilmediğini de kanıtlar.
+ */
+async function snapshotTree(root: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  async function walk(dir: string): Promise<void> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      const rel = relative(root, full);
+      if (rel.split(sep)[0] === '.saglitzsecure') continue;
+      if (entry.isDirectory()) {
+        await walk(full);
+      } else if (entry.isFile()) {
+        out[rel] = await readFile(full, 'utf8');
+      }
+    }
+  }
+  await walk(root);
+  return out;
+}
+
+describe('acceptance: the remediation loop closes a real finding', () => {
+  it('plans, applies and proves the fix', async () => {
+    const root = await project({
+      'package.json': '{"dependencies":{"next":"^16.0.0"}}',
+      'package-lock.json': '{"lockfileVersion":3}',
+      'src/pay.ts': "export const KEY = 'sk_live_51HABCDEFGHIJKLMNOPQR';",
+    });
+    const before = await scanProject({ root });
+    await saveScan(root, before);
+    const target = before.findings.find((f) => f.ruleId === 'secret/hardcoded-api-key')!;
+
+    const plan = await remediationPlan(root, before.scanId, [target.fingerprint]);
+    expect(plan.steps[0]!.rationale.knowledgeId).toBe('doctrine/secrets-management');
+
+    // Planı uygulayan Claude'dur; test onun yerine geçer.
+    await writeFile(join(root, 'src/pay.ts'), 'export const KEY = process.env.STRIPE_KEY;', 'utf8');
+
+    const result = await verifyFixes(root, before.scanId);
+    expect(result.closed.some((f) => f.fingerprint === target.fingerprint)).toBe(true);
+    expect(result.stillOpen.some((f) => f.fingerprint === target.fingerprint)).toBe(false);
+  });
+
+  it('reports a finding the fix itself introduced', async () => {
+    const root = await project({
+      'package.json': '{"dependencies":{"next":"^16.0.0"}}',
+      'package-lock.json': '{"lockfileVersion":3}',
+      'src/auth.ts': "res.cookie('session', t, { httpOnly: true, secure: true, sameSite: 'lax' });",
+    });
+    const before = await scanProject({ root });
+    await saveScan(root, before);
+
+    // "Üçüncü taraf bağlamda çalışsın" diye sameSite gevşetilir ve secure düşer —
+    // bir bulguyu kapatmaya çalışırken (ya da alakasız bir değişiklikte) yeni bir
+    // açık açılır.
+    await writeFile(
+      join(root, 'src/auth.ts'),
+      "res.cookie('session', t, { httpOnly: true, sameSite: 'none' });",
+      'utf8',
+    );
+
+    const result = await verifyFixes(root, before.scanId);
+    expect(result.introduced.some((f) => f.ruleId === 'config/cookie-missing-secure-httponly-samesite'))
+      .toBe(true);
+  });
+
+  it('never writes a source file', async () => {
+    const root = await project({
+      'package.json': '{"dependencies":{"next":"^16.0.0"}}',
+      'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+    });
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+    const before = await snapshotTree(root);
+
+    await remediationPlan(root, report.scanId, [report.findings[0]!.fingerprint]);
+    await verifyFixes(root, report.scanId);
+    await threatModel(root);
+
+    const after = await snapshotTree(root);
+    expect(after).toEqual(before);
+  });
+});
 
 describe('acceptance: a real Next.js project', () => {
   it('produces findings across several rule families', async () => {

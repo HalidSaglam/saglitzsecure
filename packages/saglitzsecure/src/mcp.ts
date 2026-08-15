@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { deepReviewProtocol, threatModel, type ReviewProtocol, type ThreatModel } from './advisory.js';
 import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR, type KnowledgeSource } from './knowledge.js';
 import { remediationPlan, type RemediationPlan } from './remediation.js';
-import { scanProject } from './scan.js';
+import { scanProject, VERSION } from './scan.js';
 import { loadScan, paginate, saveScan } from './scanstore.js';
 import { verifyFixes, type VerifyResult } from './verify.js';
 
@@ -172,7 +172,10 @@ export function buildToolHandlers(): ToolHandlers {
 }
 
 export function createServer(): McpServer {
-  const server = new McpServer({ name: 'saglitzsecure', version: '0.1.0' });
+  // `VERSION`, `scan.ts`'te `package.json`dan okunur — burada AYRI bir sabit
+  // yazılmaz; aksi hâlde bu sunucunun istemcilere bildirdiği sürüm ile
+  // raporlara damgalanan sürüm birbirinden sessizce kayabilir.
+  const server = new McpServer({ name: 'saglitzsecure', version: VERSION });
   const handlers = buildToolHandlers();
 
   const asText = async (value: unknown) => ({

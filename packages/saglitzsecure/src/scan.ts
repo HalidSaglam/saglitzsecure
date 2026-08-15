@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
   allRules,
@@ -10,7 +11,22 @@ import {
   type ScanReport,
 } from '@saglitz/security-core';
 
-export const VERSION = '0.1.0';
+/**
+ * Sabit bir dize yerine `package.json`dan okunur: sürüm tek bir kaynakta
+ * (package.json) yaşar, burada ikinci bir kopyası tutulmaz. `dist/scan.js`
+ * ve `src/scan.ts` paket kökünden aynı derinliktedir (`dist/`, `src/` ile
+ * kardeş), bu yüzden `../package.json` ikisinde de aynı dosyaya çözümlenir —
+ * derlenmiş pakette de, testte doğrudan kaynaktan çalışırken de. Bu rapora
+ * damgalanan sürümün gerçekten paketin sürümü olduğunu build zamanı bir
+ * eşleşme değil, tek kaynaktan okuma garanti eder; yine de gelecekte biri
+ * bunu tekrar bir sabite çevirirse diye `scripts/preflight-release.mjs`
+ * bunu ayrıca doğrular.
+ */
+const PACKAGE_JSON = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+) as { version: string };
+
+export const VERSION = PACKAGE_JSON.version;
 
 export interface ScanOptions {
   root: string;

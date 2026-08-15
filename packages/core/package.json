@@ -1,6 +1,6 @@
 {
   "name": "@saglitz/security-core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "SaglitzSecure'un bulgu modeli, 15 fazlı kural motoru ve JSON/Markdown/SARIF rapor üreticilerini taşıyan, ayrıştırıcı gerektirmeyen çekirdek kütüphane.",
   "type": "module",
   "main": "dist/index.js",

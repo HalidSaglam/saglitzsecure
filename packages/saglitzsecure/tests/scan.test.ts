@@ -1,9 +1,9 @@
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { STANDING_COVERAGE_NOTES, toMarkdown } from '@saglitz/security-core';
-import { paginate, saveScan, loadScan, loadLastScan } from '../src/scanstore.js';
+import { paginate, pruneScans, saveScan, loadScan, loadLastScan } from '../src/scanstore.js';
 import { scanProject } from '../src/scan.js';
 
 async function project(files: Record<string, string>): Promise<string> {
@@ -160,6 +160,86 @@ describe('scanstore', () => {
     for (const scanId of ['../../../../../../etc/passwd', 'scan_../../x', 'scan_ZZZ', '']) {
       await expect(loadScan(root, scanId)).rejects.toThrow('Geçersiz tarama kimliği');
     }
+  });
+
+  it('fails with an intelligible Turkish message when a scan id was never written', async () => {
+    const root = await project({ 'package.json': '{}' });
+    await expect(loadScan(root, 'scan_0000000000000000')).rejects.toThrow(
+      /Tarama bulunamadı: scan_0000000000000000.*saklama/s,
+    );
+  });
+});
+
+describe('scan retention', () => {
+  const scansDir = (root: string) => join(root, '.saglitzsecure', 'scans');
+
+  it('leaves a project under the limit untouched', async () => {
+    const root = await project({ 'package.json': '{}' });
+    for (let i = 0; i < 5; i += 1) {
+      await saveScan(root, await scanProject({ root }));
+    }
+    expect(await readdir(scansDir(root))).toHaveLength(5);
+  });
+
+  it('prunes scans past the retention limit, keeping the newest ones', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const ids: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const report = await scanProject({ root });
+      await saveScan(root, report);
+      ids.push(report.scanId);
+    }
+
+    const remaining = await readdir(scansDir(root));
+    expect(remaining).toHaveLength(20);
+
+    // The twenty most recently saved survive; the five oldest are gone.
+    const survivingIds = new Set(remaining.map((f) => f.replace(/\.json$/, '')));
+    for (const id of ids.slice(-20)) expect(survivingIds.has(id)).toBe(true);
+    for (const id of ids.slice(0, 5)) expect(survivingIds.has(id)).toBe(false);
+
+    // A pruned id fails honestly, with an intelligible Turkish message —
+    // not silently, and not with a raw ENOENT from the filesystem.
+    await expect(loadScan(root, ids[0]!)).rejects.toThrow(/Tarama bulunamadı/);
+  });
+
+  it('never prunes the scan last-scan.json points at, even when it is older than the limit', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const dir = scansDir(root);
+    await mkdir(dir, { recursive: true });
+
+    // An old baseline, pinned by last-scan.json, written long before anything else.
+    const baselineId = 'scan_baaaaaaaaaaaaaaa';
+    const baseline = { scanId: baselineId, findings: [] };
+    await writeFile(join(dir, `${baselineId}.json`), JSON.stringify(baseline), 'utf8');
+    await writeFile(join(root, '.saglitzsecure', 'last-scan.json'), JSON.stringify(baseline), 'utf8');
+    const oldTime = new Date('2020-01-01T00:00:00Z');
+    await utimes(join(dir, `${baselineId}.json`), oldTime, oldTime);
+
+    // Twenty-five newer scans, each strictly younger than the baseline and
+    // spaced apart so mtime ordering is unambiguous. Written directly (not
+    // through `saveScan`) so `last-scan.json` keeps pointing at the baseline.
+    const newIds: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const id = `scan_c${String(i).padStart(15, '0')}`;
+      newIds.push(id);
+      await writeFile(join(dir, `${id}.json`), JSON.stringify({ scanId: id, findings: [] }), 'utf8');
+      const t = new Date(oldTime.getTime() + (i + 1) * 1000);
+      await utimes(join(dir, `${id}.json`), t, t);
+    }
+
+    await pruneScans(root);
+
+    const remaining = await readdir(dir);
+    // Twenty newest of the twenty-five, plus the pinned baseline (older than all of them).
+    expect(remaining).toHaveLength(21);
+    const survivingIds = new Set(remaining.map((f) => f.replace(/\.json$/, '')));
+    expect(survivingIds.has(baselineId)).toBe(true);
+    for (const id of newIds.slice(-20)) expect(survivingIds.has(id)).toBe(true);
+    for (const id of newIds.slice(0, 5)) expect(survivingIds.has(id)).toBe(false);
+
+    // The pinned baseline is still loadable — a caller still holding this id does not fail.
+    expect((await loadScan(root, baselineId)).scanId).toBe(baselineId);
   });
 });
 
