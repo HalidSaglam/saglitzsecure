@@ -3,9 +3,12 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ruleById, type CoverageStatement, type Finding } from '@saglitz/security-core';
 import { z } from 'zod';
+import { deepReviewProtocol, threatModel, type ReviewProtocol, type ThreatModel } from './advisory.js';
 import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR, type KnowledgeSource } from './knowledge.js';
+import { remediationPlan, type RemediationPlan } from './remediation.js';
 import { scanProject } from './scan.js';
 import { loadScan, paginate, saveScan } from './scanstore.js';
+import { verifyFixes, type VerifyResult } from './verify.js';
 
 const DEFAULT_LIMIT = 20;
 
@@ -38,6 +41,10 @@ export interface ToolHandlers {
   knowledge_freshness(input: Record<string, never>): Promise<{
     sections: ReturnType<typeof freshnessReport>;
   }>;
+  remediation_plan(input: { path: string; scanId: string; findingIds: string[] }): Promise<RemediationPlan>;
+  verify_fixes(input: { path: string; scanId: string }): Promise<VerifyResult>;
+  threat_model(input: { path: string }): Promise<ThreatModel>;
+  deep_review_protocol(input: { area: string }): Promise<ReviewProtocol>;
 }
 
 const SEVERITY_RANK: Record<string, number> = {
@@ -145,6 +152,22 @@ export function buildToolHandlers(): ToolHandlers {
     async knowledge_freshness() {
       return { sections: freshnessReport(await loadKnowledge(KNOWLEDGE_DIR), new Date()) };
     },
+
+    async remediation_plan(input) {
+      return remediationPlan(input.path, input.scanId, input.findingIds);
+    },
+
+    async verify_fixes(input) {
+      return verifyFixes(input.path, input.scanId);
+    },
+
+    async threat_model(input) {
+      return threatModel(input.path);
+    },
+
+    async deep_review_protocol(input) {
+      return deepReviewProtocol(input.area);
+    },
   };
 }
 
@@ -194,6 +217,48 @@ export function createServer(): McpServer {
     description: 'Bilgi tabanının her bölümünün son güncelleme tarihini ve yaşını listeler.',
     inputSchema: {},
   }, async () => asText(await handlers.knowledge_freshness({})));
+
+  server.registerTool('remediation_plan', {
+    description:
+      'Seçilen bulgular için düzeltme planı üretir: dosya+satır hedefi, bilgi tabanından ' +
+      'gelen güvenli yapılandırma, tarihli gerekçe, kırılma riski ve uygulama sırası. ' +
+      'Planı Claude uygular; araç hiçbir dosyayı değiştirmez. Uyguladıktan sonra ' +
+      '`verify_fixes` çağrılmadan "düzeltildi" denmez. Her adımın `change.tailored` alanı ' +
+      'yalnızca "projeye ait en az bir gerçek vakıa okundu" demektir — "snippet bu projeye ' +
+      'tam oturur" demek DEĞİLDİR; hangi vakıanın okunduğu `change.idiom`da yazar ve bu iki ' +
+      'alan her zaman birlikte okunmalıdır. Var olmayan bir bulgu kimliği verilirse araç ' +
+      'kısmi bir plan değil, hata döner.',
+    inputSchema: {
+      path: z.string().describe('Proje dizininin mutlak yolu'),
+      scanId: z.string(),
+      findingIds: z.array(z.string()).min(1).describe('Bulguların parmak izleri'),
+    },
+  }, async (input) => asText(await handlers.remediation_plan(input)));
+
+  server.registerTool('verify_fixes', {
+    description:
+      'Bir düzeltmeden SONRA çağrılır. Verilen taramayı temel alıp yeniden tarar ve üç kümeyi ' +
+      'ayırır: kapanan, kapanmayan, YENİ ORTAYA ÇIKAN. Üçüncüsü, düzeltmenin kendi açtığı ' +
+      'açıkları gösterir. Bir bulgu ancak `closed` kümesinde görünürse düzeltilmiş sayılır.',
+    inputSchema: { path: z.string(), scanId: z.string() },
+  }, async (input) => asText(await handlers.verify_fixes(input)));
+
+  server.registerTool('threat_model', {
+    description:
+      'Kod yazılmadan ya da denetim yapılmadan önce: projenin varlıklarını, güven sınırlarını, ' +
+      'saldırgan modelini ve hedeflenmesi gereken ASVS seviyesini çıkarır. Yol adımlarının her ' +
+      'biri bir bilgi bölümüne bağlıdır.',
+    inputSchema: { path: z.string() },
+  }, async (input) => asText(await handlers.threat_model(input)));
+
+  server.registerTool('deep_review_protocol', {
+    description:
+      'Motorun ulaşamadığı alanlar için (yetkilendirme, tenant izolasyonu, iş mantığı, oturum) ' +
+      'Claude\'a katı bir denetim protokolü verir: hangi dosyalara hangi sırayla bakılacağı ve ' +
+      'kanıtsız bulgu yazma yasağı. Bulguları araç değil Claude üretir. Kapsanmayan bir alan ' +
+      'için yöntem önermez, kapsamda olmadığını söyler.',
+    inputSchema: { area: z.string().describe('authz | tenant | business-logic | session') },
+  }, async (input) => asText(await handlers.deep_review_protocol(input)));
 
   return server;
 }

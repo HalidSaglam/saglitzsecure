@@ -50,6 +50,46 @@ const EVIDENCE_RULE =
   'Bu protokolle bulunan her bulgu dosya ve satır göstererek gerekçelendirilir. ' +
   'Kanıt gösteremiyorsan bu bir bulgu değil, bir sorudur; öyle yaz.';
 
+const MIN_HINT_LENGTH = 3;
+
+function normalizeAreaName(value: string): string {
+  return value.toLocaleLowerCase('tr').replace(/[\s_-]+/g, '');
+}
+
+/**
+ * `needle`'ın harfleri, sırası korunarak (ama bitişik olmak zorunda kalmadan)
+ * `haystack` içinde geçiyor mu? Bu, hem kısaltmaları ('authorization' içinde
+ * 'authz'in harfleri bu sırayla geçer) hem eksik yazımları ('tenan' → 'tenant')
+ * yakalar; ilgisiz bir kelimede (ör. 'blockchain') harflerin gereken sırada
+ * dizilme ihtimali düşüktür. Üçüncü taraf bir kütüphane gerektirmez.
+ */
+function isSubsequence(needle: string, haystack: string): boolean {
+  let i = 0;
+  for (const ch of haystack) {
+    if (i < needle.length && ch === needle[i]) i += 1;
+  }
+  return i === needle.length;
+}
+
+/**
+ * Bilinmeyen bir alan adı için en yakın kapsanan alanı bulmaya çalışır.
+ * Bu bir tahmin motoru DEĞİLDİR: eşleşme yoksa `undefined` döner ve
+ * `deepReviewProtocol` kapsamadığını olduğu gibi söylemeye devam eder — ipucu
+ * yalnızca reddin ÜZERİNE eklenir, onu asla yumuşatmaz.
+ */
+function nearestArea(area: string): ReviewArea | undefined {
+  const needle = normalizeAreaName(area);
+  if (needle.length < MIN_HINT_LENGTH) return undefined;
+
+  for (const candidate of REVIEW_AREAS) {
+    const hay = normalizeAreaName(candidate);
+    if (hay.length < MIN_HINT_LENGTH) continue;
+    const [shorter, longer] = hay.length <= needle.length ? [hay, needle] : [needle, hay];
+    if (isSubsequence(shorter, longer)) return candidate;
+  }
+  return undefined;
+}
+
 export interface ReviewProtocol {
   area: string;
   covered: boolean;
@@ -63,17 +103,21 @@ export interface ReviewProtocol {
 export async function deepReviewProtocol(area: string): Promise<ReviewProtocol> {
   const known = (REVIEW_AREAS as readonly string[]).includes(area);
   if (!known) {
+    // Kapsanmayan bir alanda yöntem uydurmak, kaynağı olmayan güvenlik
+    // tavsiyesi vermenin protokol biçimidir (spec §8.2). İpucu bunun
+    // istisnası değildir: yalnızca YAZIM benzerliğine bakar, kapsam
+    // hakkında hiçbir şey iddia etmez ve reddi asla yumuşatmaz.
+    const hint = nearestArea(area);
     return {
       area,
       covered: false,
       knowledgeId: '',
       steps: [],
       evidenceRule: EVIDENCE_RULE,
-      // Kapsanmayan bir alanda yöntem uydurmak, kaynağı olmayan güvenlik
-      // tavsiyesi vermenin protokol biçimidir (spec §8.2).
       message:
         `\`${area}\` bu sürümde kapsamda değil. Kapsanmayan bir alan için bu araç yöntem ` +
-        'önermez; aşağıdaki alanlardan birini seçin.',
+        'önermez; aşağıdaki alanlardan birini seçin.' +
+        (hint === undefined ? '' : ` \`${hint}\` mi demek istediniz?`),
       availableAreas: [...REVIEW_AREAS],
     };
   }

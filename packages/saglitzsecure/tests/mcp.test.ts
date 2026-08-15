@@ -1,10 +1,12 @@
 import { mkdtemp, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { allRules } from '@saglitz/security-core';
 import { describe, expect, it } from 'vitest';
 import { KNOWLEDGE_DIR } from '../src/knowledge.js';
-import { buildToolHandlers } from '../src/mcp.js';
+import { buildToolHandlers, createServer } from '../src/mcp.js';
 import { ADVISORY_SECTIONS } from './advisory-sections.js';
 
 const handlers = buildToolHandlers();
@@ -152,5 +154,160 @@ describe('knowledge_freshness', () => {
       // tam olarak buydu. Sayının kullanılabilir olması ayrıca denetlenir.
       expect(Number.isFinite(section.ageDays), section.id).toBe(true);
     }
+  });
+});
+
+describe('remediation_plan', () => {
+  it('returns a step per requested finding, ordered', async () => {
+    const root = await project({
+      'package.json': '{"dependencies":{"next":"^16.0.0"}}',
+      '.env': 'STRIPE_SECRET_KEY=sk_live_51HABCDEFGHIJKLMN\n',
+    });
+    const scan = await handlers.scan_project({ path: root });
+    const ids = scan.findings.filter((f) => f.ruleId.startsWith('secret/')).map((f) => f.fingerprint);
+
+    const plan = await handlers.remediation_plan({ path: root, scanId: scan.scanId, findingIds: ids });
+    expect(plan.steps.length).toBe(ids.length);
+    const orders = plan.steps.map((s) => s.order);
+    expect([...orders].sort((a, b) => a - b)).toEqual(orders);
+    expect(plan.steps[0]!.rationale.sources.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a fingerprint that is not in the scan', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const scan = await handlers.scan_project({ path: root });
+    await expect(
+      handlers.remediation_plan({ path: root, scanId: scan.scanId, findingIds: ['deadbeefdeadbeef'] }),
+    ).rejects.toThrow(/deadbeef/);
+  });
+
+  // ── karar 2: `tailored` asla `idiom`dan kopuk sunulamaz ──
+  // `idiom` projeden okunan gerçek vakıaların KANITIdır; `tailored` bu
+  // kanıtın özetidir. Biri diğerinden bağımsız olamaz: `tailored` true iken
+  // kanıtsız (boş `idiom`) olması ya da `idiom` dolu olduğu hâlde
+  // `tailored`ın bunu yansıtmaması, bu aracın MCP çıktısında asla olmamalı.
+  it('never reports tailored without the project facts that back it', async () => {
+    const root = await project({
+      'package.json': '{"dependencies":{"next":"^16.0.0"}}',
+      '.env': 'STRIPE_SECRET_KEY=sk_live_51HABCDEFGHIJKLMN\n',
+    });
+    const scan = await handlers.scan_project({ path: root });
+    const ids = scan.findings.filter((f) => f.ruleId.startsWith('secret/')).map((f) => f.fingerprint);
+    const plan = await handlers.remediation_plan({ path: root, scanId: scan.scanId, findingIds: ids });
+
+    expect(plan.steps.length).toBeGreaterThan(0);
+    for (const step of plan.steps) {
+      expect(step.change.tailored).toBe(step.change.idiom.length > 0);
+    }
+  });
+});
+
+describe('verify_fixes', () => {
+  it('separates closed, still-open and introduced', async () => {
+    const root = await project({
+      'package.json': '{"dependencies":{"next":"^16.0.0"}}',
+      'package-lock.json': '{"lockfileVersion":3}',
+      'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+    });
+    const scan = await handlers.scan_project({ path: root });
+    await writeFile(join(root, 'src/a.ts'), 'const k = process.env.KEY;', 'utf8');
+
+    const result = await handlers.verify_fixes({ path: root, scanId: scan.scanId });
+    expect(result.closed.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(true);
+    expect(result.limitations.length).toBeGreaterThan(0);
+  });
+});
+
+describe('threat_model', () => {
+  it('returns assets, boundaries and a grounded path', async () => {
+    const root = await project({ 'package.json': '{"dependencies":{"next":"^16.0.0"}}' });
+    const model = await handlers.threat_model({ path: root });
+    expect(model.assets.length).toBeGreaterThan(0);
+    expect(model.path.every((s) => s.knowledgeId.includes('/'))).toBe(true);
+  });
+});
+
+describe('deep_review_protocol', () => {
+  it('returns a protocol for a covered area', async () => {
+    const protocol = await handlers.deep_review_protocol({ area: 'authz' });
+    expect(protocol.covered).toBe(true);
+    expect(protocol.knowledgeId).toBe('doctrine/authorization');
+  });
+
+  it('refuses an uncovered area and lists the covered ones', async () => {
+    const protocol = await handlers.deep_review_protocol({ area: 'blockchain' });
+    expect(protocol.covered).toBe(false);
+    expect(protocol.message).toContain('kapsamda değil');
+    expect(protocol.availableAreas.length).toBeGreaterThan(0);
+  });
+
+  // ── karar 3: yakın bir yazım, doğru alana işaret eder; ret yumuşamaz ──
+  it('hints the right area for a near-miss spelling, without softening the refusal', async () => {
+    const protocol = await handlers.deep_review_protocol({ area: 'authorization' });
+    expect(protocol.covered).toBe(false);
+    expect(protocol.steps).toHaveLength(0);
+    expect(protocol.message).toContain('kapsamda değil');
+    expect(protocol.message).toContain('authz');
+  });
+
+  it('gives no hint for a genuinely unrelated area', async () => {
+    const protocol = await handlers.deep_review_protocol({ area: 'blockchain' });
+    expect(protocol.covered).toBe(false);
+    for (const area of ['authz', 'tenant', 'business-logic', 'session']) {
+      expect(protocol.message).not.toContain(area);
+    }
+  });
+});
+
+/**
+ * `buildToolHandlers()` çağıran testler, işleyicilerin doğru davrandığını
+ * kanıtlar ama sunucuda KAYITLI olduklarını ya da girdi şemalarının gerçek
+ * bir MCP istemcisinin gönderdiğini kabul ettiğini kanıtlamaz. Bu blok gerçek
+ * protokol mesajlarıyla (bellek-içi taşıma üzerinden, stdio gerekmeden)
+ * `createServer()`'ı sınar.
+ */
+describe('createServer over the MCP protocol', () => {
+  async function connectedClient(): Promise<Client> {
+    const server = createServer();
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    return client;
+  }
+
+  it('registers all eight tools', async () => {
+    const client = await connectedClient();
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'deep_review_protocol', 'explain_finding', 'knowledge_freshness', 'remediation_plan',
+      'scan_project', 'security_guide', 'threat_model', 'verify_fixes',
+    ]);
+  });
+
+  // ── karar 2, protokol düzeyinde: açıklama `tailored`ı `idiom`dan ayrı sunmaz ──
+  it('describes remediation_plan.change.tailored as meaning facts were read, pointing at idiom', async () => {
+    const client = await connectedClient();
+    const { tools } = await client.listTools();
+    const description = tools.find((t) => t.name === 'remediation_plan')?.description ?? '';
+    expect(description).toContain('tailored');
+    expect(description).toContain('idiom');
+  });
+
+  it('accepts a real remediation_plan call and rejects a stale fingerprint over the wire', async () => {
+    const client = await connectedClient();
+    const root = await project({ 'package.json': '{}' });
+    const scanRaw = await client.callTool({
+      name: 'scan_project', arguments: { path: root },
+    });
+    const scanText = (scanRaw.content as Array<{ type: string; text: string }>)[0]?.text ?? '{}';
+    const scan = JSON.parse(scanText) as { scanId: string };
+
+    const result = await client.callTool({
+      name: 'remediation_plan',
+      arguments: { path: root, scanId: scan.scanId, findingIds: ['deadbeefdeadbeef'] },
+    });
+    expect(result.isError).toBe(true);
+    const text = (result.content as Array<{ type: string; text: string }>)[0]?.text ?? '';
+    expect(text).toContain('deadbeef');
   });
 });

@@ -11,9 +11,15 @@ export interface RemediationStep {
   change: {
     /** Bilgi tabanının kanonik güvenli yapılandırması, mümkünse projeye uyarlanmış. */
     snippet: string;
-    /** Projenin kalıbı okunabildi mi? Okunamadıysa snippet geneldir ve plan bunu söyler. */
+    /**
+     * Bu alan yalnızca şunu iddia eder: proje hakkında en az bir GERÇEK vakıa
+     * okundu ve o vakıa(lar) `idiom`da listeleniyor. "Snippet bu projeye tam
+     * oturur" DEMEZ — o iddia için `idiom`un içeriğine bakılmalıdır. `idiom`
+     * boşken bu alan asla `true` olamaz (bkz. `applyTailoredInvariant`);
+     * dolayısıyla bu alan `idiom`dan ayrı sunulmamalı — biri diğerinin kanıtıdır.
+     */
     tailored: boolean;
-    /** Uyarlama için kullanılan (ya da kullanılamayan) tespitler. */
+    /** `tailored` iddiasının kanıtı: okunan (ya da okunamadığı için boş kalan) gerçek proje vakıaları. */
     idiom: string[];
   };
   rationale: {
