@@ -65,7 +65,11 @@ const cspMissing = missingHeaderRule({
   title: 'Content Security Policy tanımlı değil',
   header: 'content-security-policy',
   severity: 'high',
-  cwe: ['CWE-1021'],
+  // CWE-1021 (Improper Restriction of Rendered UI Layers or Frames) yalnızca
+  // çerçeveleme/clickjacking'i tarif eder; `header/frame-ancestors-missing`
+  // için doğru, eksik bir CSP'nin tamamı için değil. Eksik bir CSP, sınıf
+  // olarak "koruma mekanizmasının hiç bulunmaması"dır: CWE-693.
+  cwe: ['CWE-693'],
   asvs: ['V3.4.3'],
   knowledgeId: 'web/security-headers-csp',
   remediationHint:

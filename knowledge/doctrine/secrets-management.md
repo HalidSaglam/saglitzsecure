@@ -1,7 +1,7 @@
 ---
 id: doctrine/secrets-management
 title: Sır yönetimi
-updated: 2026-08-14
+updated: 2026-08-15
 confidence: stable
 sources:
   - title: "OWASP ASVS 5.0.0 — V13 Configuration, V13.3 Secret Management"
@@ -98,10 +98,27 @@ git filter-repo --path .env --invert-paths
 Sızan şey bir **özel anahtar dosyasıysa** birinci adım türe göre değişir; sırayı bozmayın, önce kimliği geçersiz kılın:
 
 ```bash
-# SSH anahtarı — tüm sunuculardan girdiyi kaldır, sonra yenisini dağıt
+# SSH anahtarı — "iptal" diye bir işlem yoktur: her sunucudaki `authorized_keys`
+# girdisi tek tek kaldırılır. Eşleşme PARMAK İZİ üzerinden yapılamaz; parmak izi
+# (`ssh-keygen -lf`) `authorized_keys` içinde hiç geçmez, orada duran şey base64
+# anahtar gövdesidir. O yüzden önce özel anahtardan açık anahtar türetilir:
+ssh-keygen -y -f ./deploy_key > ./deploy_key.pub
+KEY_BODY=$(awk '{print $2}' ./deploy_key.pub)
+
+# Kaldırma, anahtar gövdesi üzerinden ve SABİT DİZE olarak yapılır (`grep -F`):
+# base64 gövdedeki `/` ve `+` karakterleri bir regex'te ya da bir `sed` adresinde
+# ayrıca kaçırılmak zorundadır. Yönlendirme dosyayı boşaltacağı için önce kopya
+# alınır; `&&` sayesinde kopya alınamazsa hedef dosyaya dokunulmaz.
+for host in web1 web2 db1; do
+  ssh "$host" "cp ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak && \
+    grep -vF '$KEY_BODY' ~/.ssh/authorized_keys.bak > ~/.ssh/authorized_keys"
+done
+
+# Yenisini üret, dağıt ve HER makinede girdinin gittiğini ayrıca doğrula —
+# atlanan tek bir sunucu, kapının açık kalması demektir.
 ssh-keygen -t ed25519 -C "deploy@ci" -f ./deploy_key_yeni
 for host in web1 web2 db1; do
-  ssh "$host" "sed -i '/$(ssh-keygen -lf ./deploy_key.pub | awk '{print $2}')/d' ~/.ssh/authorized_keys"
+  echo -n "$host: "; ssh "$host" "grep -cF '$KEY_BODY' ~/.ssh/authorized_keys || true"  # 0 beklenir
 done
 
 # TLS anahtarı — sertifikayı iptal et ve yeniden düzenle (örnek: certbot)

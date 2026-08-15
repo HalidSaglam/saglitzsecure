@@ -33,8 +33,8 @@ describe('evidenceAt', () => {
     const e = evidenceAt('a.ts', src, src.indexOf('sk_live'));
     expect(e.line).toBe(2);
     expect(e.excerpt).not.toContain(secret);
-    expect(e.excerpt).not.toContain(secret.slice(10));
     expect(e.excerpt).toContain(secret.slice(0, 10));
+    expect(e.excerpt).not.toContain(secret.slice(0, 11));
   });
 
   it('trims a very long line so a minified bundle cannot flood the report', () => {

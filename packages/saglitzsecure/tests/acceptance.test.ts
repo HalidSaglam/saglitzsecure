@@ -44,11 +44,13 @@ describe('acceptance: a real Next.js project', () => {
     const surfaces = [JSON.stringify(report), toSarif(report), markdown];
     const secret = 'sk_live_51HABCDEFGHIJKLMNOPQR';
     for (const surface of surfaces) {
-      // Tam sır asla görünmemeli — ve KORUNAN ÖNEKTEN SONRASI da asla,
-      // sadece kuyruk alt dizesi değil (mutation-tested: 29 karakterden
-      // 28'ini tutmak eskiden bu testi geçiyordu).
+      // Tam sır asla görünmemeli — ve maskeleme SINIRI pinlenmeli. Eski iddia
+      // `not.toContain(secret.slice(10))` idi; o bir kuyruk alt dizesidir ve
+      // KEEP 10'dan 28'e çıkarılsa bile (29 karakterin 28'i sızarken) yine
+      // eşleşmez, yani mutasyonu yakalamaz. Doğru kontrol: 10. karakter kalır,
+      // 11. karakter gitmiş olmalı.
       expect(surface).not.toContain(secret);
-      expect(surface).not.toContain(secret.slice(10));
+      expect(surface).not.toContain(secret.slice(0, 11));
     }
     // Masking must not go the other way either: the report is useless if it
     // redacts everything, so the finding needs to stay identifiable by its

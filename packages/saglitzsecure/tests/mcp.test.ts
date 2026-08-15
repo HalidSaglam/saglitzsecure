@@ -29,8 +29,8 @@ describe('scan_project', () => {
     expect(result.scanId).toMatch(/^scan_/);
     expect(result.coverage.notes.length).toBeGreaterThan(0);
     expect(result.findings[0]?.evidence[0]?.excerpt).not.toContain(secret);
-    expect(result.findings[0]?.evidence[0]?.excerpt).not.toContain(secret.slice(10));
     expect(result.findings[0]?.evidence[0]?.excerpt).toContain(secret.slice(0, 10));
+    expect(result.findings[0]?.evidence[0]?.excerpt).not.toContain(secret.slice(0, 11));
   });
 
   it('caps the first page so a large repo cannot flood the context', async () => {

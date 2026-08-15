@@ -6,8 +6,11 @@ describe('maskSecrets', () => {
     const secret = 'sk_live_51HABCDEFGHIJKLMNOP';
     const out = maskSecrets(`const k = '${secret}';`);
     expect(out).not.toContain(secret);
-    expect(out).not.toContain(secret.slice(10));
+    // Sınır iddiası: 10. karakter kalır, 11. karakter GİTMİŞ olmalı.
+    // `not.toContain(secret.slice(10))` bunu pinlemez — KEEP 28'e çıkarılsa bile
+    // o kuyruk alt dizesi zaten tam eşleşmez ve iddia sessizce geçerdi.
     expect(out).toContain(secret.slice(0, 10));
+    expect(out).not.toContain(secret.slice(0, 11));
   });
 
   // ── fix round 2, C4: `toContain('***')` alone passes even when the whole
@@ -21,16 +24,16 @@ describe('maskSecrets', () => {
   ] as const)('masks a %s token, keeping only the first 10 characters', (_vendor, secret) => {
     const out = maskSecrets(secret);
     expect(out).not.toContain(secret);
-    expect(out).not.toContain(secret.slice(10));
     expect(out).toContain(secret.slice(0, 10));
+    expect(out).not.toContain(secret.slice(0, 11));
   });
 
   it('masks a JWT', () => {
     const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r';
     const out = maskSecrets(jwt);
     expect(out).not.toContain(jwt);
-    expect(out).not.toContain(jwt.slice(10));
     expect(out).toContain(jwt.slice(0, 10));
+    expect(out).not.toContain(jwt.slice(0, 11));
   });
 
   it('collapses a PEM private key block', () => {

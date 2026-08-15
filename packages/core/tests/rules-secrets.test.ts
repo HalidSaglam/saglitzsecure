@@ -19,8 +19,8 @@ describe('secret/hardcoded-api-key', () => {
     expect(f[0]!.severity).toBe('critical');
     expect(f[0]!.confidence).toBe('certain');
     expect(f[0]!.evidence[0].excerpt).not.toContain(secret);
-    expect(f[0]!.evidence[0].excerpt).not.toContain(secret.slice(10));
     expect(f[0]!.evidence[0].excerpt).toContain(secret.slice(0, 10));
+    expect(f[0]!.evidence[0].excerpt).not.toContain(secret.slice(0, 11));
   });
 
   it('flags a long literal assigned to a secret-named variable', () => {
@@ -165,7 +165,7 @@ describe('evidence never carries the secret it reports', () => {
       'secret/hardcoded-api-key');
     expect(f[0]!.evidence[0].excerpt).toContain(secret.slice(0, 10));
     expect(f[0]!.evidence[0].excerpt).not.toContain(secret);
-    expect(f[0]!.evidence[0].excerpt).not.toContain(secret.slice(10));
+    expect(f[0]!.evidence[0].excerpt).not.toContain(secret.slice(0, 11));
   });
 });
 
