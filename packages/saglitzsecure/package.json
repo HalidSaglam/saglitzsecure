@@ -1,6 +1,8 @@
 {
   "name": "saglitzsecure",
   "version": "0.1.0",
+  "description": "Ayrıştırıcı gerektirmeyen statik güvenlik tarayıcısı: web/backend kaynağı ve Apple platform yapılandırması, hem CLI hem MCP sunucusu olarak.",
+  "mcpName": "io.github.HalidSaglam/saglitzsecure",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -12,7 +14,33 @@
   "scripts": {
     "build": "tsc --build",
     "prepack": "node -e \"const {cpSync}=require('node:fs');cpSync('../../knowledge','knowledge',{recursive:true});cpSync('../../skills','skills',{recursive:true})\"",
-    "postpack": "node -e \"const {rmSync}=require('node:fs');rmSync('knowledge',{recursive:true,force:true});rmSync('skills',{recursive:true,force:true})\""
+    "postpack": "node -e \"const {rmSync}=require('node:fs');rmSync('knowledge',{recursive:true,force:true});rmSync('skills',{recursive:true,force:true})\"",
+    "prepublishOnly": "node ../../scripts/preflight-release.mjs"
+  },
+  "keywords": [
+    "security",
+    "static-analysis",
+    "sast",
+    "security-scanner",
+    "mcp",
+    "model-context-protocol",
+    "owasp",
+    "asvs",
+    "cli",
+    "claude"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/HalidSaglam/saglitzsecure#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HalidSaglam/saglitzsecure.git",
+    "directory": "packages/saglitzsecure"
+  },
+  "bugs": {
+    "url": "https://github.com/HalidSaglam/saglitzsecure/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
@@ -20,5 +48,5 @@
     "yaml": "^2.6.0",
     "zod": "^3.25.0"
   },
-  "license": "MIT"
+  "author": "Saglitz Security"
 }

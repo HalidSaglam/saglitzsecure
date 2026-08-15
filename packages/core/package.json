@@ -1,12 +1,37 @@
 {
   "name": "@saglitz/security-core",
   "version": "0.1.0",
+  "description": "SaglitzSecure'un bulgu modeli, 15 fazlı kural motoru ve JSON/Markdown/SARIF rapor üreticilerini taşıyan, ayrıştırıcı gerektirmeyen çekirdek kütüphane.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": ["dist", "LICENSE", "README.md"],
   "engines": { "node": ">=20" },
-  "scripts": { "build": "tsc --build" },
+  "scripts": {
+    "build": "tsc --build",
+    "prepublishOnly": "node ../../scripts/preflight-release.mjs"
+  },
+  "keywords": [
+    "security",
+    "static-analysis",
+    "sast",
+    "security-scanner",
+    "owasp",
+    "asvs"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/HalidSaglam/saglitzsecure#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HalidSaglam/saglitzsecure.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/HalidSaglam/saglitzsecure/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "dependencies": { "zod": "^3.25.0" },
-  "license": "MIT"
+  "author": "Saglitz Security"
 }

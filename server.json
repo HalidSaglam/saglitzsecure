@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.HalidSaglam/saglitzsecure",
+  "description": "Statik, parser gerektirmeyen güvenlik tarayıcısı: web/backend kaynağı ve Apple platform yapılandırması üzerinde çalışır, her bulguyu tarihli birincil kaynaklara bağlar.",
+  "status": "active",
+  "repository": {
+    "url": "https://github.com/HalidSaglam/saglitzsecure",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "saglitzsecure",
+      "version": "0.1.0",
+      "runtimeHint": "npx",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--package",
+          "value": "saglitzsecure",
+          "description": "Paket adı ile MCP bin'i (`saglitzsecure-mcp`) farklı olduğu için npx'e hangi paketi kuracağı açıkça söylenir."
+        },
+        {
+          "type": "positional",
+          "value": "saglitzsecure-mcp",
+          "valueHint": "bin"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
