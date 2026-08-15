@@ -6,25 +6,27 @@ dosyasıdır ve içindeki her araç adı, kural kimliği ve bilgi bölümü kiml
 `packages/saglitzsecure/tests/skills.test.ts` tarafından doğrulanır: var olmayan bir yeteneğe
 yönlendiren skill, hiç skill olmamasından kötüdür.
 
-## Faz 0'da yayınlananlar
+## Faz 0 + Faz 1a'da yayınlananlar
 
 | Skill | Ne zaman devreye girer |
 |---|---|
-| `security-audit` | Kullanıcı yazılmış bir projenin güvenlik analizini, denetimini ya da "güvenli mi" sorusunun cevabını istediğinde. Tarar, önce kapsama beyanını okur, bulguları güven düzeyine sadık kalarak kanıtla sunar, neye bakılmadığını söyleyerek bitirir. |
+| `threat-modeling` | Yeni bir projeye başlarken, bir mimari kararı vermeden önce, ya da "bu sistem yeterince güvenli mi" sorusu sorulduğunda. Kod okumaz; varlıkları, güven sınırlarını, saldırgan modelini ve hedeflenecek ASVS seviyesi için kullanıcıya sorulacak soruyu çıkarır. |
 | `secure-by-default` | Kullanıcı kodu **yazmadan önce**: oturum akışı, API uç noktası, dosya yükleme, çerez, Keychain, dış servis çağrısı. Konuyu bilgi tabanına bağlar, kapsanmayan konuda uydurmaz, yazılan kodu taramayla doğrular. |
+| `security-audit` | Kullanıcı yazılmış bir projenin güvenlik analizini, denetimini ya da "güvenli mi" sorusunun cevabını istediğinde. Tarar, önce kapsama beyanını okur, bulguları güven düzeyine sadık kalarak kanıtla sunar, neye bakılmadığını söyleyerek bitirir. |
+| `remediation` | Kullanıcı bulunan açıkların düzeltilmesini istediğinde — bir denetim raporundan sonraki her düzeltme isteği. Planı sırasıyla uygular ve `verify_fixes` ile düzeltmenin gerçekten işe yaradığını, yeni bir açık açmadığını kanıtlar. |
 
-Ayrım nettir: `security-audit` var olanı denetler, `secure-by-default` yazılacak olanı
-biçimlendirir. Bir istek ikisine birden benziyorsa sıra önce `secure-by-default` (karar),
-sonra `security-audit` (doğrulama) şeklindedir.
+Sıra genelde şöyle işler: `threat-modeling` neye bakılacağına karar verir, `secure-by-default`
+yazılacak kodun varsayılanını belirler, `security-audit` yazılmış olanı denetler,
+`remediation` denetimde bulunanı kapatır. Bir istek birden fazlasına benziyorsa bu sıra
+korunur — örneğin düzeltme isteği önce denetimle başlar, çünkü düzeltilecek bulgunun kanıtı
+oradan gelir.
 
-## Sonraki fazlarda gelecekler
+## Sonraki fazda gelecek
 
 | Skill | Faz | Neyi getirir |
 |---|---|---|
-| `remediation` | Faz 1 | Bulguyu düzeltmeyi öneriden yürütmeye taşır: değişikliği uygular ve yeniden taramayla kapandığını kanıtlar. |
-| `threat-modeling` | Faz 1 | Kod öncesi tehdit modeli: varlıklar, güven sınırları, saldırgan yetenekleri. |
 | `apple-app-hardening` | Faz 2 | iOS/macOS uygulamalarına özgü sertleştirme: hak (entitlement) yüzeyi, Keychain sınıfları, dağıtım yapılandırması. |
 
-Bu üçü bu depoda **yoktur** ve Faz 0'da yazılmaz; kendi spec'leri ve planlarıyla gelirler.
-Faz 0 testi `skills/` altında tam olarak iki dizin bulunmasını şart koşar, yani buraya
-erkenden eklenen bir taslak testi kırar.
+Bu skill bu depoda **yoktur** ve bu fazda yazılmaz; kendi spec'i ve planıyla gelir. Test
+`skills/` altında tam olarak dört dizin bulunmasını şart koşar, yani buraya erkenden eklenen
+bir taslak testi kırar.

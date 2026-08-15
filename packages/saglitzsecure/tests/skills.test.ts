@@ -7,7 +7,10 @@ import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 
 const SKILLS_DIR = fileURLToPath(new URL('../../../skills', import.meta.url));
 
-const MCP_TOOLS = ['scan_project', 'explain_finding', 'security_guide', 'knowledge_freshness'];
+const MCP_TOOLS = [
+  'scan_project', 'explain_finding', 'security_guide', 'knowledge_freshness',
+  'remediation_plan', 'verify_fixes', 'threat_model', 'deep_review_protocol',
+];
 
 function skillFiles(): Array<{ name: string; text: string }> {
   return readdirSync(SKILLS_DIR, { withFileTypes: true })
@@ -27,8 +30,9 @@ function knownIds(docs: ReadonlyMap<string, unknown>): Set<string> {
 }
 
 describe('skills', () => {
-  it('ships exactly the two phase 0 skills', () => {
-    expect(skillFiles().map((s) => s.name).sort()).toEqual(['secure-by-default', 'security-audit']);
+  it('ships exactly the four phase 1a skills', () => {
+    expect(skillFiles().map((s) => s.name).sort())
+      .toEqual(['remediation', 'secure-by-default', 'security-audit', 'threat-modeling']);
   });
 
   it('gives every skill the frontmatter Claude needs to select it', () => {
