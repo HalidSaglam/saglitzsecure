@@ -1,9 +1,14 @@
 import type { ProjectProfile, ScannedFile } from '@saglitz/security-core';
 
 /**
- * Projenin kendi yazım biçimi. `remediation_plan` bunu, üreteceği kodu projeye
- * uydurmak için kullanır: `res.cookie` kullanan bir projeye `cookies().set`
- * örneği vermek teknik olarak doğru ama uygulanamaz bir plandır.
+ * Projenin kendi yazım biçimi. `remediation_plan` bunu üreteceği KODU projeye uydurmak için
+ * KULLANMAZ — bugün öyle bir uyarlama yok. Kullandığı yer: `change.tailored`i belirlemek
+ * (`isTailored`) ve okunan gerçekleri `change.idiom`da listelemek (`idiomFor`,
+ * `remediation.ts`). `res.cookie` kullanan bir projeye `cookies().set` örneği vermenin
+ * teknik olarak doğru ama uygulanamaz bir plan olacağı doğrudur — ama bunu önleyen şey bu
+ * sürümde henüz YOK; `change.snippet` bugün her projede aynıdır (bkz. `RemediationStep.
+ * change.snippet`in doc yorumu, spec §5.1). Bu tip burada kalıcı bir kapasite VAAT etmez,
+ * yalnızca ne tespit edildiğini taşır.
  *
  * Burası yalnızca TESPİT eder. Kararı `remediation.ts` verir.
  */

@@ -9,7 +9,15 @@ export interface RemediationStep {
   title: string;
   target: { file: string; line: number };
   change: {
-    /** Bilgi tabanının kanonik güvenli yapılandırması, mümkünse projeye uyarlanmış. */
+    /**
+     * Bilgi tabanının kanonik güvenli yapılandırması — bilgi bölümünün `## Doğru
+     * yapılandırma` başlığı, OLDUĞU GİBİ. Projenin kalıbına göre YAZILMAZ: aynı kural için
+     * her projede bayt bayt aynıdır, `tailored: true` olsa bile. Snippet'i projenin kendi
+     * yazımına (framework, mevcut yapılandırma dosyası, çerez API'si) uyarlamak burada
+     * DEĞİL, uygulayan tarafından (bkz. `tailored`/`idiom`) elle yapılır — bu fitting
+     * Faz 1a'da bilinçli olarak ERTELENDİ, bkz. spec §5.1 ve plan'ın "Faz 1a'da bilinçli
+     * olarak yapılmayanlar" bölümü.
+     */
     snippet: string;
     /**
      * Bu alan yalnızca şunu iddia eder: proje hakkında en az bir GERÇEK vakıa
@@ -110,9 +118,13 @@ export function sectionOf(body: string, heading: string): string {
 }
 
 /**
- * Kalıbı, kuralın ilgilendiği şeye göre değerlendirir. Bir çerez kuralı için
- * projenin çerez yazımını bilmek uyarlama sayılır; bir header kuralı için
- * yapılandırma dosyasını bilmek sayılır. İlgisiz bir tespit uyarlama değildir.
+ * Kalıbı, kuralın ilgilendiği şeye göre değerlendirir: bir çerez kuralı için projenin çerez
+ * yazımının bilinmesi `tailored`ı destekleyen bir gerçektir; bir header kuralı için
+ * yapılandırma dosyasının bilinmesi öyle. İlgisiz bir tespit `tailored`ı desteklemez.
+ *
+ * Bu, yalnızca `tailored`/`idiom` bayrağını besler — `change.snippet`in KENDİSİNİ hiçbir
+ * biçimde değiştirmez; snippet her zaman bilgi bölümünün metnidir (bkz. `snippet`in kendi
+ * doc yorumu).
  */
 function idiomFor(ruleId: string, idiom: ProjectIdiom): string[] {
   const facts: string[] = [];
@@ -133,8 +145,11 @@ function idiomFor(ruleId: string, idiom: ProjectIdiom): string[] {
 }
 
 /**
- * Kuralın ilgilendiği kalıp tespit edildiyse uyarlanmış sayılır. `secret/*`
- * için özel bir kısayol YOKTUR: `.gitignore`/ortam değişkeni yaklaşımı her
+ * Kuralın ilgilendiği kalıp tespit edildiyse `tailored: true` döner. Bu, snippet'in
+ * PROJEYE GÖRE YAZILDIĞI anlamına GELMEZ — yalnızca `idiomFor`ın topladığı gerçeğin bu
+ * kuralla ilgili olduğu anlamına gelir (bkz. `RemediationStep.change.snippet`).
+ *
+ * `secret/*` için özel bir kısayol YOKTUR: `.gitignore`/ortam değişkeni yaklaşımı her
  * projede aynı olsa da, bilgi belgesinin `snippet`i (ör. Next.js'in
  * `NEXT_PUBLIC_` öneki, `app/api/.../route.ts`) framework'e özgü olabilir —
  * o yüzden secret kuralları da diğer her şey gibi genel `framework`
