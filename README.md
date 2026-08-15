@@ -56,7 +56,7 @@ başarısız olur. Sunucu sekiz araç sunar: `scan_project`, `explain_finding`,
 — ayrıntı ve döngünün nasıl kullanıldığı için
 [`packages/saglitzsecure/README.md`](./packages/saglitzsecure/README.md).
 
-## Bu sürüm (Faz 0) ne yapmaz
+## Bu sürüm ne yapmaz
 
 Bu, "temiz" çıkan bir taramanın ne anlama GELMEDİĞİni bilerek okumanız için
 var — bir güvenlik aracının en tehlikeli hata modu çökmek değil, bakmadığı

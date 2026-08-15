@@ -172,6 +172,18 @@ describe('scanstore', () => {
 
 describe('scan retention', () => {
   const scansDir = (root: string) => join(root, '.saglitzsecure', 'scans');
+  const BASE_TIME = new Date('2024-01-01T00:00:00Z').getTime();
+
+  /** Writes a minimal scan file directly (bypassing `saveScan`) with a given `startedAt`. */
+  async function writeScanFile(
+    dir: string,
+    id: string,
+    startedAt: string | undefined,
+  ): Promise<void> {
+    const body: Record<string, unknown> = { scanId: id, findings: [] };
+    if (startedAt !== undefined) body.startedAt = startedAt;
+    await writeFile(join(dir, `${id}.json`), JSON.stringify(body), 'utf8');
+  }
 
   it('leaves a project under the limit untouched', async () => {
     const root = await project({ 'package.json': '{}' });
@@ -181,11 +193,14 @@ describe('scan retention', () => {
     expect(await readdir(scansDir(root))).toHaveLength(5);
   });
 
-  it('prunes scans past the retention limit, keeping the newest ones', async () => {
+  it('prunes scans past the retention limit, keeping the newest by startedAt', async () => {
     const root = await project({ 'package.json': '{}' });
     const ids: string[] = [];
     for (let i = 0; i < 25; i += 1) {
-      const report = await scanProject({ root });
+      // `startedAt` is forced into strict, deterministic order — the real
+      // data the algorithm is supposed to sort by — rather than trusting
+      // wall-clock timing between iterations.
+      const report = { ...(await scanProject({ root })), startedAt: new Date(BASE_TIME + i * 1000).toISOString() };
       await saveScan(root, report);
       ids.push(report.scanId);
     }
@@ -193,7 +208,7 @@ describe('scan retention', () => {
     const remaining = await readdir(scansDir(root));
     expect(remaining).toHaveLength(20);
 
-    // The twenty most recently saved survive; the five oldest are gone.
+    // The twenty most recently started survive; the five oldest are gone.
     const survivingIds = new Set(remaining.map((f) => f.replace(/\.json$/, '')));
     for (const id of ids.slice(-20)) expect(survivingIds.has(id)).toBe(true);
     for (const id of ids.slice(0, 5)) expect(survivingIds.has(id)).toBe(false);
@@ -203,35 +218,35 @@ describe('scan retention', () => {
     await expect(loadScan(root, ids[0]!)).rejects.toThrow(/Tarama bulunamadı/);
   });
 
-  it('never prunes the scan last-scan.json points at, even when it is older than the limit', async () => {
+  it('never prunes the scan last-scan.json points at, even when it is oldest by startedAt', async () => {
     const root = await project({ 'package.json': '{}' });
     const dir = scansDir(root);
     await mkdir(dir, { recursive: true });
 
-    // An old baseline, pinned by last-scan.json, written long before anything else.
+    // An old baseline, pinned by last-scan.json, started long before anything else.
     const baselineId = 'scan_baaaaaaaaaaaaaaa';
-    const baseline = { scanId: baselineId, findings: [] };
-    await writeFile(join(dir, `${baselineId}.json`), JSON.stringify(baseline), 'utf8');
-    await writeFile(join(root, '.saglitzsecure', 'last-scan.json'), JSON.stringify(baseline), 'utf8');
-    const oldTime = new Date('2020-01-01T00:00:00Z');
-    await utimes(join(dir, `${baselineId}.json`), oldTime, oldTime);
+    const baselineStartedAt = new Date(BASE_TIME - 1000 * 1000).toISOString();
+    await writeScanFile(dir, baselineId, baselineStartedAt);
+    await writeFile(
+      join(root, '.saglitzsecure', 'last-scan.json'),
+      JSON.stringify({ scanId: baselineId, startedAt: baselineStartedAt, findings: [] }),
+      'utf8',
+    );
 
-    // Twenty-five newer scans, each strictly younger than the baseline and
-    // spaced apart so mtime ordering is unambiguous. Written directly (not
-    // through `saveScan`) so `last-scan.json` keeps pointing at the baseline.
+    // Twenty-five newer scans, each strictly younger than the baseline by
+    // `startedAt`. Written directly (not through `saveScan`) so
+    // `last-scan.json` keeps pointing at the baseline.
     const newIds: string[] = [];
     for (let i = 0; i < 25; i += 1) {
       const id = `scan_c${String(i).padStart(15, '0')}`;
       newIds.push(id);
-      await writeFile(join(dir, `${id}.json`), JSON.stringify({ scanId: id, findings: [] }), 'utf8');
-      const t = new Date(oldTime.getTime() + (i + 1) * 1000);
-      await utimes(join(dir, `${id}.json`), t, t);
+      await writeScanFile(dir, id, new Date(BASE_TIME + i * 1000).toISOString());
     }
 
     await pruneScans(root);
 
     const remaining = await readdir(dir);
-    // Twenty newest of the twenty-five, plus the pinned baseline (older than all of them).
+    // Twenty newest of the twenty-five, plus the pinned baseline (oldest of all).
     expect(remaining).toHaveLength(21);
     const survivingIds = new Set(remaining.map((f) => f.replace(/\.json$/, '')));
     expect(survivingIds.has(baselineId)).toBe(true);
@@ -240,6 +255,87 @@ describe('scan retention', () => {
 
     // The pinned baseline is still loadable — a caller still holding this id does not fail.
     expect((await loadScan(root, baselineId)).scanId).toBe(baselineId);
+  });
+
+  it('sorts by startedAt, not mtime, when file modification times are out of logical order', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const dir = scansDir(root);
+    await mkdir(dir, { recursive: true });
+
+    // 25 scans, id_0 the logically OLDEST (startedAt) through id_24 the
+    // NEWEST — but mtimes are assigned in the OPPOSITE order, as an archive
+    // extraction, cloud sync, or backup restore could produce (none of
+    // those are exotic for a directory a user might back up).
+    const ids: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const id = `scan_d${String(i).padStart(15, '0')}`;
+      ids.push(id);
+      await writeScanFile(dir, id, new Date(BASE_TIME + i * 1000).toISOString());
+      const reversedMtime = new Date(BASE_TIME + (25 - i) * 1000);
+      await utimes(join(dir, `${id}.json`), reversedMtime, reversedMtime);
+    }
+
+    await pruneScans(root);
+
+    const remaining = new Set((await readdir(dir)).map((f) => f.replace(/\.json$/, '')));
+    expect(remaining.size).toBe(20);
+    // Correct (startedAt-based) survivors: the 20 with the LATEST startedAt.
+    for (const id of ids.slice(-20)) expect(remaining.has(id)).toBe(true);
+    for (const id of ids.slice(0, 5)) expect(remaining.has(id)).toBe(false);
+  });
+
+  it('sorts by startedAt, not readdir order, when every mtime is identical', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const dir = scansDir(root);
+    await mkdir(dir, { recursive: true });
+
+    const sameMtime = new Date(BASE_TIME);
+    const ids: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const id = `scan_e${String(i).padStart(15, '0')}`;
+      ids.push(id);
+      await writeScanFile(dir, id, new Date(BASE_TIME + i * 1000).toISOString());
+      await utimes(join(dir, `${id}.json`), sameMtime, sameMtime);
+    }
+
+    await pruneScans(root);
+
+    const remaining = new Set((await readdir(dir)).map((f) => f.replace(/\.json$/, '')));
+    expect(remaining.size).toBe(20);
+    for (const id of ids.slice(-20)) expect(remaining.has(id)).toBe(true);
+    for (const id of ids.slice(0, 5)) expect(remaining.has(id)).toBe(false);
+  });
+
+  it('never prunes a scan whose startedAt is missing or unparseable', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const dir = scansDir(root);
+    await mkdir(dir, { recursive: true });
+
+    // 22 normally-dated scans (enough, with the two below, to exceed the
+    // limit and trigger pruning) plus one with NO `startedAt` field and one
+    // with a malformed one. An unrankable file is never assumed "old" —
+    // keeping it costs disk; guessing wrong and deleting it costs data.
+    const datedIds: string[] = [];
+    for (let i = 0; i < 22; i += 1) {
+      const id = `scan_f${String(i).padStart(15, '0')}`;
+      datedIds.push(id);
+      await writeScanFile(dir, id, new Date(BASE_TIME + i * 1000).toISOString());
+    }
+    const missingId = 'scan_ffffffffffffff01';
+    const malformedId = 'scan_ffffffffffffff02';
+    await writeScanFile(dir, missingId, undefined);
+    await writeScanFile(dir, malformedId, 'not-a-real-date');
+
+    await pruneScans(root);
+
+    const remaining = new Set((await readdir(dir)).map((f) => f.replace(/\.json$/, '')));
+    // Both unrankable files survive regardless of position.
+    expect(remaining.has(missingId)).toBe(true);
+    expect(remaining.has(malformedId)).toBe(true);
+    // Among the 22 dated files, only the 20 most recent survive.
+    for (const id of datedIds.slice(-20)) expect(remaining.has(id)).toBe(true);
+    for (const id of datedIds.slice(0, 2)) expect(remaining.has(id)).toBe(false);
+    expect(remaining.size).toBe(22);
   });
 });
 

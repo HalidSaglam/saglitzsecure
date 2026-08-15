@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Finding, ScanReport } from '@saglitz/security-core';
 
@@ -78,13 +78,44 @@ async function pinnedScanId(root: string): Promise<string | undefined> {
 }
 
 /**
- * `.saglitzsecure/scans/`'i en yeni `MAX_SCANS` dosyaya (değişim zamanına
- * göre) budar. `last-scan.json`'ın işaret ettiği tarama bu sayının DIŞINDA
- * kalsa bile ASLA silinmez — bir çağıranın (ör. bir düzeltme döngüsünün
- * ortasındaki Claude) hâlâ elinde tuttuğu bir `scanId`yi sessizce silmek,
- * `loadScan`'ı ona özel, açıklanamaz bir şekilde başarısız kılardı. Dizin
- * zaten sınırın altındaysa (çoğunlukla böyledir) yalnızca bir `readdir`
- * maliyeti vardır, `stat` hiç çağrılmaz.
+ * Bir tarama dosyasının `startedAt`ını (epoch ms) döner — okunamıyorsa,
+ * ayrıştırılamıyorsa ya da alan yoksa `undefined`. `mtime` DEĞİL bunun
+ * kullanılma sebebi: `mtime` dosya sisteminin bir özelliğidir, verinin değil.
+ * Bir arşivden çıkarma, bulut senkronu ya da yedekten geri yükleme — hiçbiri
+ * egzotik değil, bir kullanıcının `.saglitzsecure/`i yedekleyebileceği sıradan
+ * yollar — dosyaların `mtime`lerini yazılma sırasından bağımsız bir sıraya
+ * sokabilir; eşit `mtime`ler ise sıralamayı `readdir`in (yazar sırası
+ * OLMAYAN) sırasına düşürür. `startedAt` `scan.ts`te üretilir, `ScanReport`un
+ * bir alanıdır ve `saveScan` onu olduğu gibi diske yazar — dosya sisteminden
+ * değil, verinin kendisinden gelir.
+ */
+async function scanStartedAt(dir: string, file: string): Promise<number | undefined> {
+  try {
+    const raw = await readFile(join(dir, file), 'utf8');
+    const parsed = JSON.parse(raw) as { startedAt?: unknown };
+    if (typeof parsed.startedAt !== 'string') return undefined;
+    const epochMs = Date.parse(parsed.startedAt);
+    return Number.isNaN(epochMs) ? undefined : epochMs;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `.saglitzsecure/scans/`'i en yeni `MAX_SCANS` dosyaya (`startedAt`a göre)
+ * budar. `last-scan.json`'ın işaret ettiği tarama bu sayının DIŞINDA kalsa
+ * bile ASLA silinmez — bir çağıranın (ör. bir düzeltme döngüsünün ortasındaki
+ * Claude) hâlâ elinde tuttuğu bir `scanId`yi sessizce silmek, `loadScan`'ı
+ * ona özel, açıklanamaz bir şekilde başarısız kılardı.
+ *
+ * `startedAt`ı okunamayan ya da ayrıştırılamayan bir dosya da ASLA silinmez:
+ * hangi sırada olduğunu bilmediğimiz bir dosyayı budamak, o bilinmeyeni
+ * "önemsiz" sayıp silmek demektir — bu faz boyunca bilinmeyeni "sorun yok"
+ * sayan yerleri kapatmakla geçti, budama koduna yeni bir tane eklenmez.
+ * Okunamayan bir dosyayı tutmanın bedeli disktir; silmenin bedeli veridir.
+ *
+ * Dizin zaten sınırın altındaysa (çoğunlukla böyledir) yalnızca bir `readdir`
+ * maliyeti vardır, hiçbir dosya içeriği okunmaz.
  */
 export async function pruneScans(root: string): Promise<void> {
   const dir = join(root, DIR, 'scans');
@@ -101,12 +132,18 @@ export async function pruneScans(root: string): Promise<void> {
   const pinnedFile = pinned === undefined ? undefined : `${pinned}.json`;
 
   const withTimes = await Promise.all(files.map(async (file) => {
-    const info = await stat(join(dir, file));
-    return { file, mtimeMs: info.mtimeMs };
+    const startedAt = await scanStartedAt(dir, file);
+    return { file, startedAt };
   }));
-  withTimes.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
-  const keep = new Set(withTimes.slice(0, MAX_SCANS).map((entry) => entry.file));
+  const rankable = withTimes.filter(
+    (entry): entry is { file: string; startedAt: number } => entry.startedAt !== undefined,
+  );
+  const unrankable = withTimes.filter((entry) => entry.startedAt === undefined);
+  rankable.sort((a, b) => b.startedAt - a.startedAt);
+
+  const keep = new Set(rankable.slice(0, MAX_SCANS).map((entry) => entry.file));
+  for (const entry of unrankable) keep.add(entry.file);
   if (pinnedFile !== undefined) keep.add(pinnedFile);
 
   await Promise.all(
