@@ -254,8 +254,10 @@ export function createServer(): McpServer {
   server.registerTool('remediation_plan', {
     description:
       'Seçilen bulgular için düzeltme planı üretir: dosya+satır hedefi, bilgi tabanından ' +
-      'gelen güvenli yapılandırma, tarihli gerekçe, kırılma riski ve uygulama sırası. ' +
-      'Planı Claude uygular; araç hiçbir dosyayı değiştirmez. Uyguladıktan sonra ' +
+      'gelen güvenli yapılandırma, tarihli gerekçe, bilgi bölümünün kendi sınırları ' +
+      '(`knowledgeLimits` — bu DEĞİŞİKLİĞİN neyi bozabileceği DEĞİL, bilgi belgesinin nerede ' +
+      'durduğu) ve uygulama sırası. Planı Claude uygular; araç hiçbir dosyayı değiştirmez. ' +
+      'Uyguladıktan sonra ' +
       '`verify_fixes` çağrılmadan "düzeltildi" denmez — ve bu ÇAĞRI TEK BAŞINA da yeterli ' +
       'değildir: dönen `closed` öğesi `notProvenFixed` işaretiyle geldiyse kapanış hâlâ ' +
       'kanıtlanmamıştır (bkz. `verify_fixes`in kendi açıklaması). Her adımın `change.tailored` alanı ' +

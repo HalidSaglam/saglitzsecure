@@ -34,7 +34,7 @@ describe('remediationPlan', () => {
     expect(step.rationale.knowledgeId).toBe('doctrine/secrets-management');
     expect(step.rationale.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(step.rationale.sources.length).toBeGreaterThan(0);
-    expect(step.breakingRisk).toMatch(/\S/);
+    expect(step.knowledgeLimits).toMatch(/\S/);
     expect(step.target.file).toBe('src/a.ts');
   });
 
@@ -46,8 +46,12 @@ describe('remediationPlan', () => {
 
     const [step] = (await remediationPlan(root, report.scanId, [target.fingerprint])).steps;
     expect(step.change.tailored).toBe(true);
-    // Kalıbın TESPİT edildiği `idiom`dan doğrulanır. `snippet`in içeriğine dair
-    // bir iddia, bilgi belgesinin kelimelerine kırılgan biçimde bağlanırdı.
+    // Bu test yalnızca kalıp TESPİTİNİ sınar: `idiom`un projenin gerçek çerez yazımını
+    // (`res.cookie`) taşıdığını doğrular. `snippet`in kendisinin bu yazıma UYARLANDIĞINI
+    // sınamaz — çünkü uyarlamıyor: `snippet` her zaman bilgi belgesinin `## Doğru
+    // yapılandırma` bölümüdür, hangi proje olursa olsun bayt bayt aynıdır (bkz. spec §5.1,
+    // Faz 1a tamamlanma kontrolü kriter 4). Aşağıdaki `toMatch(/\S/)` yalnızca snippet'in
+    // boş olmadığını doğrular, projeye uyduğunu değil — snippet fitting bu sürümde YOK.
     expect(step.change.idiom.join(' ')).toContain('res.cookie');
     expect(step.change.snippet).toMatch(/\S/);
   });

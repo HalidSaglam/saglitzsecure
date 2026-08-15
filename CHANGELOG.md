@@ -41,6 +41,12 @@ planlar, Claude uygular, araç kanıtlar.
   aksansız Türkçe sorguları (`kiraci` → `kiracı`) doğru şekilde eşleştirir; kimlik eşleşmesi
   (`availableTopics`teki kimlikler) boşluk ile tire arasında da eşdeğerlik kurar
   (`"tenant isolation"` → `doctrine/tenant-isolation`).
+- **Kırıcı değişiklik:** `RemediationStep.breakingRisk` alanı `knowledgeLimits` olarak yeniden
+  adlandırıldı. İçerik hiç değişmedi (bilgi bölümünün `## Sınırlar` başlığı, olduğu gibi) —
+  yalnızca ad, taşıdığı şeyle eşleşecek şekilde düzeltildi: bu alan değişikliğin neyi
+  bozabileceğini ya da nasıl doğrulanacağını hiçbir zaman söylemedi, bilgi belgesinin kendi
+  kapsamının nerede bittiğini söyledi. Gerçek bir "değişiklik şunu bozabilir, şöyle doğrulayın"
+  alanı bu sürümde yok; bu, sonraki bir faza bırakılan ayrı bir iş.
 
 ## 0.1.0 — 2026-08-14
 

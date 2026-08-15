@@ -28,7 +28,17 @@ export interface RemediationStep {
     sources: KnowledgeSource[];
     text: string;
   };
-  breakingRisk: string;
+  /**
+   * Bilgi bölümünün `## Sınırlar` başlığı altındaki metin — bölümün KENDİ kapsamının nerede
+   * bittiğini anlatır (ör. hangi anahtarların tasarım gereği genel olduğu, bir kilit dosyasının
+   * neyi garanti ETMEDİĞİ, HSTS `preload`in geri alınamazlığı).
+   *
+   * Bu alan bu DEĞİŞİKLİĞİN neyi bozabileceğini ya da bunu nasıl doğrulayacağınızı SÖYLEMEZ —
+   * böyle bir analiz bu sürümde yoktur. Adı bunu ima ederdi (`breakingRisk`), bu yüzden Faz 1a
+   * onaylama turunda `knowledgeLimits` olarak yeniden adlandırıldı; içerik değişmedi, yalnızca
+   * adı artık taşıdığı şeyi söylüyor.
+   */
+  knowledgeLimits: string;
   order: number;
 }
 
@@ -206,7 +216,7 @@ export async function remediationPlan(
         sources: doc.sources,
         text: sectionOf(doc.body, '## Neden önemli'),
       },
-      breakingRisk: sectionOf(doc.body, '## Sınırlar'),
+      knowledgeLimits: sectionOf(doc.body, '## Sınırlar'),
       order: ORDER[finding.ruleId] ?? DEFAULT_ORDER,
     });
   }
