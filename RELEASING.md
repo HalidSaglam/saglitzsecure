@@ -181,6 +181,26 @@ git tag vX.Y.Z
 git push && git push --tags   # uzak sunucu bağlandığında
 ```
 
+## `npm audit` kararı
+
+İlk yayın hazırlığında tam `npm audit` 5 açık bildirdi (1 critical, 1 high,
+3 moderate), hepsi tek bir zincirden: dev bağımlılığı `vitest` →
+`vite`/`vite-node`/`@vitest/mocker` → `esbuild`. Tek düzeltme
+`vitest@4.1.10`'a majör bir sürüm atlaması (`npm audit fix --force`); bu
+atlama olmadan hiçbiri kapanmıyor.
+
+Bu açıklar test araç zincirine hapsolmuş durumda. Yayınlanan paketleri
+kuran kullanıcı ne `vitest`'i ne de onun altındaki ağacı kurar — bu yüzden
+`npm audit --omit=dev`, yani kullanıcının GERÇEKTEN aldığı şeyi tarif eden
+sayı, düzeltmeden ÖNCE de sonra da sıfırdı. İstismar yolu `vitest --ui`'dir;
+bu depoda hiçbir betik bunu çağırmaz. İlk yayından hemen önce `vitest@4`'e
+geçmek, kullanıcıya hiçbir kazanç sağlamadan 329 geçen testi riske atardı,
+bu yüzden ayrı bir işe ertelendi.
+
+**`npm audit --omit=dev`'in sıfır dönmesi bir yayın kapısıdır; tam `npm
+audit` sayısı değildir.** `scripts/preflight-release.mjs` bunu zorunlu kılar
+— tam ağaçtaki açıklar yalnızca bilgilendirme amaçlıdır, yayını durdurmaz.
+
 ## Bir şey ters giderse
 
 Yayınlanmış bir npm sürümü değiştirilemez, yalnızca `npm deprecate` ile

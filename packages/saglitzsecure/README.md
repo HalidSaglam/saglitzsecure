@@ -55,8 +55,13 @@ bir bilgidir.
 ## MCP yapılandırması
 
 ```bash
-claude mcp add saglitzsecure -- npx -y saglitzsecure-mcp
+claude mcp add saglitzsecure -- npx -y --package=saglitzsecure saglitzsecure-mcp
 ```
+
+Paket adı (`saglitzsecure`) ile MCP sunucusunun bin adı (`saglitzsecure-mcp`) farklı olduğu için
+`npx`'e `--package` ile hangi paketin kurulacağı açıkça söylenir; `--package` olmadan bare
+`npx -y saglitzsecure-mcp`, npm registry'sinde tam olarak o adı taşıyan (var olmayan) BAŞKA bir
+paket arar ve başarısız olur.
 
 Sunucu dört araç sunar:
 

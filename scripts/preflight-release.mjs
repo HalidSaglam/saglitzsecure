@@ -210,6 +210,39 @@ function countMarkdownFiles(dir) {
   }
 }
 
+// ── 9. `npm audit --omit=dev` sıfır olmalı ─────────────────────────────────
+// Yalnızca kullanıcının GERÇEKTEN kurduğu şey sayılır. Tam ağaçtaki
+// (dev dahil) açıklar bilgilendirme amaçlıdır ve burada yayını DURDURMAZ —
+// bkz. RELEASING.md'deki "npm audit kararı": ilk yayında bunların tamamı
+// dev-only `vitest` zincirindeydi (düzeltmesi majör bir sürüm atlaması) ve
+// kullanıcıya giden tarbalın içinde `vitest` hiç yok.
+{
+  try {
+    const out = execFileSync("npm", ["audit", "--omit=dev", "--json"], { cwd: root, encoding: "utf8" });
+    const report = JSON.parse(out);
+    const total = report.metadata?.vulnerabilities?.total ?? 0;
+    if (total > 0) {
+      fail(`npm audit --omit=dev, ${total} açık bildiriyor — yayınlanan paketler bunlarla gider. \`npm audit --omit=dev\` çalıştırıp düzeltin.`);
+    } else {
+      pass("npm audit --omit=dev — 0 açık");
+    }
+  } catch (e) {
+    // npm audit, açık bulunduğunda sıfırdan farklı bir çıkış koduyla döner;
+    // stdout'taki JSON yine de okunabilir olduğu için oradan sayıyı al.
+    try {
+      const report = JSON.parse((e.stdout ?? "").toString());
+      const total = report.metadata?.vulnerabilities?.total ?? 0;
+      if (total > 0) {
+        fail(`npm audit --omit=dev, ${total} açık bildiriyor — yayınlanan paketler bunlarla gider. \`npm audit --omit=dev\` çalıştırıp düzeltin.`);
+      } else {
+        pass("npm audit --omit=dev — 0 açık");
+      }
+    } catch {
+      fail(`npm audit --omit=dev çalıştırılamadı:\n${(e.stdout ?? "").toString()}${(e.stderr ?? "").toString()}`);
+    }
+  }
+}
+
 // ── Sonuç ───────────────────────────────────────────────────────────────
 console.log("preflight-release");
 for (const line of ok) console.log(`  ✓ ${line}`);
