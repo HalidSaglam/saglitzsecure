@@ -92,6 +92,43 @@ describe('verifyFixes', () => {
     await expect(verifyFixes(root, 'scan_0000000000000000')).rejects.toThrow();
   });
 
+  // ── review-bulan hata: .gitignore bir bulguyu "kapandı" gösterebilir
+  // ama kanıt hâlâ diskte duruyor — bkz. verify.ts'teki `notScanned` mantığı. ──
+  it('does not report a finding as closed-and-proven when its file becomes gitignored', async () => {
+    const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const id = await baseline(root);
+    await writeFile(join(root, '.gitignore'), 'src/a.ts\n', 'utf8');
+
+    const result = await verifyFixes(root, id);
+    const finding = result.closed.find((f) => f.ruleId === 'secret/hardcoded-api-key');
+    expect(finding).toBeDefined();
+    expect(finding?.notProvenFixed).toBe(true);
+    expect(result.limitations.join(' ')).toContain('src/a.ts');
+    expect(result.limitations.join(' ')).toContain('KANITLANMADI');
+  });
+
+  it('reports a genuinely deleted file as closed without the not-scanned limitation', async () => {
+    const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const id = await baseline(root);
+    await rm(join(root, 'src/a.ts'));
+
+    const result = await verifyFixes(root, id);
+    const finding = result.closed.find((f) => f.ruleId === 'secret/hardcoded-api-key');
+    expect(finding).toBeDefined();
+    expect(finding?.notProvenFixed).toBeUndefined();
+    expect(result.limitations.join(' ')).not.toContain('KANITLANMADI');
+  });
+
+  it('does not add the not-scanned limitation when every file is still scanned normally', async () => {
+    const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const id = await baseline(root);
+    await writeFile(join(root, 'src/a.ts'), 'const k = process.env.STRIPE_KEY;', 'utf8');
+
+    const result = await verifyFixes(root, id);
+    expect(result.closed.every((f) => f.notProvenFixed === undefined)).toBe(true);
+    expect(result.limitations.join(' ')).not.toContain('KANITLANMADI');
+  });
+
   it('does not modify any source file', async () => {
     const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
     const id = await baseline(root);

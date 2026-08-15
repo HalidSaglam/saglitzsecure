@@ -47,6 +47,15 @@ export interface Finding {
   /** Kuralın bu bulguyu üretirken göremediği şeyler. */
   limitations?: string[];
   /**
+   * Yalnızca `verifyFixes` tarafından eklenir: bu bulgu "kapandı" kümesinde
+   * ama kanıt dosyası hâlâ diskte duruyorken bu taramada okunmadı — yani
+   * kapanış diskteki dosyanın silinmesiyle değil, tarayıcının artık ona
+   * bakmamasıyla açıklanıyor olabilir. Hiçbir kural bu alanı kendisi
+   * doldurmaz; varlığı tek başına "doğrulama katmanının eklediği bir uyarı"
+   * anlamına gelir. Saf ekleme: yoksa hep olduğu gibi davranılır.
+   */
+  notProvenFixed?: true;
+  /**
    * Taramalar arası kimlik. Kural tarafından DEĞİL, kayıt defteri tarafından
    * hesaplanır (`registry.ts`) — bu yüzden bir kuralın onu atlaması mümkün
    * değildir ve `verify_fixes` parmak izsiz bir bulguyla karşılaşamaz.

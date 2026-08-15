@@ -45,12 +45,44 @@ export async function verifyFixes(root: string, baselineScanId: string): Promise
     if (!before.has(fingerprint)) introduced.push(finding);
   }
 
+  // "Kapandı" yalnızca tarama arasında bulgunun kaybolduğunu söyler; NEDENİNİ
+  // söylemez. Dosya gerçekten silindiyse bu doğrudur. Ama dosya diskte
+  // duruyorken bu taramada okunmadıysa (`.gitignore`'a eklendi, bir dışlama
+  // desenine uydu, sembolik bağlantıya döndü, boyut sınırını aştı...) — o
+  // zaman tarayıcı hiçbir şey KANITLAMADI, sadece bakmayı bıraktı. Bu ayrım
+  // ikinci bir proje taramasıyla değil, `current`in zaten taşıdığı
+  // `coverage.skipped` listesiyle yapılır: o liste "diskte var ama bu
+  // taramada okunmadı" dosyaların TAMAMINI, sebebiyle birlikte içerir.
+  const notScanned = new Set(current.coverage.skipped.map((s) => s.path));
+  const staleFiles = new Set<string>();
+  for (let i = 0; i < closed.length; i += 1) {
+    const finding = closed[i]!;
+    const hitFiles = finding.evidence.map((e) => e.file).filter((file) => notScanned.has(file));
+    if (hitFiles.length === 0) continue;
+    for (const file of hitFiles) staleFiles.add(file);
+    // Saf ekleme: yalnızca `notProvenFixed` alanı eklenir, başka hiçbir şey
+    // değişmez. Bulgu nesnesi değiştirilir (mutasyon değil, yeni nesne) ki
+    // `baseline.findings`'teki paylaşılan referans kirlenmesin.
+    closed[i] = { ...finding, notProvenFixed: true };
+  }
+
+  const limitations = [...LIMITATIONS];
+  if (staleFiles.size > 0) {
+    const fileList = [...staleFiles].sort().map((f) => `\`${f}\``).join(', ');
+    limitations.push(
+      `Şu dosyalar hâlâ diskte duruyor ama bu taramada okunmadı: ${fileList}. ` +
+        'Buradaki bulgular bu yüzden "kapandı" olarak listeleniyor ama düzeltildikleri KANITLANMADI — ' +
+        'tarayıcı dosyayı silinmiş bulduğu için değil, artık ona bakmadığı için (ör. `.gitignore`\'a ' +
+        'eklendi, bir dışlama desenine uydu) bulguyu bir daha görmedi.',
+    );
+  }
+
   return {
     baselineScanId,
     currentScanId: current.scanId,
     closed,
     stillOpen,
     introduced,
-    limitations: [...LIMITATIONS],
+    limitations,
   };
 }

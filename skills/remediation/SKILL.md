@@ -78,6 +78,13 @@ yapmaya gerek yoktur ve elle yapılan karşılaştırma parmak izi mantığını
 - **`closed` kümesinde olmayan bir bulgu için "düzeltildi" denmez.** Motorun o bulguyu artık
   üretmediği gösterilmeden yapılan düzeltme iddiası, kullanıcının kapandığını sandığı bir
   açıkla yaşamasına yol açar.
+- **Sır bulgularında `closed` olmak tek başına anahtarın döndürüldüğünü KANITLAMAZ.** Bir
+  dosya `.gitignore`'a eklendiğinde ya da bir dışlama desenine girdiğinde bir sonraki taramada
+  hiç okunmaz; içindeki bulgu de bu yüzden `closed`'a düşer — sızan kimlik bilgisi hâlâ dosyada,
+  hâlâ geçerli olsa bile. Taranmayı bırakmış bir dosya düzeltilmiş bir dosya değildir. Bir
+  `closed` bulgu `notProvenFixed` işaretiyle geldiyse ya da `limitations` o dosyayı adıyla
+  andıysa, "kapandı" demeden önce dosyanın gerçekten silindiğini ya da anahtarın gerçekten
+  döndürüldüğünü kullanıcıya sor ya da doğrula.
 - **`introduced` kümesi asla atlanmaz**, boş olsa bile "yeni bir açık oluşmadı" diye açıkça
   söylenir. Bir düzeltme sıklıkla yeni bir açık açar; bunu göstermeyen bir doğrulama yarımdır.
 - **`verify_fixes`'in `limitations` alanı aktarılır.** İki tanesi özellikle yanıltıcı
