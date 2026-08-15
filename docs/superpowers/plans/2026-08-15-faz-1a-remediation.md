@@ -1815,3 +1815,12 @@ Spec §11'deki dokuz kriterin karşılandığı yer:
 
 IR üreticisi, TypeScript ön ucu, sembol tablosu, yeni kurallar (hepsi Faz 1b); taint (Faz 3);
 yama üretimi ve aracın dosya yazması (kalıcı olarak kapsam dışı, spec §6).
+
+## Uygulama sırasında planda düzeltilen kusurlar
+
+Bu tablo kalıcıdır. Planın KENDİ kodunda, uygulama sırasında bulunan kusurları kaydeder —
+planı gelecekte okuyanın, buradaki kodu doğrulanmış varsayıp körlemesine kopyalamaması için.
+
+| # | Görev | Kusur | Düzeltme |
+|---|---|---|---|
+| 1 | T3 | `detectIdiom` çerez API sayımı alt dize üzerinden yapıyordu: `'res.cookie'`, `'res.cookies.set'` ifadesinin gerçek bir alt dizesi. Bu yüzden Next.js `cookies().set(...)` yazan bir proje aynı anda Express olarak da sayılıyordu. Planın Adım 1'deki KENDİ testi, Adım 3'teki KENDİ koduna karşı düşüyordu. | En uzun eşleşme / sahiplenilmiş aralık yaklaşımı. Yanlış tespit edilen bir kalıp, tespit EDİLEMEYEN kalıptan daha kötüdür: yanlış framework'ün kod parçasını `tailored: true` etiketiyle sevk eder. |
