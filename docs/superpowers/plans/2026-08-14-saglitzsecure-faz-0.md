@@ -854,9 +854,17 @@ function globToRegExp(pattern: string, anchored: boolean): RegExp {
     const c = pattern[i]!;
     if (c === '*') {
       if (pattern[i + 1] === '*') {
-        out += '.*';
         i += 1;
-        if (pattern[i + 1] === '/') i += 1;
+        if (pattern[i + 1] === '/') {
+          // `**/` sıfır veya daha fazla TAM yol parçası demektir. Sınırsız bir
+          // `.*` yazmak `**/foo` desenini `xfoo` ile de eşleştirir — ve glob ile
+          // dışlanan dosya `skipped` listesine düşmediği için kayıp görünmez olur.
+          i += 1;
+          out += '(?:.*/)?';
+        } else {
+          // Desen sonundaki `**` (ör. `a/**`): geri kalan her şey.
+          out += '.*';
+        }
       } else {
         out += '[^/]*';
       }
@@ -1653,10 +1661,23 @@ export function evidenceAt(
   source: string,
   index: number,
   note?: string,
+  redact?: string,
 ): Evidence {
   const line = lineNumberAt(source, index);
   const raw = lineTextAt(source, line);
-  const masked = maskSecrets(raw).trim();
+
+  // `maskSecrets` yalnızca tanınan sağlayıcı biçimlerini maskeler. Ad-tabanlı
+  // tespitin yakaladığı değerler tanım gereği o biçimlere uymaz — kural, sırrın
+  // tam metnini bildiği için burada veriyor. Verilmezse rapor sırrın ikinci
+  // kopyası olur (spec §5.2).
+  //
+  // Sağlayıcı biçimindeki anahtarlarda `redact` KULLANILMAZ: orada `maskSecrets`
+  // okunabilir bir önek bırakır ve kullanıcı hangi anahtardan söz edildiğini
+  // anlar. Biçimsiz bir değerde ise gösterilecek bir kimlik yoktur; tamamı gider.
+  const redacted =
+    redact !== undefined && redact.length > 0 ? raw.split(redact).join('***') : raw;
+
+  const masked = maskSecrets(redacted).trim();
   const excerpt = masked.length > MAX_EXCERPT ? `${masked.slice(0, MAX_EXCERPT)}…` : masked;
 
   const evidence: Evidence = { file, line, excerpt };
@@ -2091,7 +2112,7 @@ const envFileNotIgnored: Rule = {
 const PUBLIC_PREFIX = /^(NEXT_PUBLIC_|VITE_|PUBLIC_|REACT_APP_|EXPO_PUBLIC_|GATSBY_)/;
 
 const DANGEROUS_SEGMENT =
-  /(?:^|_)(SECRET|PRIVATE|PASSWORD|PASSWD|CREDENTIALS|API_KEY|ACCESS_KEY|AUTH_TOKEN|SERVICE_ROLE)(?:_|$)/;
+  /(?:^|_)(SECRET|PRIVATE|PASSWORD|PASSWD|CREDENTIALS|API_KEY|ACCESS_KEY|ACCESS_TOKEN|AUTH_TOKEN|SERVICE_ROLE)(?:_|$)/;
 
 /**
  * Açıkça yayımlanmak üzere tasarlanmış anahtarlar. `PUBLIC_KEY` bir asimetrik
@@ -3404,7 +3425,9 @@ describe('parsePlist', () => {
     const result = parsePlist('bplist00 ');
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.reason).toContain('ikili');
+    // Türkçe büyük İ (U+0130) düz ASCII `i`ye küçülmez; belirsiz karakteri
+    // içermeyen bir alt dize üzerinden doğrula.
+    expect(result.reason).toContain('(binary) plist');
   });
 
   it('fails on a file that is not a plist at all', () => {
@@ -6000,3 +6023,49 @@ fazın kendi spec'ine aittir, bkz. spec §10.5), ve Faz 1–2'ye ait skill'ler (
 Faz 0'ın sözleşmeleri (IR tipleri, `Capability`, `Rule.requires`, kural↔bilgi bağı) bunların
 hiçbirini engellemeyecek şekilde tasarlanmıştır; her biri kendi spec'i ve planıyla gelir.
 
+
+---
+
+## Uygulama sırasında planda düzeltilen kusurlar
+
+Bu plan yürütülürken inceleme turları planın kendi kodunda üç kusur buldu. Kod düzeltildi ve
+plan metni senkronlandı; kayıt burada durur ki yeniden koşuda aynı kusurlar üremesin.
+
+| Görev | Kusur | Düzeltme |
+|---|---|---|
+| T3 | `globToRegExp`, `**` desenini yol parçası sınırı olmadan `.*`'a çeviriyordu: `**/foo` deseni `xfoo` ile de eşleşiyordu. Glob ile yanlış dışlanan dosya `skipped` listesine bile düşmediği için kayıp izsizdi. | `**/` artık `(?:.*/)?` üretiyor; desen sonundaki `**` `.*` kalıyor. Üç regresyon testi eklendi. |
+| T6 | `evidenceAt`'in maskelemesi yalnızca tanınan sağlayıcı biçimlerini kapsıyordu; oysa ad-tabanlı tespit dalı tam da o biçimlere uymayan sırları yakalar. `CLIENT_SECRET`/`DB_PASSWORD` bulguları sırrı rapora olduğu gibi yazıyordu (spec §5.2 ihlali). | `evidenceAt`'e isteğe bağlı `redact` span'i eklendi (yukarıdaki kod). Sağlayıcı biçimlerinde kullanılmaz — okunabilir önek korunur. |
+| T7 | `extractHeaders`, header adını DEĞERİN içinde de eşliyordu: bir CSP'deki `report-uri /x-frame-options` metni X-Frame-Options'ı "tanımlı ama okunamıyor" diye kaydettiriyordu. Task 8 bunu meşru `helmet()` durumuyla karıştırıp gerçekten eksik korumayı sessizce geçerdi. | İki taraflı bildirim-bağlamı kontrolü: adın önünde satır başı/`(`/`,`/`{`/`:`, ardında `,`/`:`/`=`/`)` aranıyor. |
+| T7 | `parseCsp` yinelenen yönergede SONUNCUYU tutuyordu; CSP spesifikasyonu ve tarayıcılar İLKİNİ uygular — yani gerçekte yürürlükte olan politikanın tersi değerlendiriliyordu. | `if (!out.has(key))` ile ilk-kazanır. |
+| T7 | Şablon değişkeni taşıyan değer (`max-age=${age}`) somut bir dize olarak kaydediliyordu; uydurulmuş bir politika rapora gerçekmiş gibi girebilirdi. | `${` içeren değer artık `undefined` — "tanımlı ama okunamıyor". |
+| T7 | `_headers` biçiminde 600 karakterlik pencereyi aşan CSP sessizce kırpılıyordu (tırnaklı biçimler doğru davranıp `undefined` dönüyordu). | Çıplak iki nokta deseni artık satırın tamamına karşı çalışıyor. |
+| T8 | `csp-unsafe-inline`, `'strict-dynamic'` varken de bulgu üretiyordu. Tarayıcı `'unsafe-inline'`ı orada da yok sayar ve bu, Google'ın önerdiği "Strict CSP" kalıbının ta kendisi — üstelik bu, dosyanın tek `certain` kuralıydı, yani sahip olmadığı kesinliği iddia ediyordu. | `'strict-dynamic'` nonce/hash ile birlikte etkisizleştirici sayıldı; nonce/hash artık en az bir karakter gerektiriyor ve eşleşme büyük/küçük harfe duyarsız. |
+| T8 | `frame-ancestors-missing` yalnızca `X-Frame-Options`ın VARLIĞINA bakıyordu; `ALLOWALL` gibi hiçbir koruma sağlamayan bir değer kuralı susturuyordu. | Yalnızca `DENY`/`SAMEORIGIN` koruma sayılıyor; okunamayan değerde sessiz kalınıyor; koruma sağlamayan değerde bulgu o değeri adıyla söylüyor. |
+| T9 | `argumentSlice` 600 karakterde kesip dengelenmemiş bir dilim döndürüyordu; `httpOnly`/`secure`/`sameSite` üçünü de ayarlamış GÜVENLİ bir çerez "hepsi eksik" diye bildiriliyordu. | Pencere 4000; dengelenemezse `undefined` ve çağrı bildirilmez; `limitations` bunu söylüyor. Aynı ilke `Set-Cookie` değeri bir yardımcı fonksiyondan geliyorsa da uygulanıyor. |
+| T9 | `cors({ origin: true, credentials: true })` hiç görülmüyordu — `origin: true`, cors paketinde "isteğin Origin'ini yansıt" demektir ve CWE-942'nin gerçek dünyadaki en yaygın yazımıdır. | Desene eklendi. |
+| T9 | CORS kuralı dosya kapsamlı korelasyon yapıp `certain` iddia ediyor, yalnızca origin konumunu kanıt gösteriyor ve kapsamı açıklamıyordu. | Her iki konum da kanıt; aynı ifadedeki ikili `certain`, uzaktaki ikili `firm`; dosya kapsamı `limitations`ta. |
+| T9 | `http://` eşleşmesi büyük/küçük harfe duyarlıydı (`HTTP://…` kaçıyordu); çerez şiddeti her zaman `high`'dı. | `gi` bayrağı + host küçük harfe indiriliyor; oturum çerezleri `high`, diğerleri `medium`, adı okunamayan `high`. |
+| T10 | Plist okuyucunun hata metni `'İkili (binary) plist…'` (Türkçe büyük İ) iken testi `toContain('ikili')` arıyordu; farklı kod noktaları olduğu için dize kendi testini asla geçemezdi. Testi geçirmek için metin küçük `i` yapılınca kullanıcıya giden Türkçe bozuldu. | Metin geri alındı; test belirsiz karakteri içermeyen `'(binary) plist'` alt dizesini arıyor. Bu, planda üçüncü kez "test ürün metnini bozdurdu" vakasıydı. |
+| T10 | `plistGet` yolu naif biçimde noktadan bölüyordu. ATS'in `NSExceptionDomains` sözlüğü ALAN ADLARIYLA anahtarlanır (`api.example.com`), yani gerçekten tanımlı bir istisna `undefined` dönüyor ve "ayar yok" ile ayırt edilemiyordu — hem de her kuralın çağıracağı erişimcide. | Kesin `readonly string[]` biçimi eklendi; dize biçiminde her seviyede kalan yola uyan EN UZUN anahtar seçiliyor. |
+| T10 | Dizi elemanları yola indekssiz katıldığı için iki kardeş `dict` içindeki aynı adlı anahtar tek bir `keyLines` girdisine çakışıyor, bulgu yanlış satırı gösteriyordu. | Eleman indeksi yola katılıyor (`Items.0.Name`). |
+| T11 | `parseOrThrow` doğru içgüdüyü yanlış katmana nişanlıyordu: bir `Info.plist` ikili olduğunda kural fırlatıyor, registry de o kuralın DİĞER dosyada zaten bulduğu HIGH şiddetli ATS açığını beraberinde çöpe atıyordu. Uygulama + eklenti hedefli projeler sıradan olduğu için bu bir köşe durumu değil. | Dosya başına ele alınıyor; okunamayan her dosya `info` şiddetinde bir bulgu olarak raporda adıyla görünüyor ve "temiz sayılamaz" diyor. |
+| T11 | Testin `toContain('izin')` iddiası hiç eşleşemezdi: Türkçede `izin` + iyelik eki `izni` olur (ünlü düşmesi), yani alt dize yok. Düzeltilmiş `toContain('İzin')` ise her bulguda bulunan sabit önekle tetikleniyordu — testin asıl işini sınamıyordu. | İddia `'kamera izni'` ekini pinliyor; ek silinirse test kırmızıya döner. |
+| T12 | `deps/lockfile-missing` tek bir kök `package.json` varsayıyordu. İki yönde birden yanılıyordu: kökte bağımlılığı olmayan bir monorepo'da alt paketin kilitsiz bağımlılıkları hiç görülmüyor, `test/fixtures/` içindeki alakasız bir kilit ise gerçek kökü susturuyordu. | Yerellik modeli: kilit dosyası bulunduğu dizini ve altını kapsar; her manifest kendi dizininden köke yürüyerek kapsayan kilidi arar; kapsanmayan her manifest ayrı bulgu. |
+| T12 | Bütünlük testinin kapsam-örtüşme iddiası oyunlanabilirdi: iki Apple kuralı silinip alakasız bir kural `apple` etiketlense test yine geçerdi. | On beş kimliğin tam envanteri + aile/kapsam tutarlılık kontrolü (`apple/*` ⇔ `scope: 'apple'`) eklendi. |
+| T13 | `updated: '2026-13-45'` frontmatter regex'ine uyuyor ama `new Date()` `NaN` üretiyordu; `NaN > 90` her zaman `false` olduğu için `volatile` bir bölüm SONSUZA KADAR taze görünüyordu. Tazelik garantisinin tamamı bu tek karşılaştırmaya dayanıyordu. | Takvim doğrulaması (ISO gidiş-dönüş, `2026-02-31` de yakalanıyor, `2024-02-29` kabul ediliyor) + staleness ifadesi `!(ageDays <= N)` biçimine çevrildi — bu biçim `NaN`de `true` döner. |
+| T13 | `KNOWLEDGE_DIR` `cli.ts`'te tanımlanıp `mcp.ts` tarafından import ediliyordu (iki yüz birbirine bağlanıyordu) ve tek sabit yol, `prepack` dizini paketin içine kopyaladığı için yayınlanmış pakette bilgi tabanını bulamıyordu. | `knowledge.ts`'e taşındı ve iki düzeni birden çözüyor; boş bir dizinin gerçek içeriği gölgelememesi için `existsSync` yerine içerik sınanıyor. |
+| T14 | Plan, kaynakları ASVS 4.0.3 / SLSA v1.0 / "RFC 6265bis" olarak adlandırıyordu. Üçü de geçersiz: ASVS 5.0.0 bölümleri yeniden numaraladı, SLSA v1.0 "Retired", RFC 6265bis hâlâ IETF taslağı (RFC numarası yok). | Belgeler güncel sürümleri, immutable etiketlere sabitlenmiş URL'lerle alıntılıyor; her URL yazılmadan önce fetch edilip başlığı doğrulandı. |
+| T14 | Bütünlük testi, brief'in en çok önemsediği garantiyi (`## Sınırlar` esaslı olmalı) 40 karakterlik bir alt sınırla koruyordu — tek cümlelik bir kaçamak geçerdi. Başlık kontrolü de sırasızdı ve kod çiti içindeki satırları başlık sayıyordu. | Eşik 400 karakter + birden fazla cümle; başlıklar satır başına sabitlenip SIRALI karşılaştırılıyor; kod çitleri taranmadan önce çıkarılıyor. |
+| T14 | `prepack`, bilgi tabanını `packages/saglitzsecure/knowledge/` altına kopyalıyor, orası gitignore'da değildi ve `resolveKnowledgeDir()` o kopyayı tercih ediyordu. Bütünlük testi kendi sabit yolunu kullandığı için bayat bir kopya commit edilse CLI/MCP eski içeriği sunarken testler yeşil kalırdı. | Dizin gitignore'a eklendi; test artık `KNOWLEDGE_DIR`i sevk edilen çözümleyiciden alıyor. |
+| T12/T14b | Kuralların `asvs` alanları ASVS 4.0.3 numaralarını taşıyordu; bilgi tabanı ise 5.0.0 alıntılıyordu. 5.0.0 bölümleri yeniden numaraladığı için üç çerez etiketi (`V3.4.1/.2/.3`) 5.0.0'da sırasıyla HSTS, CORS ve CSP gereksinimlerine denk geliyordu — yani kullanıcı yanlış ama makul görünen bir gereksinime varıyordu. | On iki referans, OWASP'ın `v5.0.0`-sabitli resmî eşleme dosyasına karşı doğrulanarak çevrildi; `ASVS_VERSION` sabiti eklendi ve markdown/SARIF çıktısında sürüm açıkça yazılıyor. |
+| T15 | `loadScan`, doğrulanmamış `scanId`den dosya yolu kuruyordu; traversal segmentleri onurlandırılıyordu. CLI kendi ürettiği kimliği verdiği için bugün zararsızdı, ama T16'da `scanId` MCP istemcisinden gelecekti. | `scan_[0-9a-f]{16}` biçimi, dosya sistemine dokunulmadan ÖNCE doğrulanıyor. |
+| T15 | `paginate`, `limit: 0`da ilerlemeyen imleç (istemci sonsuz döner) ve negatif limitte `slice` semantiği yüzünden 25 bulgudan 20'sini döndürüyordu. | Kırpma değil RED: çağıran argümanının yanlış olduğunu öğrenmeli, makul görünen bir sayfa almamalı. |
+| T15 | Rapor, bulguların test/fixture dosyalarını da kapsadığını söylemiyordu. Araç bu depoda 38 bulgunun 35'ini test dosyalarında buluyor; kullanıcı bunu bilmezse sayılara güvenini kaybeder. | Kapsama beyanına bir satır eklendi. Yol dışlama bayrağı Faz 0 kapsamında değil; Faz 1 önerisi olarak kayıtlı. |
+| T16 | Kabul testinin "sır sızmıyor" iddiası, CLI'ın VARSAYILAN çıktı biçimini (`toMarkdown`) hiç denetlemiyordu; ayrıca yalnızca sırrın kuyruğunu arıyordu, yani ilk 20 karakterlik kısmi bir sızıntı geçerdi. | Üç yüzey de denetleniyor (JSON, SARIF, markdown), tam sır dizesi de aranıyor, ve `sk_live_51` önekinin KALDIĞI ayrıca doğrulanıyor — aşırı maskeleme de bir başarısızlıktır. |
+| T16 | `security_guide`, boş bir konu ile çağrıldığında sekiz bölümün hepsini döndürüp "8 bölüm bulundu" diyordu; boş sorgu tam kapsama gibi okunuyordu. | Boş ve yalnızca boşluk içeren konu, standart "kapsamda değil" yoluna düşürülüyor. |
+| T17 | Skill doğrulama testinin kural-kimliği ve bilgi-kimliği iddiaları İKİSİ DE `apple/` önekini kendine mal ediyordu; zorunlu konu tablosundaki `apple/ats-and-networking` (bir bilgi kimliği) kendi testini geçemezdi. | Her iki test de kimliğin kural VEYA bilgi bölümü olarak var olmasını arıyor; sahte araç/kural/bilgi adlarının hâlâ reddedildiği deneyle doğrulandı. |
+| T17 | Brief'in testi `KNOWLEDGE_DIR`i `cli.ts`'ten import ediyordu; orası onu dışa aktarmıyor (T15'te `knowledge.ts`'e taşınmıştı). | Diğer testlerin kullandığı yola çevrildi. |
+| T6 | `SECRET_NAME` yalnızca `UPPER_SNAKE_CASE` eşliyordu; `clientSecret`, `apiKey`, `dbPassword` görünmüyordu. Ayrıca `/^[A-Za-z ]+$/` guard'ı hem gerçek parolaları bastırıyor hem ASCII olmadığı için Türkçe arayüz dizelerini sır sanıyordu. | `normaliseIdentifier` ile camelCase normalize ediliyor; guard üç dar kurala bölündü (boşluk = cümle, tek karakter tekrarı = doldurma, ad PLACEHOLDER/EXAMPLE/DUMMY diyorsa atla). |
+
+Kuralların güncel hâli için `packages/core/src/rules/secrets.ts` ve `packages/core/src/text.ts`
+kaynaktır; bu plan onların türetildiği argümandır.

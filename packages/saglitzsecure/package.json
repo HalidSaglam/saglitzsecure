@@ -1,0 +1,24 @@
+{
+  "name": "saglitzsecure",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "saglitzsecure": "dist/cli.js",
+    "saglitzsecure-mcp": "dist/mcp.js"
+  },
+  "files": ["dist", "knowledge", "skills", "LICENSE", "README.md"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc --build",
+    "prepack": "node -e \"const {cpSync}=require('node:fs');cpSync('../../knowledge','knowledge',{recursive:true});cpSync('../../skills','skills',{recursive:true})\"",
+    "postpack": "node -e \"const {rmSync}=require('node:fs');rmSync('knowledge',{recursive:true,force:true});rmSync('skills',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@saglitz/security-core": "0.1.0",
+    "yaml": "^2.6.0",
+    "zod": "^3.25.0"
+  },
+  "license": "MIT"
+}
