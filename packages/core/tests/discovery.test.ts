@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -258,6 +258,12 @@ describe('discover', () => {
     await expect(discover(root)).resolves.toMatchObject({ excluded: { count: 0, patterns: [] } });
   });
 
+  // fix round 3: eskiden atlama kararı SONUCA bakarak veriliyordu (`result instanceof Error`
+  // değilse atla) — ama bu, `discover()`'ın `.saglitzsecureignore`'u okuyamadığında hata
+  // FIRLATMAMASI regresyonuyla AYNI dalı üretir. `verify.test.ts`'teki EACCES testinde
+  // bulunan kalıp burada da uygulanıyor: atlama ortamdan (`uid 0`) verilir, fikstürün
+  // gerçekten `EACCES` ürettiği `discover()`'dan bağımsız doğrulanır, ondan sonra iddia
+  // koşulsuzdur.
   it('rejects rather than silently scanning a wider scope when .saglitzsecureignore cannot be read', async () => {
     const root = await fixture({
       'package.json': '{}',
@@ -267,22 +273,31 @@ describe('discover', () => {
     const ignoreFile = join(root, '.saglitzsecureignore');
     await chmod(ignoreFile, 0o000);
     try {
-      const result = await discover(root).catch((error: unknown) => error);
-      if (result instanceof Error) {
-        expect(result.message).toContain('.saglitzsecureignore');
-      } else {
-        // Bazı ortamlarda (ör. root olarak çalışırken) chmod 0o000 gerçek bir
-        // erişim engeli oluşturmaz; testin bu kısmı o durumda anlamsız olur.
+      if (process.getuid?.() === 0) {
+        // root izin bitlerini atlar; `chmod 0o000` bu süreçte hiçbir engel oluşturmaz.
         console.warn(
-          'chmod 0o000 bu ortamda erişimi engellemedi (muhtemelen root olarak çalışılıyor); ' +
-            'unreadable-.saglitzsecureignore doğrulaması atlandı.',
+          'uid 0 (root) olarak çalışılıyor; unreadable-.saglitzsecureignore doğrulaması atlandı.',
         );
+        return;
       }
+
+      // Fikstürün gerçekten `EACCES` ürettiğini, `discover()`'ın kendisinin okuduğu yolla
+      // (`readFile`) BAĞIMSIZ doğrula — `discover()` içeride tam olarak bunu çağırır.
+      await expect(readFile(ignoreFile, 'utf8')).rejects.toMatchObject({ code: 'EACCES' });
+
+      const result = await discover(root).catch((error: unknown) => error);
+      expect(result).toBeInstanceOf(Error);
+      expect((result as Error).message).toContain('.saglitzsecureignore');
     } finally {
       await chmod(ignoreFile, 0o644);
     }
   });
 
+  // fix round 3: aynı kalıp burada da vardı — eskiden atlama `paths.includes('locked/inside.ts')`
+  // SONUCUNA bakarak veriliyordu, ki bu tam olarak "dizin okunamadığında `skipped`'a
+  // düşürme" davranışı regresse olduğunda alınacak dalın AYNISIdır. Şimdi atlama ortamdan
+  // (`uid 0`) verilir; fikstürün gerçekten `EACCES` ürettiği, `discover()`'ın walk() içinde
+  // çağırdığı `readdir` ile bağımsız doğrulanır.
   it('records an unreadable directory as skipped instead of failing the whole scan', async () => {
     const root = await fixture({
       'package.json': '{}',
@@ -292,25 +307,22 @@ describe('discover', () => {
     const lockedDir = join(root, 'locked');
     await chmod(lockedDir, 0o000);
     try {
+      if (process.getuid?.() === 0) {
+        // root izin bitlerini atlar; `chmod 0o000` bu süreçte hiçbir engel oluşturmaz.
+        console.warn('uid 0 (root) olarak çalışılıyor; unreadable-directory doğrulaması atlandı.');
+        return;
+      }
+
+      // Fikstürün gerçekten `EACCES` ürettiğini, `discover()`'ın `walk()` içinde dizini
+      // gezerken çağırdığı yolla (`readdir`) BAĞIMSIZ doğrula.
+      await expect(readdir(lockedDir)).rejects.toMatchObject({ code: 'EACCES' });
+
       const result = await discover(root);
       const paths = result.files.map((f) => f.path);
       expect(paths).toContain('package.json');
       expect(paths).toContain('kept/ok.ts');
-
-      if (paths.includes('locked/inside.ts')) {
-        // Bazı ortamlarda (ör. root olarak çalışırken) chmod 0o000 gerçek
-        // bir erişim engeli oluşturmaz; bu durumda testin bu kısmı anlamsız
-        // olur, yanlış sebeple geçen bir test yazmak yerine bunu açıkça
-        // belirtip atlıyoruz.
-        console.warn(
-          'chmod 0o000 bu ortamda erişimi engellemedi (muhtemelen root olarak çalışılıyor); ' +
-            'unreadable-directory doğrulaması atlandı.',
-        );
-      } else {
-        expect(result.skipped).toContainEqual(
-          expect.objectContaining({ path: 'locked' }),
-        );
-      }
+      expect(paths).not.toContain('locked/inside.ts');
+      expect(result.skipped).toContainEqual(expect.objectContaining({ path: 'locked' }));
     } finally {
       await chmod(lockedDir, 0o700);
     }
