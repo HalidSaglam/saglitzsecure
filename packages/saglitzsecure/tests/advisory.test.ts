@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  ALL_KNOWLEDGE_IDS, AREA_ALIASES, deepReviewProtocol, REVIEW_AREAS, threatModel,
+  ALL_KNOWLEDGE_IDS, AREA_ALIASES, deepReviewProtocol, normalizeAreaName, REVIEW_AREAS, threatModel,
 } from '../src/advisory.js';
 import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 
@@ -172,6 +172,102 @@ describe('deepReviewProtocol area resolution (fix round 1)', () => {
       const protocol = await deepReviewProtocol(text);
       expect(protocol.covered, text).toBe(false);
       expect(protocol.message, text).not.toMatch(/mi demek istediniz\?/);
+    }
+  });
+});
+
+/**
+ * Fix round 2: `toLowerCase()` (yerel ayardan bağımsız) Türkçe büyük noktalı
+ * I'yı (`İ`, U+0130) TEK bir `i` (U+0069) değil, AYRIŞMIŞ `i` + birleştirici
+ * nokta (U+0069 U+0307) üretir. Bu yüzden `'YETKİLENDİRME'` hiçbir kayıtla
+ * eşleşmiyordu — round 1'in ASCII `I` düzeltmesinin AYNASI olan bir hata.
+ *
+ * Test girdileri `String.fromCodePoint` ile KOD NOKTASINDAN üretilir, harfin
+ * kendisi bu dosyaya hiç yazılmaz: `İ` ile görsel olarak ayırt edilemeyecek
+ * yanlış bir karakterin (ör. sıradan ASCII `I`) yanlışlıkla teste girmesi bu
+ * sayede yapısal olarak imkânsızdır — "gözle" doğrulamaya güvenilmez, bir
+ * sonraki test bunu kod noktası düzeyinde ayrıca kanıtlar.
+ */
+describe('deepReviewProtocol area resolution (fix round 2)', () => {
+  const DOTTED_CAPITAL_I = String.fromCodePoint(0x0130); // İ
+
+  const YETKILENDIRME_TR = `YETK${DOTTED_CAPITAL_I}LEND${DOTTED_CAPITAL_I}RME`;
+  const BUSINESS_LOGIC_TR = `BUS${DOTTED_CAPITAL_I}NESS-LOG${DOTTED_CAPITAL_I}C`;
+  // İkinci harf Türkçe büyük noktalı İ (U+0130), sonuncusu sıradan ASCII
+  // büyük I (U+0049) — gerçek 'KİRACI' yazımı tam olarak böyledir, çünkü
+  // Türkçede noktasız küçük ı'nın büyüğü sıradan ASCII I'dır.
+  const KIRACI_TR = `K${DOTTED_CAPITAL_I}RACI`;
+
+  it('proves its fixtures actually contain U+0130, by codepoint rather than by eye', () => {
+    for (const text of [YETKILENDIRME_TR, BUSINESS_LOGIC_TR, KIRACI_TR]) {
+      const codePoints = [...text].map((ch) => ch.codePointAt(0));
+      expect(codePoints, text).toContain(0x0130);
+      // Ayrışık biçimin (i + U+0307) YANLIŞLIKLA teste girmediğini de kanıtla:
+      // `String.fromCodePoint(0x0130)` her zaman TEK bir kod noktası üretir.
+      expect(codePoints, text).not.toContain(0x0307);
+    }
+  });
+
+  it('hints authz for YETKİLENDİRME (Turkish dotted capital I), without covering it', async () => {
+    const protocol = await deepReviewProtocol(YETKILENDIRME_TR);
+    expect(protocol.covered).toBe(false);
+    expect(protocol.steps).toHaveLength(0);
+    expect(protocol.message).toContain('kapsamda değil');
+    expect(protocol.message).toContain('`authz` mi demek istediniz?');
+  });
+
+  it('resolves BUSİNESS-LOGİC (caps-lock Turkish spelling of the canonical name) as fully covered', async () => {
+    const protocol = await deepReviewProtocol(BUSINESS_LOGIC_TR);
+    expect(protocol.covered).toBe(true);
+    expect(protocol.knowledgeId).toBe('doctrine/business-logic-abuse');
+    expect(protocol.steps.length).toBeGreaterThan(0);
+  });
+
+  it('hints tenant for KİRACI (mixed Turkish dotted capital I and ASCII capital I)', async () => {
+    const protocol = await deepReviewProtocol(KIRACI_TR);
+    expect(protocol.covered).toBe(false);
+    expect(protocol.message).toContain('`tenant` mi demek istediniz?');
+  });
+
+  // Regresyon kilidi: round 1'in ASCII büyük harf düzeltmesi bu düzeltmeyle
+  // BOZULMAMALI — `toLocaleLowerCase('tr')`'e geri dönülmedi.
+  it('still resolves plain ASCII-uppercase area names as fully covered', async () => {
+    for (const area of REVIEW_AREAS) {
+      const protocol = await deepReviewProtocol(area.toUpperCase());
+      expect(protocol.covered, area).toBe(true);
+      expect(protocol.knowledgeId, area).toMatch(/^[a-z]+\/[a-z0-9-]+$/);
+    }
+  });
+
+  /**
+   * Doğrudan ve açık bir çakışma denetimi (varsayım değil): ne iki farklı
+   * takma ad aynı normalize anahtara düşer, ne de bir takma ad BAŞKA bir
+   * alanın kanonik adıyla çakışır. Dört alan ve az sayıda takma ad olduğu
+   * için bu tam olarak sayılabilir — `normalizeAreaName`'in kendisi
+   * çağrılarak doğrudan denetlenir.
+   */
+  it('has no normalization collisions among canonical area names and aliases', () => {
+    const canonicalKeys = new Map(REVIEW_AREAS.map((a) => [normalizeAreaName(a), a]));
+    expect(canonicalKeys.size, 'kanonik alan adları kendi aralarında çakıştı').toBe(REVIEW_AREAS.length);
+
+    const seenByKey = new Map<string, string>();
+    for (const [area, aliases] of Object.entries(AREA_ALIASES)) {
+      for (const alias of aliases) {
+        const key = normalizeAreaName(alias);
+
+        const canonicalHit = canonicalKeys.get(key);
+        expect(
+          canonicalHit === undefined || canonicalHit === area,
+          `'${alias}' (${area}) farklı bir alanın kanonik adıyla çakıştı: '${String(canonicalHit)}'`,
+        ).toBe(true);
+
+        const priorArea = seenByKey.get(key);
+        expect(
+          priorArea === undefined || priorArea === area,
+          `'${alias}' (${area}) daha önce '${String(priorArea)}' alanı için görülen aynı anahtara düşüyor`,
+        ).toBe(true);
+        seenByKey.set(key, area);
+      }
     }
   });
 });

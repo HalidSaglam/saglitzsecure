@@ -52,21 +52,53 @@ const EVIDENCE_RULE =
 
 /**
  * Bilinen bir alan adının farklı yazımlarını (büyük/küçük harf, baştaki/
- * sondaki boşluk, boşluk/tire/alt çizgi ayırıcıları) tek bir karşılaştırma
- * anahtarına indirger. Bu SADECE yazım farkını yutar, kelimeyi değiştirmez:
- * 'AUTHZ', 'business_logic' ya da 'business logic' bu sayede kendi kapsanan
- * alanının doğrudan aynısı olarak çözülür — reddedilip sonra kendisine geri
- * önerilmez.
+ * sondaki boşluk, boşluk/tire/alt çizgi ayırıcıları, Türkçe aksan işaretleri)
+ * tek bir karşılaştırma anahtarına indirger. Bu SADECE yazım farkını yutar,
+ * kelimeyi değiştirmez: 'AUTHZ', 'business_logic' ya da 'business logic' bu
+ * sayede kendi kapsanan alanının doğrudan aynısı olarak çözülür —
+ * reddedilip sonra kendisine geri önerilmez.
  *
  * Türkçe yerel ayarıyla küçültme (`toLocaleLowerCase('tr')`) BİLEREK
  * kullanılmaz: o kural ASCII `I` harfini noktasız `ı`ya çevirir, yani
  * 'BUSINESS-LOGIC' gibi sıradan İngilizce girdiler yanlış eşleşmez hâle
- * gelirdi. Türkçe eşanlamlıların ('kiracı'/'kiraci' gibi) noktalı/noktasız
- * ayrımı zaten `AREA_ALIASES`'te İKİ AYRI GİRDİ olarak elle tutulur; bu
- * yüzden normalize etmenin yerel ayara duyarlı olmasına gerek yoktur.
+ * gelirdi (round 1'in kendi hatası).
+ *
+ * Ama düz `toLowerCase()`'in KENDİ tuzağı var: Türkçe büyük noktalı I'yı
+ * (`İ`, U+0130) yerel ayardan bağımsız küçültme, TEK bir `i` (U+0069)
+ * değil, AYRIŞMIŞ `i` + üstünde birleştirici nokta (U+0069 U+0307) üretir.
+ * 'YETKİLENDİRME' ya da caps-lock ile yazılmış 'BUSİNESS-LOGİC' bu yüzden
+ * hiçbir kayıtla eşleşmezdi (round 2'nin bulduğu hata). Bu yüzden `İ` önce,
+ * `toLowerCase()`'den ÖNCE, düz `i`'ye eşlenir; ardından küçültmeden sonra
+ * sağda kalabilecek yalnız birleştirici nokta işareti temizlenir.
+ *
+ * Son olarak diğer Türkçe harfler (`ı ğ ş ç ö ü`) ASCII köklerine katlanır.
+ * Bu, tabloda hem 'kiracı' hem 'kiraci' gibi iki ayrı girdi tutma
+ * zorunluluğunu kaldırır ve elle sayılmamış yazımları da kapsar — bu yüzden
+ * `AREA_ALIASES` artık yalnızca aksanlı doğru yazımı tutar (bkz. çakışma
+ * kontrolü testi: dört alan ve tüm eşanlamlılar için normalize edilmiş
+ * anahtarların hiçbiri farklı bir alanla çakışmaz).
  */
-function normalizeAreaName(value: string): string {
-  return value.trim().toLowerCase().replace(/[\s_-]+/g, '');
+// Test tarafından doğrudan sınanır (`advisory.test.ts`): `AREA_ALIASES` ve
+// `REVIEW_AREAS`'ın normalize edilmiş anahtarları arasında bir çakışma
+// olmadığı, bu fonksiyonun KENDİSİ çağrılarak doğrudan doğrulanır.
+export function normalizeAreaName(value: string): string {
+  // Türkçe harfler, kaynağa görünmez ya da yanlış bir Unicode karakterin
+  // sessizce girmesini önlemek için `String.fromCodePoint(0xHEX)` ile AÇIKÇA
+  // kod noktasından üretilir — dosyaya harfin kendisi hiç yazılmaz, bu
+  // yüzden bir düzenleyicinin görsel olarak ayırt edemeyeceği bir karakterle
+  // (ör. yanlışlıkla ASCII 'I' ya da başka bir dile ait bir varyant) sessizce
+  // değiştirilme riski yoktur.
+  const withPlainDottedI = value.replace(new RegExp(String.fromCodePoint(0x0130), 'g'), 'i');
+  const lowered = withPlainDottedI.trim().toLowerCase()
+    .replace(new RegExp(String.fromCodePoint(0x0307), 'g'), ''); // stray combining dot above
+  const foldedDiacritics = lowered
+    .replace(new RegExp(String.fromCodePoint(0x0131), 'g'), 'i') // dotless i
+    .replace(new RegExp(String.fromCodePoint(0x011f), 'g'), 'g') // g with breve
+    .replace(new RegExp(String.fromCodePoint(0x015f), 'g'), 's') // s with cedilla
+    .replace(new RegExp(String.fromCodePoint(0x00e7), 'g'), 'c') // c with cedilla
+    .replace(new RegExp(String.fromCodePoint(0x00f6), 'g'), 'o') // o with diaeresis
+    .replace(new RegExp(String.fromCodePoint(0x00fc), 'g'), 'u'); // u with diaeresis
+  return foldedDiacritics.replace(/[\s_-]+/g, '');
 }
 
 const CANONICAL_BY_NORMALIZED: ReadonlyMap<string, ReviewArea> = new Map(
@@ -91,14 +123,19 @@ const CANONICAL_BY_NORMALIZED: ReadonlyMap<string, ReviewArea> = new Map(
 // Test tarafından doğrudan sınanır (`advisory.test.ts`): her girdinin kendi
 // alanına çözüldüğü, tablonun kendisiyle karşılaştırılarak doğrulanır — testin
 // elle kopyaladığı ayrı bir liste, tablo değiştiğinde sessizce eskimez.
+//
+// Türkçe girdiler yalnızca aksanlı DOĞRU yazımıyla tutulur (ör. 'kiracı',
+// 'iş mantığı'); ASCII'ye düşürülmüş ikinci bir kopya ('kiraci', 'is
+// mantigi') artık YOKTUR — `normalizeAreaName` bu katlamayı zaten yapar, o
+// yüzden ikinci kopya hem gereksizdi hem de elle sayılmamış başka yazımları
+// (ör. 'Kİracı') kapsamıyordu. Bu tablo değiştiğinde `advisory.test.ts`
+// içindeki çakışma testi, normalize edilmiş hiçbir anahtarın farklı bir
+// alanla ya da bir kanonik alan adıyla ÇAKIŞMADIĞINI otomatik doğrular.
 export const AREA_ALIASES: Record<ReviewArea, readonly string[]> = {
   authz: ['authorization', 'authorisation', 'authorization-check', 'yetkilendirme', 'yetki'],
-  tenant: [
-    'tenant-isolation', 'multi-tenant', 'multitenancy',
-    'kiracı', 'kiraci', 'kiracı-izolasyonu', 'kiraci-izolasyonu',
-  ],
-  'business-logic': ['iş mantığı', 'is mantigi', 'is-mantigi'],
-  session: ['sessions', 'session-management', 'cookies', 'oturum', 'çerez', 'cerez'],
+  tenant: ['tenant-isolation', 'multi-tenant', 'multitenancy', 'kiracı', 'kiracı-izolasyonu'],
+  'business-logic': ['iş mantığı'],
+  session: ['sessions', 'session-management', 'cookies', 'oturum', 'çerez'],
 };
 
 const HINT_BY_NORMALIZED: ReadonlyMap<string, ReviewArea> = new Map(
