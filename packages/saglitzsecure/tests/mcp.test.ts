@@ -169,9 +169,19 @@ describe('security_guide', () => {
   // Unaccented queries (bir İngilizce klavyede yazan bir Türkçe kullanıcının
   // gerçekte yazacağı biçim) da artık çalışıyor — `foldTurkishDiacritics`in
   // `security_guide`'a getirdiği bedava kazanım.
+  //
+  // fix round 2: `'kiraci'` ARTIK kullanılmaz — o konu, `foldTurkishDiacritics`
+  // OLMADAN bile `tenant-isolation.md`'deki bir kod örneğindeki camelCase
+  // tanımlayıcı (`bKiracisininFaturaId` → küçültülünce `...kiracisin...`,
+  // `'kiraci'`yi tesadüfen İÇERİR) yüzünden yanlışlıkla geçiyordu — testin
+  // ölçtüğü şey değil, gövdedeki alakasız bir değişken adıydı. `'cerez'`
+  // (ve genel olarak `çerez` kelimesinin geçtiği hiçbir dosyada aksansız
+  // hâli tesadüfen yoktur — bkz. `grep -rli cerez knowledge/`) hem katlamayı
+  // GERÇEKTEN sınar hem de gövdedeki bir kod örneğine kırılgan biçimde bağlı
+  // değildir.
   it('resolves an unaccented Turkish query to the accented section', async () => {
-    const result = await handlers.security_guide({ topic: 'kiraci' });
-    expect(result.matches.some((m) => m.id === 'doctrine/tenant-isolation')).toBe(true);
+    const result = await handlers.security_guide({ topic: 'cerez' });
+    expect(result.matches.some((m) => m.id === 'doctrine/session-and-cookies')).toBe(true);
   });
 
   // Kimlikler `-` ile ayrılır (`tenant-isolation`), sorgu boşlukla gelebilir.
@@ -183,14 +193,26 @@ describe('security_guide', () => {
   });
 
   // Ayırıcı eşdeğerliği kimlik eşleşmesine ÖZGÜDÜR — başlık/gövde serbest
-  // metin araması hâlâ TAM ALT DİZE arar, kelime çantası (bag-of-words)
-  // değil. Ayırıcılar silinseydi (`normalizeAreaName`in yaptığı gibi) kelime
-  // sırası önemsiz hâle gelir, bu sorgu de eşleşirdi — eşleşmediği için bu,
-  // ayırıcı temizliğinin gövde aramasına SIZMADIĞININ kanıtıdır (bkz.
-  // `normalizeAreaName`'in belgesi, `advisory.ts`).
-  it('still requires an exact substring — reversed word order does not match free text', async () => {
-    const result = await handlers.security_guide({ topic: 'yönetimi oturum' });
-    expect(result.matches).toHaveLength(0);
+  // metin araması hâlâ TAM ALT DİZE arar, ayırıcıları (boşluk/tire/alt
+  // çizgi) SİLMEZ.
+  //
+  // fix round 2: ters kelime sırasıyla test etmek (`'yönetimi oturum'`)
+  // ayırıcı silinmesini SINAMAZ — `normalizeAreaName`'in yaptığı
+  // `.replace(/[\s_-]+/g,'')` kelimeleri BİRBİRİNE YAPIŞTIRIR, kelime
+  // SIRASINI değiştirmez; bu mutasyon uygulanınca bile ters sıralı sorgu
+  // hâlâ eşleşmez ve test yeşil kalırdı (doğrulandı: mutasyon eklendi, 31
+  // testin hepsi yeşil kaldı). Gerçek ayrım, ayırıcısız yazılmış bir
+  // sorgunun, ayırıcılı bir başlıkta GERÇEKTEN aranmasıdır: `'oturum
+  // yönetimi'` (başlıkta boşlukla) `'oturumyönetimi'` (sorguda boşluksuz)
+  // içermez — GERÇEK davranışta 0 eşleşme. Ayırıcılar silinseydi başlık
+  // `'...oturumyönetimiveçerezbayraklari...'`ya, sorgu da aynı biçime
+  // düşer ve eşleşirdi (1). Aynı ayrım `'contentsecuritypolicy'` için de
+  // geçerli (başlıkta `'Content Security Policy'`, boşluklu).
+  it('does not match free text when the query omits separators the title/body has (separator stripping would leak in)', async () => {
+    for (const topic of ['oturumyönetimi', 'contentsecuritypolicy']) {
+      const result = await handlers.security_guide({ topic });
+      expect(result.matches, `'${topic}'`).toHaveLength(0);
+    }
   });
 });
 
