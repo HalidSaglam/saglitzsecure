@@ -256,7 +256,9 @@ export function createServer(): McpServer {
       'Seçilen bulgular için düzeltme planı üretir: dosya+satır hedefi, bilgi tabanından ' +
       'gelen güvenli yapılandırma, tarihli gerekçe, kırılma riski ve uygulama sırası. ' +
       'Planı Claude uygular; araç hiçbir dosyayı değiştirmez. Uyguladıktan sonra ' +
-      '`verify_fixes` çağrılmadan "düzeltildi" denmez. Her adımın `change.tailored` alanı ' +
+      '`verify_fixes` çağrılmadan "düzeltildi" denmez — ve bu ÇAĞRI TEK BAŞINA da yeterli ' +
+      'değildir: dönen `closed` öğesi `notProvenFixed` işaretiyle geldiyse kapanış hâlâ ' +
+      'kanıtlanmamıştır (bkz. `verify_fixes`in kendi açıklaması). Her adımın `change.tailored` alanı ' +
       'yalnızca "projeye ait en az bir gerçek vakıa okundu" demektir — "snippet bu projeye ' +
       'tam oturur" demek DEĞİLDİR; hangi vakıanın okunduğu `change.idiom`da yazar ve bu iki ' +
       'alan her zaman birlikte okunmalıdır. Var olmayan bir bulgu kimliği verilirse araç ' +
@@ -270,13 +272,17 @@ export function createServer(): McpServer {
 
   server.registerTool('verify_fixes', {
     description:
-      'Bir düzeltmeden SONRA çağrılır. Verilen taramayı temel alıp yeniden tarar ve üç kümeyi ' +
-      'ayırır: kapanan, kapanmayan, YENİ ORTAYA ÇIKAN. Üçüncüsü, düzeltmenin kendi açtığı ' +
-      'açıkları gösterir. Bir bulgu ancak `closed` kümesinde görünürse düzeltilmiş sayılır — ' +
-      'AMA bu tek başına yeterli değildir: `closed` öğesi `notProvenFixed` işaretiyle geldiyse ' +
-      'ya da dönen `coverage`ta çöken bir kural varsa (`rulesNotRun`, `reason: "threw"`), ' +
-      'kapanış KANITLANMAMIŞTIR, yalnızca tarayıcı bir an için bakmayı bırakmıştır. Dönen ' +
-      '`limitations` bu durumları adıyla anar ve her zaman aktarılmalıdır.',
+      'Bir düzeltmeden SONRA çağrılır. Verilen taramayı temel alıp AYNI `target`/`exclude`/ ' +
+      '`maxFileBytes` ile yeniden tarar (temel taramanın daraltılmış kapsamı sessizce tam ' +
+      'varsayılana genişletilmez) ve üç kümeyi ayırır: kapanan, kapanmayan, YENİ ORTAYA ÇIKAN. ' +
+      'Üçüncüsü, düzeltmenin kendi açtığı açıkları gösterir. Bir bulgu ancak `closed` ' +
+      'kümesinde görünürse düzeltilmiş sayılır — AMA bu tek başına yeterli değildir: `closed` ' +
+      'öğesi `notProvenFixed` işaretiyle geldiyse ya da dönen `coverage`ta çöken bir kural ' +
+      'varsa (`rulesNotRun`, `reason: "threw"`), kapanış KANITLANMAMIŞTIR, yalnızca tarayıcı ' +
+      'bir an için bakmayı bırakmıştır. Dönen `limitations` bu durumları (ve temel taramadan ' +
+      'sonra `.saglitzsecureignore`nin genişletilmiş olması gibi kapsam kaymalarını) adıyla ' +
+      'anar ve her zaman aktarılmalıdır; dönen `coverage`, bu doğrulama taramasının tam kapsama ' +
+      'beyanıdır.',
     inputSchema: { path: z.string(), scanId: z.string() },
   }, async (input) => asText(await handlers.verify_fixes(input)));
 

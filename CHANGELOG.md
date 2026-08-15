@@ -25,6 +25,22 @@ planlar, Claude uygular, araç kanıtlar.
 - `.saglitzsecure/scans/` artık sınırsız büyümüyor: en yeni 20 tarama ve `last-scan.json`'ın
   işaret ettiği tarama tutulur, gerisi otomatik budanır.
 - SARIF çıktısı artık `partialFingerprints` taşır; şema hâlâ geçerli.
+- `ScanReport` artık `scanOptions` (`target`, `exclude`, `maxFileBytes`) taşır — taramayı
+  üreten çağrının kendi seçenekleri. Bu, `--format json` çıktısının şeklini değiştiren
+  eklemeli bir alan: `verify_fixes`'in bir temel taramayı AYNI kapsamla yeniden taraması
+  için var (bkz. aşağıdaki `verify_fixes` maddesi). Bu alandan ÖNCE yazılmış raporlarda
+  `undefined`dir; bu bir hata değildir.
+- `verify_fixes` artık temel taramanın `target`/`exclude`/`maxFileBytes` seçeneklerini
+  yeniden üretir (daraltılmış bir kapsamla alınan bir temel tarama artık tam varsayılan bir
+  taramayla karşılaştırılmaz), çöken bir kuralı (`hasRuleFailure`) `closed` bulgularda
+  `notProvenFixed` ile işaretler ve doğrulama taramasının tam `coverage`'ını
+  (`VerifyResult.coverage`, eklemeli bir alan) döner. `Finding.notProvenFixed` artık iki
+  ayrı nedenden gelebilir — kanıt dosyası bu taramada okunmadı YA DA bulgunun kuralı bu
+  taramada çöktü; ikisi de `limitations`de adıyla anılır.
+- `security_guide`'ın konu araması artık Türkçe caps-lock girdisini (noktasız `ı` dahil) ve
+  aksansız Türkçe sorguları (`kiraci` → `kiracı`) doğru şekilde eşleştirir; kimlik eşleşmesi
+  (`availableTopics`teki kimlikler) boşluk ile tire arasında da eşdeğerlik kurar
+  (`"tenant isolation"` → `doctrine/tenant-isolation`).
 
 ## 0.1.0 — 2026-08-14
 

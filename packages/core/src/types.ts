@@ -48,17 +48,37 @@ export interface Finding {
   limitations?: string[];
   /**
    * Yalnızca `verifyFixes` tarafından eklenir: bu bulgu "kapandı" kümesinde
-   * ama kanıt dosyası hâlâ diskte duruyorken bu taramada okunmadı — yani
-   * kapanış diskteki dosyanın silinmesiyle değil, tarayıcının artık ona
-   * bakmamasıyla açıklanıyor olabilir. Hiçbir kural bu alanı kendisi
-   * doldurmaz; varlığı tek başına "doğrulama katmanının eklediği bir uyarı"
-   * anlamına gelir. Saf ekleme: yoksa hep olduğu gibi davranılır.
+   * ama kapanışı KANITLANMADI. İki ayrı nedenden gelebilir:
+   *
+   * 1. Kanıt dosyası hâlâ diskte duruyorken bu taramada okunmadı — kapanış
+   *    diskteki dosyanın silinmesiyle değil, tarayıcının artık ona
+   *    bakmamasıyla (`.gitignore`, bir dışlama deseni, ...) açıklanıyor
+   *    olabilir.
+   * 2. Bu bulgunun kuralı bu doğrulama taramasında ÇÖKTÜ
+   *    (`coverage.rulesNotRun`, `reason: 'threw'`) — kapanış kuralın
+   *    düzeltmeyi görüp onaylamasıyla değil, kuralın hiç ÇALIŞAMAMASIYLA
+   *    açıklanıyor olabilir.
+   *
+   * İkisi de "tarayıcı bu turda bakmayı BAŞARAMADI" durumudur, "baktı ve
+   * düzeldiğini gördü" değil — bu yüzden aynı bayrakla işaretlenirler.
+   * Hiçbir kural bu alanı kendisi doldurmaz; varlığı tek başına "doğrulama
+   * katmanının eklediği bir uyarı" anlamına gelir. Hangi neden(ler)in
+   * geçerli olduğu `VerifyResult.limitations`de adıyla anılır (dosya yolu ya
+   * da `ruleId`). Saf ekleme: yoksa hep olduğu gibi davranılır.
    */
   notProvenFixed?: true;
   /**
    * Taramalar arası kimlik. Kural tarafından DEĞİL, kayıt defteri tarafından
    * hesaplanır (`registry.ts`) — bu yüzden bir kuralın onu atlaması mümkün
-   * değildir ve `verify_fixes` parmak izsiz bir bulguyla karşılaşamaz.
+   * değildir; TAZE üretilen hiçbir bulgu parmak izsiz olamaz.
+   *
+   * Bu, KALICI olarak diskte duran bir raporun her zaman fingerprint'li
+   * bulgu taşıyacağını GARANTİ ETMEZ: bu alan `saglitzsecure` 0.2.0'da
+   * zorunlu hale geldi, ondan önce yazılmış bir `.saglitzsecure/scans/`
+   * dosyasında yoktur. `verify_fixes`, böyle bir dosyayı JSON'dan okuyup
+   * sessizce `undefined` bir anahtara çökertmek yerine, `loadScan` bunu
+   * yüklerken ("Tarama okunamadı: ...") yüksek sesle reddeder — güvence,
+   * tipin kendisinden değil, o çalışma zamanı kapısından gelir.
    */
   fingerprint: Fingerprint;
 }

@@ -65,26 +65,39 @@ yapmaya gerek yoktur ve elle yapılan karşılaştırma parmak izi mantığını
 
 ## 6. Üç kümeyi de aktar
 
-`verify_fixes` `closed`, `stillOpen`, `introduced` ve `limitations` döner; hepsi aktarılır.
+`verify_fixes` `closed`, `stillOpen`, `introduced`, `limitations` ve `coverage` döner;
+hepsi aktarılır.
 
-- **`closed`** — artık üretilmeyen bulgular. "Düzeltildi" denebilecek TEK küme budur.
+- **`closed`** — artık üretilmeyen bulgular. "Düzeltildi" denebilecek TEK küme budur — ama
+  aşağıdaki `notProvenFixed` yasağına bakmadan bu kümeyi olduğu gibi "düzeltildi" diye
+  raporlama.
 - **`stillOpen`** — hâlâ üretilen bulgular. Düzeltme uygulanmamış ya da işe yaramamış demektir.
 - **`introduced`** — temel taramada yoktu, şimdi var. Bir düzeltmenin kendi açtığı yeni açık.
   Bu küme özellikle vurgulanır: bir bulguyu kapatırken bir başkasını açmak, bu döngünün var
   olma sebebi olan hatadır.
+- **`coverage`** — bu doğrulama taramasının tam kapsama beyanı (`scan_project`'in döndürdüğüyle
+  aynı şekil). `rulesNotRun`da `reason: 'threw'` taşıyan bir kayıt varsa bir kural bu turda
+  ÇÖKMÜŞ demektir; bu, CLI'ı çıkış kodu 2 yapan sinyalin ta kendisidir ve `closed`'daki
+  `notProvenFixed` bulgularının bir kısmının NEDENİNİ açıklar (aşağıya bakın).
 
 ## Yasaklar
 
 - **`closed` kümesinde olmayan bir bulgu için "düzeltildi" denmez.** Motorun o bulguyu artık
   üretmediği gösterilmeden yapılan düzeltme iddiası, kullanıcının kapandığını sandığı bir
   açıkla yaşamasına yol açar.
-- **Sır bulgularında `closed` olmak tek başına anahtarın döndürüldüğünü KANITLAMAZ.** Bir
-  dosya `.gitignore`'a eklendiğinde ya da bir dışlama desenine girdiğinde bir sonraki taramada
-  hiç okunmaz; içindeki bulgu de bu yüzden `closed`'a düşer — sızan kimlik bilgisi hâlâ dosyada,
-  hâlâ geçerli olsa bile. Taranmayı bırakmış bir dosya düzeltilmiş bir dosya değildir. Bir
-  `closed` bulgu `notProvenFixed` işaretiyle geldiyse ya da `limitations` o dosyayı adıyla
-  andıysa, "kapandı" demeden önce dosyanın gerçekten silindiğini ya da anahtarın gerçekten
-  döndürüldüğünü kullanıcıya sor ya da doğrula.
+- **Bir `closed` bulgu `notProvenFixed` işaretiyle geldiyse, kapanışı tek başına "düzeltildi"
+  saymadan önce NEDENİNİ ayır.** İki farklı kaynaktan gelebilir, ikisi de `limitations`de
+  adıyla anılır:
+  - **Dosya taranmadı.** Bir dosya `.gitignore`'a eklendiğinde ya da bir dışlama desenine
+    girdiğinde bir sonraki taramada hiç okunmaz; içindeki bulgu de bu yüzden `closed`'a
+    düşer — sızan kimlik bilgisi hâlâ dosyada, hâlâ geçerli olsa bile. Taranmayı bırakmış bir
+    dosya düzeltilmiş bir dosya değildir. `limitations` dosyayı adıyla anar; "kapandı" demeden
+    önce dosyanın gerçekten silindiğini ya da (sır bulgularında) anahtarın gerçekten
+    döndürüldüğünü kullanıcıya sor ya da doğrula.
+  - **Kural çöktü.** Bu, dosya türünden BAĞIMSIZDIR ve YALNIZCA sır bulgularıyla sınırlı
+    değildir — herhangi bir bulgu, kendi kuralı bu doğrulama turunda çöktüğü için `closed`'a
+    düşmüş olabilir (bkz. `coverage`). `limitations` bu durumda bir dosya yolu değil bir
+    `ruleId` anar; o kural bu turda bulguyu HİÇ DEĞERLENDİREMEDİ, düzeltmeyi görüp onaylamadı.
 - **`introduced` kümesi asla atlanmaz**, boş olsa bile "yeni bir açık oluşmadı" diye açıkça
   söylenir. Bir düzeltme sıklıkla yeni bir açık açar; bunu göstermeyen bir doğrulama yarımdır.
 - **`verify_fixes`'in `limitations` alanı aktarılır.** İki tanesi özellikle yanıltıcı

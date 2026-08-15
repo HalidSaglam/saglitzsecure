@@ -13,7 +13,7 @@ yönlendiren skill, hiç skill olmamasından kötüdür.
 | `threat-modeling` | Yeni bir projeye başlarken, bir mimari kararı vermeden önce, ya da "bu sistem yeterince güvenli mi" sorusu sorulduğunda. Kod okumaz; varlıkları, güven sınırlarını, saldırgan modelini ve hedeflenecek ASVS seviyesi için kullanıcıya sorulacak soruyu çıkarır. |
 | `secure-by-default` | Kullanıcı kodu **yazmadan önce**: oturum akışı, API uç noktası, dosya yükleme, çerez, Keychain, dış servis çağrısı. Konuyu bilgi tabanına bağlar, kapsanmayan konuda uydurmaz, yazılan kodu taramayla doğrular. |
 | `security-audit` | Kullanıcı yazılmış bir projenin güvenlik analizini, denetimini ya da "güvenli mi" sorusunun cevabını istediğinde. Tarar, önce kapsama beyanını okur, bulguları güven düzeyine sadık kalarak kanıtla sunar, neye bakılmadığını söyleyerek bitirir. |
-| `remediation` | Kullanıcı bulunan açıkların düzeltilmesini istediğinde — bir denetim raporundan sonraki her düzeltme isteği. Planı sırasıyla uygular ve `verify_fixes` ile düzeltmenin gerçekten işe yaradığını, yeni bir açık açmadığını kanıtlar. |
+| `remediation` | Kullanıcı bulunan açıkların düzeltilmesini istediğinde — bir denetim raporundan sonraki her düzeltme isteği. Planı sırasıyla uygular ve `verify_fixes` ile düzeltmenin gerçekten işe yaradığını, yeni bir açık açmadığını kanıtlar — `closed` kümesinde görünmesi ve `notProvenFixed` işareti taşımaması koşuluyla; taşıyorsa kanıt eksiktir, skill'in kendisi bunu söyler. |
 
 Sıra genelde şöyle işler: `threat-modeling` neye bakılacağına karar verir, `secure-by-default`
 yazılacak kodun varsayılanını belirler, `security-audit` yazılmış olanı denetler,

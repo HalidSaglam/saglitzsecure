@@ -388,6 +388,32 @@ describe('createServer over the MCP protocol', () => {
     expect(description).toContain('idiom');
   });
 
+  // ── L1, protokol düzeyinde: bu yalnızca kodda doğru olması yeten bir cümle
+  // değil — `remediation_plan` ve `verify_fixes`in AYNI dosyada, AYNI
+  // yayında yaşayan iki ayrı açıklaması var; ikisi de "closed = düzeltildi"
+  // kuralını `notProvenFixed` istisnasıyla vermeli, yalnızca biri değil
+  // (fix round 1'in bulduğu tutarsızlık). `mcp.test.ts`teki
+  // `tailored`/`idiom` testiyle aynı şablonu izler. ──
+  it('qualifies "closed means fixed" with notProvenFixed in both remediation_plan and verify_fixes descriptions', async () => {
+    const client = await connectedClient();
+    const { tools } = await client.listTools();
+    const remediationPlanDesc = tools.find((t) => t.name === 'remediation_plan')?.description ?? '';
+    const verifyFixesDesc = tools.find((t) => t.name === 'verify_fixes')?.description ?? '';
+    expect(remediationPlanDesc).toContain('notProvenFixed');
+    expect(verifyFixesDesc).toContain('notProvenFixed');
+  });
+
+  // ── H1, protokol düzeyinde: en büyük davranış değişikliği (temel taramanın
+  // `target`/`exclude`ının yeniden üretilmesi) hiçbir araç açıklamasında
+  // adı geçmiyordu. ──
+  it('mentions that verify_fixes reproduces the baseline scan\'s target/exclude', async () => {
+    const client = await connectedClient();
+    const { tools } = await client.listTools();
+    const description = tools.find((t) => t.name === 'verify_fixes')?.description ?? '';
+    expect(description).toContain('target');
+    expect(description).toContain('exclude');
+  });
+
   it('accepts a real remediation_plan call and rejects a stale fingerprint over the wire', async () => {
     const client = await connectedClient();
     const root = await project({ 'package.json': '{}' });
