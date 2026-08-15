@@ -64,6 +64,26 @@ async function scanCommand(argv: string[], write: Write): Promise<0 | 1 | 2> {
       return 2;
   }
 
+  // Hiçbir dosya okunmamış bir tarama "temiz" değildir — hiçbir şeyin
+  // denetlenmediği anlamına gelir. Bu, çöken bir kuralla aynı hata sınıfıdır
+  // ve eşikten bağımsız olarak exit 2 döner; nedeni de adlandırılır: kullanıcının
+  // kendi dışlama desenleri mi taramayı boşalttı, yoksa desteklenen türde hiç
+  // dosya mı yok.
+  if (report.coverage.scannedFileCount === 0) {
+    if (report.coverage.excluded.count > 0) {
+      write(
+        `Hata: taranacak dosya kalmadı — dışlama desenleriniz taramayı boşalttı ` +
+        `(desenler: ${report.coverage.excluded.patterns.join(', ')}).`,
+      );
+    } else {
+      write(
+        'Hata: desteklenen türde hiçbir dosya bulunamadı. Kapsama beyanındaki uzantı ' +
+        'listesine bakın; bu "temiz" anlamına gelmez, hiçbir kaynak dosya incelenmedi.',
+      );
+    }
+    return 2;
+  }
+
   // Bir kuralın çökmesi araç hatasıdır: o alan denetlenmemiştir ve "temiz"
   // sayılamaz. Bu, bulgu eşiğinden bağımsız olarak exit 2 döner (spec §9).
   if (hasRuleFailure(report)) {

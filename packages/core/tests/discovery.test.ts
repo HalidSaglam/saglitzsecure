@@ -232,6 +232,36 @@ describe('discover', () => {
     expect(result.excluded).toEqual({ count: 0, patterns: ['nonexistent/**'] });
   });
 
+  it('treats an absent .saglitzsecureignore as "nothing configured", not an error', async () => {
+    const root = await fixture({ 'package.json': '{}', 'src/index.ts': 'const a = 1;' });
+    await expect(discover(root)).resolves.toMatchObject({ excluded: { count: 0, patterns: [] } });
+  });
+
+  it('rejects rather than silently scanning a wider scope when .saglitzsecureignore cannot be read', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      '.saglitzsecureignore': 'tests/**\n',
+      'tests/fixture.ts': "const k = 'x';",
+    });
+    const ignoreFile = join(root, '.saglitzsecureignore');
+    await chmod(ignoreFile, 0o000);
+    try {
+      const result = await discover(root).catch((error: unknown) => error);
+      if (result instanceof Error) {
+        expect(result.message).toContain('.saglitzsecureignore');
+      } else {
+        // Bazı ortamlarda (ör. root olarak çalışırken) chmod 0o000 gerçek bir
+        // erişim engeli oluşturmaz; testin bu kısmı o durumda anlamsız olur.
+        console.warn(
+          'chmod 0o000 bu ortamda erişimi engellemedi (muhtemelen root olarak çalışılıyor); ' +
+            'unreadable-.saglitzsecureignore doğrulaması atlandı.',
+        );
+      }
+    } finally {
+      await chmod(ignoreFile, 0o644);
+    }
+  });
+
   it('records an unreadable directory as skipped instead of failing the whole scan', async () => {
     const root = await fixture({
       'package.json': '{}',

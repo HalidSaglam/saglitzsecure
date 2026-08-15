@@ -18,7 +18,9 @@ npx saglitzsecure knowledge --freshness
 
 Varsayılan olarak hiçbir şey dışlanmaz — kendi test/fixture dizinleriniz dahil, her dosya taranır ve
 raporlanır. Kapsamı daraltmak tamamen sizin tercihinizdir ve **asla sessiz değildir**: dışladığınız
-her şey kapsama beyanında sayı ve desenle birlikte görünür.
+her şey kapsama beyanında sayı ve desenle birlikte görünür. Tarama, dışlama desenleri kalan her
+dosyayı yutarsa (veya proje zaten desteklenen türde hiçbir dosya içermiyorsa) `0` değil `2` çıkış
+koduyla biter — "hiçbir şey denetlenmedi" bir başarı değildir.
 
 İki yol vardır, ikisi de aynı `.gitignore` söz dizimini (yorumlar, `!` olumsuzlama, `/` dizin eki,
 `*`/`**` joker karakterleri) kullanır ve birlikte kullanılabilir:
@@ -27,11 +29,22 @@ her şey kapsama beyanında sayı ve desenle birlikte görünür.
   pull request'te gözden geçirilebilir, takımca paylaşılır.
 - **`--exclude <desen>`** — tekrarlanabilir bir bayrak, tek seferlik kullanım için.
 
+Kurallar sırayla, `.saglitzsecureignore` önce ve `--exclude` sonra uygulanır; git'in "son eşleşen
+kural kazanır" kuralı gereği bu, **`--exclude` her zaman dosyayı geçersiz kılar** anlamına gelir.
+Örneğin depodaki `.saglitzsecureignore`:
+
 ```
 tests/**
-*.fixture.ts
-!tests/keep.ts
 ```
+
+her şeyi `tests/` altında dışlarken, tek seferlik bir çalıştırmada
+
+```bash
+npx saglitzsecure scan . --exclude '!tests/keep.ts'
+```
+
+yalnızca `tests/keep.ts`'i geri kapsama alır — dosyadaki geniş kural kalır, bayrak yalnızca o tek
+dosya için üzerine yazar.
 
 Bu, `.gitignore`'un sessiz davranışından kasıtlı olarak farklıdır: `.gitignore` deponuzdaki normal
 dışlamalar için sessiz kalmaya devam eder, ama `.saglitzsecureignore`/`--exclude` ile dışladığınız

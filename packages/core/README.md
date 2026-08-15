@@ -17,12 +17,16 @@ projede bulgu çıkmaması, o projenin bu dillerden birinde yazıldığı durumd
 `discover(root, opts)`, `opts.exclude` içinde gitignore söz dizimli desenler kabul eder ve tarama
 kökündeki `.saglitzsecureignore` dosyasını (varsa) aynı `parseGitignore`/`isIgnored` mekanizmasıyla
 okur — `.gitignore` için kullanılanın aynısı, ikinci bir eşleştirici yazılmaz. Varsayılan boştur:
-hiçbir şey dışlanmaz. Her iki kaynaktan gelen desenler `DiscoveryResult.excluded` içinde
-`{ count, patterns }` olarak döner; `patterns` iki kaynaktan gelen, okunma sırasına göre
-tekilleştirilmiş ham desen dizileridir — eşleşmeyen bir desen bile listede kalır, aksi hâlde bir
-yazım hatası sessizce görünmez olurdu. Bu, aracın kendi kararıyla atladığı dosyalardan
-(`DiscoveryResult.skipped`) kasıtlı olarak ayrıdır: biri kullanıcının bilinçli tercihi, diğeri
-aracın sınırı.
+hiçbir şey dışlanmaz. Kurallar önce `.saglitzsecureignore`'dan, sonra `opts.exclude`'dan eklenir;
+git'in "son eşleşen kural kazanır" kuralı gereği `opts.exclude` her zaman dosyadaki bir kuralı
+geçersiz kılabilir (ör. dosyada `tests/**`, `opts.exclude`'da `!tests/keep.ts`). Her iki kaynaktan
+gelen desenler `DiscoveryResult.excluded` içinde `{ count, patterns }` olarak döner; `patterns` iki
+kaynaktan gelen, okunma sırasına göre tekilleştirilmiş ham desen dizileridir — eşleşmeyen bir desen
+bile listede kalır, aksi hâlde bir yazım hatası sessizce görünmez olurdu. Bu, aracın kendi kararıyla
+atladığı dosyalardan (`DiscoveryResult.skipped`) kasıtlı olarak ayrıdır: biri kullanıcının bilinçli
+tercihi, diğeri aracın sınırı. `.saglitzsecureignore` bulunamaması (yok sayılır) ile okunamaması
+(`discover` reddeder) ayrı ele alınır: kullanıcının istediği kapsam bilinmiyorsa sessizce farklı bir
+kapsam taramak yerine yüksek sesle başarısız olunur.
 
 ## Lisans
 

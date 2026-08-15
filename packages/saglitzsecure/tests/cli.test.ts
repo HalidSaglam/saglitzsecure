@@ -88,6 +88,38 @@ describe('runCli scan', () => {
     expect(sink.out.join('\n')).toContain('dışlanan');
   });
 
+  // ── a scan that examined nothing is not a pass, same class of defect as a
+  // crashed rule (which already exits 2 below) ──
+  it('exits 2 when the only files in scope were excluded by the user\'s own patterns', async () => {
+    const root = await project({ 'tests/fixture.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const sink = capture();
+    const code = await runCli(
+      ['scan', root, '--fail-on', 'info', '--exclude', '**', '--no-cache'], sink.write,
+    );
+    expect(code).toBe(2);
+    expect(sink.out.join('\n')).toMatch(/dışlama desenleriniz/);
+  });
+
+  it('exits 2 for a project containing only unsupported-language files', async () => {
+    const root = await project({ 'settings.py': "SECRET_KEY = 'x'\n" });
+    const sink = capture();
+    const code = await runCli(['scan', root, '--fail-on', 'info', '--no-cache'], sink.write);
+    expect(code).toBe(2);
+    expect(sink.out.join('\n')).toMatch(/desteklenen türde hiçbir dosya bulunamadı/);
+  });
+
+  it('still exits 0 for a normal clean project with files in scope', async () => {
+    const root = await project(CLEAN);
+    const sink = capture();
+    expect(await runCli(['scan', root, '--fail-on', 'critical', '--no-cache'], sink.write)).toBe(0);
+  });
+
+  it('still exits 1 for a vulnerable project with files in scope', async () => {
+    const root = await project({ ...CLEAN, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const sink = capture();
+    expect(await runCli(['scan', root, '--fail-on', 'high', '--no-cache'], sink.write)).toBe(1);
+  });
+
   // ── fix round 2, C3: a crashed rule is a tool error (exit 2), not a clean scan ──
   it('exits 2 when a rule threw, even with zero findings and a low --fail-on', async () => {
     vi.resetModules();

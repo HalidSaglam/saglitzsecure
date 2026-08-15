@@ -182,8 +182,16 @@ async function readExcludeRules(
     const content = await readFile(join(root, IGNORE_FILENAME), 'utf8');
     rules = rules.concat(parseGitignore(content));
     patterns.push(...rawPatterns(content));
-  } catch {
-    // .saglitzsecureignore isteğe bağlıdır; yoksa yalnızca --exclude kalır.
+  } catch (error) {
+    // Dosyanın olmaması beklenen durumdur. Başka her okuma hatası, kullanıcının
+    // istediği kapsamın BİLİNMEDİĞİ anlamına gelir — o kapsamı varsaymak yerine
+    // yüksek sesle başarısız olunur; sessizce farklı bir kapsam taramak, bu
+    // özelliğin önlemek için var olduğu şeyin ta kendisidir.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new Error(
+        `\`${IGNORE_FILENAME}\` okunamadı: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   for (const pattern of exclude ?? []) {
