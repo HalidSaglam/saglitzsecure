@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ruleById, type CoverageStatement, type Finding } from '@saglitz/security-core';
 import { z } from 'zod';
-import { deepReviewProtocol, threatModel, type ReviewProtocol, type ThreatModel } from './advisory.js';
+import { deepReviewProtocol, safeLowerCase, threatModel, type ReviewProtocol, type ThreatModel } from './advisory.js';
 import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR, type KnowledgeSource } from './knowledge.js';
 import { remediationPlan, type RemediationPlan } from './remediation.js';
 import { scanProject, VERSION } from './scan.js';
@@ -104,7 +104,14 @@ export function buildToolHandlers(): ToolHandlers {
 
     async security_guide(input) {
       const docs = await loadKnowledge(KNOWLEDGE_DIR);
-      const needle = input.topic.trim().toLocaleLowerCase('tr');
+      // `toLocaleLowerCase('tr')` BİLEREK kullanılmaz: Türkçe yerel ayarı ASCII
+      // `I`'yı noktasız `ı`ya katlar, yani 'SESSION'.toLocaleLowerCase('tr')
+      // 'sessıon' olur ve hiçbir belgeyle eşleşmez — kapsanan bir konu
+      // "henüz kapsamda değil" diye reddedilir. `safeLowerCase`, `advisory.ts`
+      // içindeki `normalizeAreaName`in de kullandığı, bu tuzağı atlayan TEK
+      // küçültme fonksiyonudur (bkz. onun belgesi); üçüncü bir varyant burada
+      // YENİDEN YAZILMAZ.
+      const needle = safeLowerCase(input.topic.trim());
 
       // Boş (veya yalnızca boşluktan oluşan) bir konu her belgeyle eşleşir
       // (`''.includes('')` her zaman true'dur) — bu "her şey kapsamda" gibi
@@ -126,15 +133,21 @@ export function buildToolHandlers(): ToolHandlers {
       // makinelerde farklı ilk sonucu vermesi demektir.
       const rank = (doc: { id: string; title: string; body: string }): number => {
         if (doc.id.includes(needle)) return 0;
-        if (doc.title.toLocaleLowerCase('tr').includes(needle)) return 1;
-        if (doc.body.toLocaleLowerCase('tr').includes(needle)) return 2;
+        if (safeLowerCase(doc.title).includes(needle)) return 1;
+        if (safeLowerCase(doc.body).includes(needle)) return 2;
         return 3;
       };
 
+      // Sıralamada `a.doc.id.localeCompare(b.doc.id)` DEĞİL düz karşılaştırma
+      // kullanılır: yukarıdaki yorumdaki determinizm sözü ("aynı sorgunun
+      // farklı makinelerde farklı ilk sonucu vermesi") argümansız
+      // `localeCompare`in çalışma ortamının ICU verisine/varsayılan yerel
+      // ayarına bağlı olması yüzünden BOZULURDU — kimlikler ASCII olduğu
+      // için düz dize karşılaştırması hem yeterli hem gerçekten deterministik.
       const matches = [...docs.values()]
         .map((doc) => ({ doc, score: rank(doc) }))
         .filter((entry) => entry.score < 3)
-        .sort((a, b) => a.score - b.score || a.doc.id.localeCompare(b.doc.id))
+        .sort((a, b) => a.score - b.score || (a.doc.id < b.doc.id ? -1 : a.doc.id > b.doc.id ? 1 : 0))
         .map(({ doc }) => ({ id: doc.id, title: doc.title, updated: doc.updated, body: doc.body }));
 
       return {
@@ -242,7 +255,11 @@ export function createServer(): McpServer {
     description:
       'Bir düzeltmeden SONRA çağrılır. Verilen taramayı temel alıp yeniden tarar ve üç kümeyi ' +
       'ayırır: kapanan, kapanmayan, YENİ ORTAYA ÇIKAN. Üçüncüsü, düzeltmenin kendi açtığı ' +
-      'açıkları gösterir. Bir bulgu ancak `closed` kümesinde görünürse düzeltilmiş sayılır.',
+      'açıkları gösterir. Bir bulgu ancak `closed` kümesinde görünürse düzeltilmiş sayılır — ' +
+      'AMA bu tek başına yeterli değildir: `closed` öğesi `notProvenFixed` işaretiyle geldiyse ' +
+      'ya da dönen `coverage`ta çöken bir kural varsa (`rulesNotRun`, `reason: "threw"`), ' +
+      'kapanış KANITLANMAMIŞTIR, yalnızca tarayıcı bir an için bakmayı bırakmıştır. Dönen ' +
+      '`limitations` bu durumları adıyla anar ve her zaman aktarılmalıdır.',
     inputSchema: { path: z.string(), scanId: z.string() },
   }, async (input) => asText(await handlers.verify_fixes(input)));
 

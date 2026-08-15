@@ -97,6 +97,33 @@ describe('security_guide', () => {
       expect(result.availableTopics.length).toBeGreaterThan(0);
     }
   });
+
+  // ── review-bulan hata (H2): `toLocaleLowerCase('tr')` ASCII `I`'yı noktasız
+  // `ı`ya katlar — 'SESSION' bu yüzden 'sessıon' olur ve `doctrine/session-
+  // and-cookies` gibi kapsanan bir konuyla ASLA eşleşmez; araç "henüz
+  // kapsamda değil" der, oysa `availableTopics` aynı konuyu listeler. ──
+  it('resolves an uppercase or mixed-case topic the same as its lowercase form (no Turkish dotless-I fold)', async () => {
+    const lower = await handlers.security_guide({ topic: 'session' });
+    expect(lower.matches.length).toBeGreaterThan(0);
+
+    for (const topic of ['SESSION', 'Session', 'sEsSiOn']) {
+      const result = await handlers.security_guide({ topic });
+      expect(result.matches.map((m) => m.id)).toEqual(lower.matches.map((m) => m.id));
+    }
+  });
+
+  it('resolves ISOLATION to the tenant-isolation section instead of claiming it is out of scope', async () => {
+    const result = await handlers.security_guide({ topic: 'ISOLATION' });
+    expect(result.matches.some((m) => m.id === 'doctrine/tenant-isolation')).toBe(true);
+    expect(result.message).not.toContain('kapsamda değil');
+  });
+
+  it('resolves a Turkish uppercase İ the same as its lowercase counterpart', async () => {
+    const lower = await handlers.security_guide({ topic: 'izolasyon' });
+    const upper = await handlers.security_guide({ topic: 'İZOLASYON' });
+    expect(upper.matches.length).toBeGreaterThan(0);
+    expect(upper.matches.map((m) => m.id)).toEqual(lower.matches.map((m) => m.id));
+  });
 });
 
 /**

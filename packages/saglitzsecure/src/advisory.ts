@@ -51,37 +51,26 @@ const EVIDENCE_RULE =
   'Kanıt gösteremiyorsan bu bir bulgu değil, bir sorudur; öyle yaz.';
 
 /**
- * Bilinen bir alan adının farklı yazımlarını (büyük/küçük harf, baştaki/
- * sondaki boşluk, boşluk/tire/alt çizgi ayırıcıları, Türkçe aksan işaretleri)
- * tek bir karşılaştırma anahtarına indirger. Bu SADECE yazım farkını yutar,
- * kelimeyi değiştirmez: 'AUTHZ', 'business_logic' ya da 'business logic' bu
- * sayede kendi kapsanan alanının doğrudan aynısı olarak çözülür —
- * reddedilip sonra kendisine geri önerilmez.
+ * Türkçe yerel ayarından bağımsız, ama Türkçe harfleri de İngilizce girdiyi
+ * de DOĞRU küçülten tek bir küçültme adımı. Bu paketteki HER yerin
+ * (`normalizeAreaName`, `security_guide`'ın konu araması) kullanması
+ * gereken TEK küçültme fonksiyonu budur — bir üçüncüsü yazılmaz.
  *
  * Türkçe yerel ayarıyla küçültme (`toLocaleLowerCase('tr')`) BİLEREK
  * kullanılmaz: o kural ASCII `I` harfini noktasız `ı`ya çevirir, yani
- * 'BUSINESS-LOGIC' gibi sıradan İngilizce girdiler yanlış eşleşmez hâle
- * gelirdi (round 1'in kendi hatası).
+ * 'BUSINESS-LOGIC' ya da 'SESSION' gibi sıradan İngilizce girdiler yanlış
+ * eşleşmez hâle gelirdi (bu paketin kendi hatası — üç ayrı yerde tekrar
+ * edildi, bkz. `mcp.ts`'teki `security_guide` düzeltmesi).
  *
  * Ama düz `toLowerCase()`'in KENDİ tuzağı var: Türkçe büyük noktalı I'yı
  * (`İ`, U+0130) yerel ayardan bağımsız küçültme, TEK bir `i` (U+0069)
  * değil, AYRIŞMIŞ `i` + üstünde birleştirici nokta (U+0069 U+0307) üretir.
  * 'YETKİLENDİRME' ya da caps-lock ile yazılmış 'BUSİNESS-LOGİC' bu yüzden
- * hiçbir kayıtla eşleşmezdi (round 2'nin bulduğu hata). Bu yüzden `İ` önce,
- * `toLowerCase()`'den ÖNCE, düz `i`'ye eşlenir; ardından küçültmeden sonra
- * sağda kalabilecek yalnız birleştirici nokta işareti temizlenir.
- *
- * Son olarak diğer Türkçe harfler (`ı ğ ş ç ö ü`) ASCII köklerine katlanır.
- * Bu, tabloda hem 'kiracı' hem 'kiraci' gibi iki ayrı girdi tutma
- * zorunluluğunu kaldırır ve elle sayılmamış yazımları da kapsar — bu yüzden
- * `AREA_ALIASES` artık yalnızca aksanlı doğru yazımı tutar (bkz. çakışma
- * kontrolü testi: dört alan ve tüm eşanlamlılar için normalize edilmiş
- * anahtarların hiçbiri farklı bir alanla çakışmaz).
+ * hiçbir kayıtla eşleşmezdi. Bu yüzden `İ` önce, `toLowerCase()`'den ÖNCE,
+ * düz `i`'ye eşlenir; ardından küçültmeden sonra sağda kalabilecek yalnız
+ * birleştirici nokta işareti temizlenir.
  */
-// Test tarafından doğrudan sınanır (`advisory.test.ts`): `AREA_ALIASES` ve
-// `REVIEW_AREAS`'ın normalize edilmiş anahtarları arasında bir çakışma
-// olmadığı, bu fonksiyonun KENDİSİ çağrılarak doğrudan doğrulanır.
-export function normalizeAreaName(value: string): string {
+export function safeLowerCase(value: string): string {
   // Türkçe harfler, kaynağa görünmez ya da yanlış bir Unicode karakterin
   // sessizce girmesini önlemek için `String.fromCodePoint(0xHEX)` ile AÇIKÇA
   // kod noktasından üretilir — dosyaya harfin kendisi hiç yazılmaz, bu
@@ -89,8 +78,37 @@ export function normalizeAreaName(value: string): string {
   // (ör. yanlışlıkla ASCII 'I' ya da başka bir dile ait bir varyant) sessizce
   // değiştirilme riski yoktur.
   const withPlainDottedI = value.replace(new RegExp(String.fromCodePoint(0x0130), 'g'), 'i');
-  const lowered = withPlainDottedI.trim().toLowerCase()
+  return withPlainDottedI.toLowerCase()
     .replace(new RegExp(String.fromCodePoint(0x0307), 'g'), ''); // stray combining dot above
+}
+
+/**
+ * Bilinen bir alan adının farklı yazımlarını (büyük/küçük harf, baştaki/
+ * sondaki boşluk, boşluk/tire/alt çizgi ayırıcıları, Türkçe aksan işaretleri)
+ * tek bir karşılaştırma anahtarına indirger. Bu SADECE yazım farkını yutar,
+ * kelimeyi değiştirmez: 'AUTHZ', 'business_logic' ya da 'business logic' bu
+ * sayede kendi kapsanan alanının doğrudan aynısı olarak çözülür —
+ * reddedilip sonra kendisine geri önerilmez.
+ *
+ * Küçültme adımı `safeLowerCase`'e bırakılır (bkz. o fonksiyonun belgesi).
+ * Burada eklenen tek şey: diğer Türkçe harflerin (`ı ğ ş ç ö ü`) ASCII
+ * köklerine katlanması. Bu, tabloda hem 'kiracı' hem 'kiraci' gibi iki ayrı
+ * girdi tutma zorunluluğunu kaldırır ve elle sayılmamış yazımları da kapsar
+ * — bu yüzden `AREA_ALIASES` artık yalnızca aksanlı doğru yazımı tutar (bkz.
+ * çakışma kontrolü testi: dört alan ve tüm eşanlamlılar için normalize
+ * edilmiş anahtarların hiçbiri farklı bir alanla çakışmaz).
+ *
+ * Bu diyakritik katlama ve ayırıcı (boşluk/tire/alt çizgi) temizliği,
+ * `security_guide`'ın serbest metin araması için KASITLI olarak
+ * kullanılmaz: sabit sayıda alan adını eşleştirmek başka, çok kelimeli bir
+ * konu dizesini bir belge gövdesinde ARAMAK başkadır — ayırıcıları
+ * silmek çok kelimeli bir aramayı kırar (bkz. `mcp.ts`).
+ */
+// Test tarafından doğrudan sınanır (`advisory.test.ts`): `AREA_ALIASES` ve
+// `REVIEW_AREAS`'ın normalize edilmiş anahtarları arasında bir çakışma
+// olmadığı, bu fonksiyonun KENDİSİ çağrılarak doğrudan doğrulanır.
+export function normalizeAreaName(value: string): string {
+  const lowered = safeLowerCase(value.trim());
   const foldedDiacritics = lowered
     .replace(new RegExp(String.fromCodePoint(0x0131), 'g'), 'i') // dotless i
     .replace(new RegExp(String.fromCodePoint(0x011f), 'g'), 'g') // g with breve
