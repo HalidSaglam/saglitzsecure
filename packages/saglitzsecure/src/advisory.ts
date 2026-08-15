@@ -138,6 +138,23 @@ const GENERIC_PATH: Array<{ knowledgeId: string; why: string }> = [
   { knowledgeId: 'doctrine/supply-chain', why: 'Her yazılımın bağımlılıkları vardır; onlar da saldırı yüzeyinin parçasıdır.' },
 ];
 
+/**
+ * Bu modülün atıfta bulunabileceği HER bilgi bölümü kimliğinin birleşimi:
+ * `WEB_PATH`, `APPLE_PATH`, `GENERIC_PATH` ve `AREA_SECTION`. Köklenme testi
+ * bunu doğrudan `loadKnowledge(KNOWLEDGE_DIR)`'a karşı doğrular — dolaylı bir
+ * yoldan (ör. `threatModel`'in ürettiği `path`) değil, çünkü aradaki bir
+ * filtreleme adımı var olmayan bir kimliği testin görmeden önce eleyebilir.
+ * YÜKÜMLÜLÜK: bilgi bölümü kimliği taşıyan yeni bir tablo eklendiğinde o
+ * tablo BURAYA da eklenmelidir; eklenmezse köklenme testi o tabloyu artık
+ * kapsamıyor demektir.
+ */
+export const ALL_KNOWLEDGE_IDS: readonly string[] = [...new Set([
+  ...WEB_PATH.map((step) => step.knowledgeId),
+  ...APPLE_PATH.map((step) => step.knowledgeId),
+  ...GENERIC_PATH.map((step) => step.knowledgeId),
+  ...Object.values(AREA_SECTION),
+])];
+
 export async function threatModel(root: string): Promise<ThreatModel> {
   const discovery = await discover(root);
   const { kinds, framework } = discovery.project;

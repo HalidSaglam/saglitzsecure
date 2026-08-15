@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { deepReviewProtocol, REVIEW_AREAS, threatModel } from '../src/advisory.js';
+import { ALL_KNOWLEDGE_IDS, deepReviewProtocol, REVIEW_AREAS, threatModel } from '../src/advisory.js';
 import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 
 async function project(files: Record<string, string>): Promise<string> {
@@ -47,7 +47,7 @@ describe('threatModel', () => {
     expect(model.notes.join(' ')).toContain('tespit edilemedi');
   });
 
-  // ── gap 2: the "undetected" note must not promise a model it doesn't deliver ──
+  // ── boşluk 2: "tespit edilemedi" notu teslim etmediği bir model vaat etmemeli ──
   it('gives a genuine generic model when the project type cannot be detected, matching what the note promises', async () => {
     const root = await project({ 'notes.txt': 'hello' });
     const model = await threatModel(root);
@@ -94,29 +94,17 @@ describe('deepReviewProtocol', () => {
   });
 });
 
-// ── gap 1: every path step and every area's knowledgeId must resolve ──
+// ── boşluk 1: her yol adımının ve her alanın knowledgeId'si çözülmelidir ──
 describe('knowledge grounding', () => {
-  it('resolves every knowledgeId reachable through threatModel and deepReviewProtocol against the knowledge base', async () => {
+  it('resolves every knowledge id the module can cite against the knowledge base', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
 
-    const webRoot = await project({ 'package.json': '{"dependencies":{"next":"^16.0.0"}}' });
-    const webModel = await threatModel(webRoot);
-
-    const appleRoot = await project({ 'MyApp/Info.plist': '<plist><dict><key>A</key><string>b</string></dict></plist>' });
-    const appleModel = await threatModel(appleRoot);
-
-    // WEB_PATH ve APPLE_PATH'in tamamı, sırasıyla web ve apple projelerinde
-    // model.path üzerinden dışarı sızar — iç sabitlere erişmeden her ikisini
-    // de kapsamak için iki proje türü de üretilir.
-    const pathIds = [...webModel.path, ...appleModel.path].map((step) => step.knowledgeId);
-
-    // AREA_SECTION'ın tamamı, her REVIEW_AREAS üyesi için protocol.knowledgeId
-    // üzerinden dışarı sızar.
-    const areaIds = await Promise.all(
-      REVIEW_AREAS.map(async (area) => (await deepReviewProtocol(area)).knowledgeId),
-    );
-
-    for (const id of [...pathIds, ...areaIds]) {
+    // Dolaylı bir yoldan (threatModel/deepReviewProtocol'ün ürettiği değerler
+    // üzerinden) değil, doğrudan ALL_KNOWLEDGE_IDS'e karşı doğrulanır: aradaki
+    // bir filtreleme adımı, var olmayan bir kimliği dolaylı yoldan görünmez
+    // kılabilir ama ALL_KNOWLEDGE_IDS'ten silemez.
+    expect(ALL_KNOWLEDGE_IDS.length).toBeGreaterThan(0);
+    for (const id of ALL_KNOWLEDGE_IDS) {
       expect(docs.has(id), `bilinmeyen bilgi bölümüne işaret ediyor: ${id}`).toBe(true);
     }
   });
