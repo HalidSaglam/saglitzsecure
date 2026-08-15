@@ -50,44 +50,70 @@ const EVIDENCE_RULE =
   'Bu protokolle bulunan her bulgu dosya ve satır göstererek gerekçelendirilir. ' +
   'Kanıt gösteremiyorsan bu bir bulgu değil, bir sorudur; öyle yaz.';
 
-const MIN_HINT_LENGTH = 3;
-
+/**
+ * Bilinen bir alan adının farklı yazımlarını (büyük/küçük harf, baştaki/
+ * sondaki boşluk, boşluk/tire/alt çizgi ayırıcıları) tek bir karşılaştırma
+ * anahtarına indirger. Bu SADECE yazım farkını yutar, kelimeyi değiştirmez:
+ * 'AUTHZ', 'business_logic' ya da 'business logic' bu sayede kendi kapsanan
+ * alanının doğrudan aynısı olarak çözülür — reddedilip sonra kendisine geri
+ * önerilmez.
+ *
+ * Türkçe yerel ayarıyla küçültme (`toLocaleLowerCase('tr')`) BİLEREK
+ * kullanılmaz: o kural ASCII `I` harfini noktasız `ı`ya çevirir, yani
+ * 'BUSINESS-LOGIC' gibi sıradan İngilizce girdiler yanlış eşleşmez hâle
+ * gelirdi. Türkçe eşanlamlıların ('kiracı'/'kiraci' gibi) noktalı/noktasız
+ * ayrımı zaten `AREA_ALIASES`'te İKİ AYRI GİRDİ olarak elle tutulur; bu
+ * yüzden normalize etmenin yerel ayara duyarlı olmasına gerek yoktur.
+ */
 function normalizeAreaName(value: string): string {
-  return value.toLocaleLowerCase('tr').replace(/[\s_-]+/g, '');
+  return value.trim().toLowerCase().replace(/[\s_-]+/g, '');
 }
 
-/**
- * `needle`'ın harfleri, sırası korunarak (ama bitişik olmak zorunda kalmadan)
- * `haystack` içinde geçiyor mu? Bu, hem kısaltmaları ('authorization' içinde
- * 'authz'in harfleri bu sırayla geçer) hem eksik yazımları ('tenan' → 'tenant')
- * yakalar; ilgisiz bir kelimede (ör. 'blockchain') harflerin gereken sırada
- * dizilme ihtimali düşüktür. Üçüncü taraf bir kütüphane gerektirmez.
- */
-function isSubsequence(needle: string, haystack: string): boolean {
-  let i = 0;
-  for (const ch of haystack) {
-    if (i < needle.length && ch === needle[i]) i += 1;
-  }
-  return i === needle.length;
-}
+const CANONICAL_BY_NORMALIZED: ReadonlyMap<string, ReviewArea> = new Map(
+  REVIEW_AREAS.map((candidate) => [normalizeAreaName(candidate), candidate]),
+);
 
 /**
- * Bilinmeyen bir alan adı için en yakın kapsanan alanı bulmaya çalışır.
- * Bu bir tahmin motoru DEĞİLDİR: eşleşme yoksa `undefined` döner ve
- * `deepReviewProtocol` kapsamadığını olduğu gibi söylemeye devam eder — ipucu
- * yalnızca reddin ÜZERİNE eklenir, onu asla yumuşatmaz.
+ * Kısaltmalar, çeviriler ve ilişkili terimler için elle derlenmiş, SONLU bir
+ * eşanlamlı tablosu — bir benzerlik ÖLÇÜTÜ değil. Dört sabit alan olduğu
+ * için olası kaçırma biçimleri sayılabilir ve elle yazılabilir; bu yüzden
+ * bulanık bir metrik (düzenleme mesafesi, alt dizi kontrolü, ...) yerine
+ * tercih edilir. Böyle bir metriğin neden işe yaramadığı elle doğrulandı:
+ * 'authz' ile 'authorization' arasındaki normalize edilmiş düzenleme
+ * mesafesi 13 karakterlik dizenin ~%62'si kadardır (8/13) — bunu yakalayacak
+ * kadar gevşek bir eşik, sıradan düz yazıyı da yakalar (bkz. testler).
+ * İlişki yazım YAKINLIĞI değil KISALTMA/ÇEVİRİdir; bunu hiçbir string
+ * ölçütü kurtarmaz, yalnızca kelimenin kendisini bilmek kurtarır.
+ *
+ * Eşleşme yoksa sessiz kalınır: düz metinde bu aracın söyleyecek bir şeyi
+ * yoktur ve varmış gibi davranmamalıdır.
  */
-function nearestArea(area: string): ReviewArea | undefined {
-  const needle = normalizeAreaName(area);
-  if (needle.length < MIN_HINT_LENGTH) return undefined;
+// Test tarafından doğrudan sınanır (`advisory.test.ts`): her girdinin kendi
+// alanına çözüldüğü, tablonun kendisiyle karşılaştırılarak doğrulanır — testin
+// elle kopyaladığı ayrı bir liste, tablo değiştiğinde sessizce eskimez.
+export const AREA_ALIASES: Record<ReviewArea, readonly string[]> = {
+  authz: ['authorization', 'authorisation', 'authorization-check', 'yetkilendirme', 'yetki'],
+  tenant: [
+    'tenant-isolation', 'multi-tenant', 'multitenancy',
+    'kiracı', 'kiraci', 'kiracı-izolasyonu', 'kiraci-izolasyonu',
+  ],
+  'business-logic': ['iş mantığı', 'is mantigi', 'is-mantigi'],
+  session: ['sessions', 'session-management', 'cookies', 'oturum', 'çerez', 'cerez'],
+};
 
-  for (const candidate of REVIEW_AREAS) {
-    const hay = normalizeAreaName(candidate);
-    if (hay.length < MIN_HINT_LENGTH) continue;
-    const [shorter, longer] = hay.length <= needle.length ? [hay, needle] : [needle, hay];
-    if (isSubsequence(shorter, longer)) return candidate;
-  }
-  return undefined;
+const HINT_BY_NORMALIZED: ReadonlyMap<string, ReviewArea> = new Map(
+  Object.entries(AREA_ALIASES).flatMap(([reviewArea, aliases]) => aliases
+    .map((alias) => [normalizeAreaName(alias), reviewArea as ReviewArea] as const)),
+);
+
+/**
+ * Bilinmeyen bir alan adı için, YALNIZCA elle derlenmiş eşanlamlı
+ * tablosunda TAM bir eşleşme varsa bir ipucu döner. `deepReviewProtocol`
+ * kapsamadığını olduğu gibi söylemeye devam eder — ipucu yalnızca reddin
+ * ÜZERİNE eklenir, onu asla yumuşatmaz.
+ */
+function aliasedArea(area: string): ReviewArea | undefined {
+  return HINT_BY_NORMALIZED.get(normalizeAreaName(area));
 }
 
 export interface ReviewProtocol {
@@ -101,13 +127,15 @@ export interface ReviewProtocol {
 }
 
 export async function deepReviewProtocol(area: string): Promise<ReviewProtocol> {
-  const known = (REVIEW_AREAS as readonly string[]).includes(area);
-  if (!known) {
+  // Yazım farkı (büyük/küçük harf, ayırıcı) bir alanın KENDİSİdir, farklı
+  // bir kelime değil — bu yüzden doğrudan kapsanan alan olarak çözülür.
+  const canonical = CANONICAL_BY_NORMALIZED.get(normalizeAreaName(area));
+  if (canonical === undefined) {
     // Kapsanmayan bir alanda yöntem uydurmak, kaynağı olmayan güvenlik
     // tavsiyesi vermenin protokol biçimidir (spec §8.2). İpucu bunun
-    // istisnası değildir: yalnızca YAZIM benzerliğine bakar, kapsam
-    // hakkında hiçbir şey iddia etmez ve reddi asla yumuşatmaz.
-    const hint = nearestArea(area);
+    // istisnası değildir: yalnızca elle derlenmiş eşanlamlı tablosuna bakar,
+    // kapsam hakkında hiçbir şey iddia etmez ve reddi asla yumuşatmaz.
+    const hint = aliasedArea(area);
     return {
       area,
       covered: false,
@@ -122,7 +150,7 @@ export async function deepReviewProtocol(area: string): Promise<ReviewProtocol> 
     };
   }
 
-  const typed = area as ReviewArea;
+  const typed = canonical;
   const knowledgeId = AREA_SECTION[typed];
   const docs = await loadKnowledge(KNOWLEDGE_DIR);
   if (!docs.has(knowledgeId)) {
