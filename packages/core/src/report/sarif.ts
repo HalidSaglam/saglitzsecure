@@ -62,6 +62,9 @@ export function toSarif(report: ScanReport): string {
         },
       },
     })),
+    // SARIF tüketicileri (GitHub Code Scanning dahil) bulguları commit'ler
+    // arasında bu alanla izler. Aynı hesaplama iki işe birden yarar.
+    partialFingerprints: { saglitzsecureFingerprint: f.fingerprint },
     properties: {
       confidence: f.confidence,
       severity: f.severity,

@@ -4,6 +4,8 @@
  * 5.0.0'da HSTS'e denk gelir. Sürümü söylemeyen bir referans, doğru göründüğü
  * hâlde okuyucuyu başka bir gereksinime götürür.
  */
+import type { Fingerprint } from './fingerprint.js';
+
 export const ASVS_VERSION = '5.0.0';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
@@ -44,6 +46,12 @@ export interface Finding {
   scope: Scope;
   /** Kuralın bu bulguyu üretirken göremediği şeyler. */
   limitations?: string[];
+  /**
+   * Taramalar arası kimlik. Kural tarafından DEĞİL, kayıt defteri tarafından
+   * hesaplanır (`registry.ts`) — bu yüzden bir kuralın onu atlaması mümkün
+   * değildir ve `verify_fixes` parmak izsiz bir bulguyla karşılaşamaz.
+   */
+  fingerprint: Fingerprint;
 }
 
 export interface ScannedFile {
@@ -63,3 +71,9 @@ export interface ProjectProfile {
   framework: string[];
   packageManager?: 'npm' | 'pnpm' | 'yarn' | 'bun';
 }
+
+/**
+ * Bir kuralın bildirdiği bulgu. Parmak izi kayıt defterinde eklendiği için
+ * kural onu taşımaz — ve taşıyamaz.
+ */
+export type FindingInput = Omit<Finding, 'fingerprint'>;
