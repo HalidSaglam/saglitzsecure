@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, stat, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -145,27 +145,35 @@ describe('verifyFixes', () => {
   // dizine erişim engeli) dosyanın var olup olmadığını SÖYLEMEZ; bunu sessizce "silinmiş"
   // sayıp `closed`'ı olduğu gibi bırakmak, bu düzeltmenin önlemeye çalıştığı yanlış "kapandı"
   // sinyalinin bir başka biçimidir. Emin olunamadığında `notProvenFixed` tarafına yanılınmalı.
+  //
+  // fix round 2: atlama kararı SONUÇTAN (`notProvenFixed`) değil ORTAMDAN verilir. Sonuca
+  // bakarak "test edilebilir mi" kararı vermek, test edilen davranışın kendisini testin
+  // hakemi yapardı — tam da bu bulgunun ta kendisi olan hatayı (bilinmeyen = sorun yok)
+  // testin içine taşırdı. `uid 0` dışında fikstür de bağımsızca doğrulanır: `chmod 0o000`
+  // gerçekten `EACCES` üretmiyorsa test sessizce atlanmaz, yüksek sesle başarısız olur —
+  // çünkü artık bir şey doğrulamayan bir fikstür kendi başına bir kusurdur.
   it('treats a stat error other than ENOENT as "cannot prove deleted", not as deleted', async () => {
     const root = await project({ ...BASE, 'locked/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
     const id = await baseline(root);
     const lockedDir = join(root, 'locked');
+    const lockedFile = join(lockedDir, 'a.ts');
     await chmod(lockedDir, 0o000);
     try {
+      if (process.getuid?.() === 0) {
+        // root izin bitlerini atlar; `chmod 0o000` bu süreçte hiçbir engel oluşturmaz.
+        // Ortamdan kaynaklanan bu durum sonuçtan ayrı ve açıkça işaretlenir.
+        console.warn('uid 0 (root) olarak çalışılıyor; EACCES doğrulaması atlandı.');
+        return;
+      }
+
+      // Fikstürün gerçekten EACCES ürettiğini `verifyFixes`'ten BAĞIMSIZ doğrula.
+      await expect(stat(lockedFile)).rejects.toMatchObject({ code: 'EACCES' });
+
       const result = await verifyFixes(root, id);
       const finding = result.closed.find((f) => f.ruleId === 'secret/hardcoded-api-key');
       expect(finding).toBeDefined();
-      if (finding?.notProvenFixed !== true) {
-        // Bazı ortamlarda (ör. root olarak çalışırken) chmod 0o000 gerçek bir erişim engeli
-        // oluşturmaz; bu durumda testin bu kısmı anlamsız olur, discovery.test.ts'teki aynı
-        // desende olduğu gibi açıkça belirtip atlıyoruz.
-        console.warn(
-          'chmod 0o000 bu ortamda erişimi engellemedi (muhtemelen root olarak çalışılıyor); ' +
-            'EACCES doğrulaması atlandı.',
-        );
-      } else {
-        expect(finding.notProvenFixed).toBe(true);
-        expect(result.limitations.join(' ')).toContain('locked/a.ts');
-      }
+      expect(finding?.notProvenFixed).toBe(true);
+      expect(result.limitations.join(' ')).toContain('locked/a.ts');
     } finally {
       await chmod(lockedDir, 0o700);
     }
