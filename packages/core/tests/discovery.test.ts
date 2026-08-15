@@ -135,6 +135,27 @@ describe('discover', () => {
     expect(paths).not.toContain('ignored/secret.ts');
   });
 
+  // Pin: bir gitignore'lu dizin `files`'a asla girmemeli VE `skipped`'a da hiç girmemeli.
+  // İkincisi kasıtlı — bir gitignore'lu dizinin içine inip her taranabilir dosyayı `skipped`'a
+  // adıyla yazmak (fix round 1'de denenip geri alınan yaklaşım) `target/`, `.venv`,
+  // `.terraform` gibi büyük ama `ALWAYS_EXCLUDED` listesinde olmayan ağaçların HER taramada
+  // tam gezilmesi anlamına gelir. Bu test o maliyetin sessizce geri gelmesini yakalar.
+  it('never walks into a gitignored directory: its contents appear in neither files nor skipped', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      '.gitignore': 'ignored/\n',
+      'ignored/a.ts': 'const a = 1;',
+      'ignored/b.ts': 'const b = 2;',
+      'ignored/nested/c.ts': 'const c = 3;',
+    });
+    const result = await discover(root);
+    const allReportedPaths = [
+      ...result.files.map((f) => f.path),
+      ...result.skipped.map((s) => s.path),
+    ];
+    expect(allReportedPaths.some((p) => p.startsWith('ignored/'))).toBe(false);
+  });
+
   it('records an oversized file as skipped instead of dropping it silently', async () => {
     const root = await fixture({
       'package.json': '{}',

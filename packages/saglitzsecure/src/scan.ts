@@ -23,7 +23,26 @@ export interface ScanOptions {
 /** Faz 0'da yalnızca metin yeteneği vardır; 'ir' ve 'taint' sonraki fazlarda gelir. */
 const CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>(['text']);
 
-export async function scanProject(options: ScanOptions): Promise<ScanReport> {
+export interface InternalScanResult {
+  report: ScanReport;
+  /**
+   * Bu taramada gerçekten okunan dosyaların yolu (`discovery.files`'ın aynısı,
+   * yalnızca `.path`). `ScanReport.coverage` bunu yalnızca sayı (`scannedFileCount`)
+   * olarak taşır — tam listeyi her `scan_project` yanıtına eklemek her çağrının
+   * yükünü (ve MCP'ye giden metni) projenin boyutuyla şişirir. `verifyFixes` bir
+   * bulgunun dosyasının BU taramada okunup okunmadığını bilmek zorunda olduğu için
+   * (ör. `.gitignore`'a eklenip görünmez olmuş bir dosya), zaten bellekte duran bu
+   * listeye paket-içi bir yoldan erişir; ikinci bir keşif taraması yapılmaz.
+   */
+  scannedFiles: string[];
+}
+
+/**
+ * `scanProject`'in gövdesi. Ayrı tutulmasının tek sebebi: `verifyFixes`'in
+ * `discovery.files`'ın yol listesine ihtiyacı var ama bunu genel `ScanReport`
+ * sözleşmesine (ve dolayısıyla her `scan_project` yanıtına) eklemeden.
+ */
+async function runScan(options: ScanOptions): Promise<InternalScanResult> {
   const startedAt = new Date().toISOString();
   const discovery = await discover(options.root, {
     ...(options.maxFileBytes === undefined ? {} : { maxFileBytes: options.maxFileBytes }),
@@ -37,7 +56,7 @@ export async function scanProject(options: ScanOptions): Promise<ScanReport> {
 
   const run = runRules(rules, { files: discovery.files, project: discovery.project }, CAPABILITIES);
 
-  return {
+  const report: ScanReport = {
     scanId: `scan_${randomUUID().replace(/-/g, '').slice(0, 16)}`,
     tool: { name: 'saglitzsecure', version: VERSION },
     startedAt,
@@ -54,4 +73,18 @@ export async function scanProject(options: ScanOptions): Promise<ScanReport> {
       excluded: discovery.excluded,
     },
   };
+
+  return { report, scannedFiles: discovery.files.map((f) => f.path) };
+}
+
+/**
+ * Paket-içi kullanım için: rapor YANINDA taranan dosya yollarını da döner.
+ * Dışa (index.ts üzerinden) açılmaz — yalnızca `verify.ts` kullanır.
+ */
+export async function scanProjectInternal(options: ScanOptions): Promise<InternalScanResult> {
+  return runScan(options);
+}
+
+export async function scanProject(options: ScanOptions): Promise<ScanReport> {
+  return (await runScan(options)).report;
 }

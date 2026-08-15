@@ -1,5 +1,7 @@
+import { stat } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 import type { Finding } from '@saglitz/security-core';
-import { scanProject } from './scan.js';
+import { scanProjectInternal } from './scan.js';
 import { loadScan, saveScan } from './scanstore.js';
 
 export interface VerifyResult {
@@ -25,9 +27,35 @@ const LIMITATIONS: readonly string[] = [
   'Parmak izi maskelenmiş kanıt üzerinden hesaplanır: bir sırrın DEĞERİ değişse de maskelenmiş hâli aynı kalabilir. Sırrı döndürmek ama sabit yazılı bırakmak bulguyu KAPATMAZ — doğrusu budur, çünkü sorun anahtarın kendisi değil, sabit yazılmış olmasıdır.',
 ];
 
+/**
+ * `relPath`'i `root`'a bağlar ve sonucun `root`'un DIŞINA taşmadığını doğrular.
+ * `relPath` her zaman kendi temel taramamızın ürettiği bir bulgunun kanıt
+ * yoludur (`discover()`'ın yazdığı, göreli, `/` ayırıcılı bir yol) — yani
+ * pratikte zaten güvenlidir. Ama bir güvenlik aracının, disk erişiminden önce
+ * "bu yol gerçekten proje kökünün içinde mi" diye sormaması savunmasızlık
+ * yaratır; bu kontrol o yüzden var, kanıtlanmış bir tehditten değil.
+ */
+function resolveWithinRoot(root: string, relPath: string): string | undefined {
+  const resolvedRoot = resolve(root);
+  const resolvedPath = resolve(resolvedRoot, relPath);
+  if (resolvedPath !== resolvedRoot && !resolvedPath.startsWith(resolvedRoot + sep)) return undefined;
+  return resolvedPath;
+}
+
+async function existsOnDisk(root: string, relPath: string): Promise<boolean> {
+  const full = resolveWithinRoot(root, relPath);
+  if (full === undefined) return false;
+  try {
+    await stat(full);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyFixes(root: string, baselineScanId: string): Promise<VerifyResult> {
   const baseline = await loadScan(root, baselineScanId);
-  const current = await scanProject({ root });
+  const { report: current, scannedFiles } = await scanProjectInternal({ root });
   await saveScan(root, current);
 
   const before = new Map(baseline.findings.map((f) => [f.fingerprint, f]));
@@ -48,18 +76,28 @@ export async function verifyFixes(root: string, baselineScanId: string): Promise
   // "Kapandı" yalnızca tarama arasında bulgunun kaybolduğunu söyler; NEDENİNİ
   // söylemez. Dosya gerçekten silindiyse bu doğrudur. Ama dosya diskte
   // duruyorken bu taramada okunmadıysa (`.gitignore`'a eklendi, bir dışlama
-  // desenine uydu, sembolik bağlantıya döndü, boyut sınırını aştı...) — o
-  // zaman tarayıcı hiçbir şey KANITLAMADI, sadece bakmayı bıraktı. Bu ayrım
-  // ikinci bir proje taramasıyla değil, `current`in zaten taşıdığı
-  // `coverage.skipped` listesiyle yapılır: o liste "diskte var ama bu
-  // taramada okunmadı" dosyaların TAMAMINI, sebebiyle birlikte içerir.
-  const notScanned = new Set(current.coverage.skipped.map((s) => s.path));
+  // desenine uydu, silinen dizinle birlikte artık hiç ziyaret edilmiyor...) —
+  // o zaman tarayıcı hiçbir şey KANITLAMADI, sadece bakmayı bıraktı.
+  //
+  // Bunu ikinci bir proje taramasıyla DEĞİL, iki ucuz adımla çözüyoruz:
+  // (1) dosya bu taramanın taranan dosya listesinde mi — bu zaten bellekte,
+  // yeni bir iş yok; (2) değilse, diskte hâlâ duruyor mu — yalnızca "kapandı"
+  // ve taranmamış bulgular için, biri başına tek bir `stat`. Maliyet ağacın
+  // boyutuyla değil, `closed` kümesinin boyutuyla ölçeklenir.
+  const scannedSet = new Set(scannedFiles);
   const staleFiles = new Set<string>();
   for (let i = 0; i < closed.length; i += 1) {
     const finding = closed[i]!;
-    const hitFiles = finding.evidence.map((e) => e.file).filter((file) => notScanned.has(file));
-    if (hitFiles.length === 0) continue;
-    for (const file of hitFiles) staleFiles.add(file);
+    const unscanned = finding.evidence.map((e) => e.file).filter((file) => !scannedSet.has(file));
+    if (unscanned.length === 0) continue;
+
+    const stillPresent: string[] = [];
+    for (const file of unscanned) {
+      if (await existsOnDisk(root, file)) stillPresent.push(file);
+    }
+    if (stillPresent.length === 0) continue;
+
+    for (const file of stillPresent) staleFiles.add(file);
     // Saf ekleme: yalnızca `notProvenFixed` alanı eklenir, başka hiçbir şey
     // değişmez. Bulgu nesnesi değiştirilir (mutasyon değil, yeni nesne) ki
     // `baseline.findings`'teki paylaşılan referans kirlenmesin.

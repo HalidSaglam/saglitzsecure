@@ -107,6 +107,40 @@ describe('verifyFixes', () => {
     expect(result.limitations.join(' ')).toContain('KANITLANMADI');
   });
 
+  // discovery.ts kasıtlı olarak `.gitignore`'lu dizinlere İNMEZ (fix round 1: büyük bir
+  // gitignore'lu ağacı — `target/`, `.venv`, `.terraform` — her taramada tam gezmek gerçek
+  // bir maliyettir). Bu yüzden bu sinyal `discovery.skipped`'tan değil, `verify.ts`'in
+  // taranan-dosya kümesi + hedefli `stat` mantığından gelmeli; dizin durumunda da çalışması
+  // gerekir, tek dosya durumunda olduğu kadar.
+  it('does not report a finding as closed-and-proven when its file sits inside a newly gitignored directory', async () => {
+    const root = await project({ ...BASE, 'secrets/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const id = await baseline(root);
+    await writeFile(join(root, '.gitignore'), 'secrets/\n', 'utf8');
+
+    const result = await verifyFixes(root, id);
+    const finding = result.closed.find((f) => f.ruleId === 'secret/hardcoded-api-key');
+    expect(finding).toBeDefined();
+    expect(finding?.notProvenFixed).toBe(true);
+    expect(result.limitations.join(' ')).toContain('secrets/a.ts');
+    expect(result.limitations.join(' ')).toContain('KANITLANMADI');
+  });
+
+  // fix round 1'in yan etkisi: taranan-dosya kümesi karşılaştırması `.gitignore`'a özgü
+  // değil, `discovery.files`'ta olmayan HER şeyi yakalar — `.saglitzsecureignore` ile
+  // dışlanan bir dosya da aynı yoldan geçer. Bu, önceki turda "bilinçli kapsam dışı" diye
+  // not edilen boşluğu ek kod olmadan kapatıyor; burada pinleniyor.
+  it('also flags a closed finding whose file is excluded via .saglitzsecureignore', async () => {
+    const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const id = await baseline(root);
+    await writeFile(join(root, '.saglitzsecureignore'), 'src/a.ts\n', 'utf8');
+
+    const result = await verifyFixes(root, id);
+    const finding = result.closed.find((f) => f.ruleId === 'secret/hardcoded-api-key');
+    expect(finding).toBeDefined();
+    expect(finding?.notProvenFixed).toBe(true);
+    expect(result.limitations.join(' ')).toContain('src/a.ts');
+  });
+
   it('reports a genuinely deleted file as closed without the not-scanned limitation', async () => {
     const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
     const id = await baseline(root);

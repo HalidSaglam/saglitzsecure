@@ -227,7 +227,7 @@ export async function discover(
   const allPaths: string[] = [];
   let excludedCount = 0;
 
-  async function walk(dir: string, parentExcluded: boolean, parentGitignored: boolean): Promise<void> {
+  async function walk(dir: string, parentExcluded: boolean): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
       const full = join(dir, entry.name);
@@ -240,36 +240,26 @@ export async function discover(
       // desenine uyuyorsa. `.gitignore`'dan tamamen ayrı tutulur: biri
       // kullanıcının bilinçli kararı, diğeri aracın sessiz varsayılanı.
       const excludedHere = parentExcluded || isIgnored(rel, isDir, excludeRules);
-      // `.gitignore` ile dışlanan bir yol — üst dizini zaten dışlanmışsa
-      // (parentGitignored) veya kendisi bir kurala uyuyorsa. Eskiden bu yollar
-      // hiçbir yerde iz bırakmadan atlanıyordu; bir dosya `.gitignore`'a
-      // eklendiğinde `verify_fixes` onu "silinmiş" sanıp bulguyu KAPANDI
-      // sayıyordu — oysa dosya diskte duruyor, sadece artık okunmuyor. Bu
-      // yüzden dizinlere de iniyoruz (ALWAYS_EXCLUDED'ın aksine): taranabilir
-      // her dosyayı `skipped`'a adıyla yazabilmek için.
-      const gitignoredHere = parentGitignored || isIgnored(rel, isDir, ignoreRules);
 
       if (entry.isSymbolicLink()) {
-        if (!excludedHere && !gitignoredHere) {
-          skipped.push({ path: rel, reason: 'Sembolik bağlantı — izlenmez.' });
-        }
+        if (!excludedHere) skipped.push({ path: rel, reason: 'Sembolik bağlantı — izlenmez.' });
         continue;
       }
 
-      if (ALWAYS_EXCLUDED.has(entry.name)) continue;
+      if (ALWAYS_EXCLUDED.has(entry.name) || isIgnored(rel, isDir, ignoreRules)) continue;
 
       if (isDir) {
         // .xcodeproj bir dizindir ama içeriği kaynak değildir; varlığı
         // proje tespiti için allPaths'e zaten yazıldı.
         if (entry.name.endsWith('.xcodeproj') || entry.name.endsWith('.xcworkspace')) continue;
         try {
-          await walk(full, excludedHere, gitignoredHere);
+          await walk(full, excludedHere);
         } catch (error) {
           // Tek bir okunamayan dizin (EACCES, ELOOP, ...) taramanın
           // tamamını düşürmemeli — "sessiz kayıp yok" burada da geçerlidir.
           // Dışlanmış bir dizin zaten kapsam dışıdır; okunamaması ayrıca
           // raporlanacak bir şey değildir.
-          if (!excludedHere && !gitignoredHere) {
+          if (!excludedHere) {
             skipped.push({
               path: rel,
               reason: `Dizin okunamadı: ${error instanceof Error ? error.message : String(error)}`,
@@ -280,7 +270,7 @@ export async function discover(
       }
 
       if (!entry.isFile()) {
-        if (!excludedHere && !gitignoredHere) {
+        if (!excludedHere) {
           skipped.push({
             path: rel,
             reason: 'Normal dosya değil (soket, FIFO veya aygıt düğümü) — okunmadı.',
@@ -295,18 +285,6 @@ export async function discover(
         // Taranmaya uygun bir dosya, ama kullanıcı onu bilinçli olarak
         // dışladı. `skipped`'a asla düşmez — bu ikisi farklı kategorilerdir.
         excludedCount += 1;
-        continue;
-      }
-
-      if (gitignoredHere) {
-        // Taranmaya uygun bir dosya, diskte duruyor, ama `.gitignore` onu
-        // görünmez kılıyor. `excluded`'ın aksine burada dosya adı önemli:
-        // `verifyFixes` bu listedeki yolları, "kapandı" sanılan ama aslında
-        // sadece artık okunmayan bulgularla eşleştirmek için kullanır.
-        skipped.push({
-          path: rel,
-          reason: '`.gitignore` ile dışlandı — dosya diskte duruyor ama bu taramada okunmadı.',
-        });
         continue;
       }
 
@@ -339,7 +317,7 @@ export async function discover(
   }
 
   try {
-    await walk(root, false, false);
+    await walk(root, false);
   } catch (error) {
     throw new Error(
       `Keşif başarısız oldu: ${root} taranamadı — ${error instanceof Error ? error.message : String(error)}`,
