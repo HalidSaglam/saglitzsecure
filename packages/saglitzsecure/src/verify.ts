@@ -42,14 +42,27 @@ function resolveWithinRoot(root: string, relPath: string): string | undefined {
   return resolvedPath;
 }
 
+/**
+ * "Silinmiş sayılabilir mi" sorusuna yanıt verir — "var mı" sorusuna değil.
+ * `ENOENT` gerçek bir silinmedir: `false` döner, bulgu sessizce `closed`
+ * kalır. Başka bir hata (`EACCES`, `ELOOP`, ...) dosyanın var olup olmadığını
+ * SÖYLEMEZ; bunu "silinmiş" sayıp uyarıyı bastırmak, bu düzeltmenin tam
+ * olarak önlemeye çalıştığı yanlış "kapandı" sinyalinin aynısını üretir. Emin
+ * olunamadığında `true` (yani "hâlâ orada olabilir, uyar") tarafına yanılır —
+ * kapsam yolu izin hatasına takılırsa bile kullanıcı "kapandı" deyip geçmez.
+ */
 async function existsOnDisk(root: string, relPath: string): Promise<boolean> {
   const full = resolveWithinRoot(root, relPath);
-  if (full === undefined) return false;
+  // Kök dışına taşan bir yol asla `stat` edilmez (yukarıdaki fonksiyona bakın)
+  // — ama bu, dosyanın silindiği ANLAMINA gelmez, yalnızca onu kontrol
+  // etmeyi reddettiğimiz anlamına gelir. Aynı "emin değilsen uyar" kuralı
+  // burada da geçerli: kapsam dışı bir yol `true` döner.
+  if (full === undefined) return true;
   try {
     await stat(full);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
   }
 }
 
