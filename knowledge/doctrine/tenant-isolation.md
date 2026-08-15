@@ -118,23 +118,29 @@ Burada ORM'in "her sorguya `where` enjekte et" tarzı genel bir kancasını **bi
 // `where` kabul EDEN işlemlerde koşul otomatik eklenir; `create` gibi
 // kabul ETMEYEN işlemlerde kiracı, verinin kendisine yazılır.
 export function scopedDb(tenantId: string) {
-  const scope = <T extends object>(where?: T) => ({ ...(where ?? {}), tenantId });
+  // Tek yardımcı hem `where` hem `data` için kullanılır ve kiracı kimliğini
+  // DAİMA sona yazar — yani çağıranın gönderdiği bir `tenantId` her iki
+  // tarafta da ezilir. `data`'yı kapsamsız bırakmak sessiz bir kaçış yolu
+  // açardı: `updateMany(..., { tenantId: 'baska' })` satırı kiracının
+  // DIŞINA taşır ve `where` koşulu bunu engellemez, çünkü koşul satırın
+  // taşınmadan ÖNCEKİ hâline bakar.
+  const withTenant = <T extends object>(value?: T) => ({ ...(value ?? {}), tenantId });
 
   return {
     // Okuma ve koşullu yazma: kapsam `where`'e girer.
-    findMany: (where?: object) => db.invoice.findMany({ where: scope(where) }),
-    findOne: (where: object) => db.invoice.findFirst({ where: scope(where) }),
-    count: (where?: object) => db.invoice.count({ where: scope(where) }),
+    findMany: (where?: object) => db.invoice.findMany({ where: withTenant(where) }),
+    findOne: (where: object) => db.invoice.findFirst({ where: withTenant(where) }),
+    count: (where?: object) => db.invoice.count({ where: withTenant(where) }),
     updateMany: (where: object, data: object) =>
-      db.invoice.updateMany({ where: scope(where), data }),
-    deleteMany: (where: object) => db.invoice.deleteMany({ where: scope(where) }),
+      db.invoice.updateMany({ where: withTenant(where), data: withTenant(data) }),
+    deleteMany: (where: object) => db.invoice.deleteMany({ where: withTenant(where) }),
 
     // Ekleme: `where` YOKTUR. Kiracı kimliği verinin parçası olarak
     // yazılır ve çağıranın gönderdiği bir `tenantId` varsa EZİLİR —
     // istemciden gelen bir kiracı değeri asla kaydedilmez.
-    create: (data: object) => db.invoice.create({ data: { ...data, tenantId } }),
+    create: (data: object) => db.invoice.create({ data: withTenant(data) }),
     createMany: (rows: object[]) =>
-      db.invoice.createMany({ data: rows.map((r) => ({ ...r, tenantId })) }),
+      db.invoice.createMany({ data: rows.map((r) => withTenant(r)) }),
   };
 }
 ```

@@ -98,7 +98,7 @@ UPDATE orders SET state = 'kargolandi'
  WHERE id = $1 AND state = 'odendi';
 ```
 
-**2. Tekrarı ve yarışı idempotency anahtarları ile veritabanı kısıtları etkisiz kılar.** İstemci her mantıksal işlem için bir anahtar üretir; sunucu o anahtarı **benzersiz** bir kolonda saklar. İkinci deneme yeni bir işlem yaratmaz, ilkinin sonucunu döndürür.
+**2. Tekrarı ve yarışı idempotency anahtarları ile veritabanı kısıtları etkisiz kılar.** İstemci her mantıksal işlem için bir anahtar üretir; sunucu o anahtarı **kullanıcıyla birlikte benzersiz** olacak biçimde — yani `(user_id, idempotency_key)` bileşik anahtarıyla — saklar. İkinci deneme yeni bir işlem yaratmaz, ilkinin sonucunu döndürür.
 
 ```sql
 CREATE TABLE refund_attempts (
@@ -150,6 +150,10 @@ const RefundSchema = z.object({
   idempotencyKey: z.string().min(16),
 });
 
+// Ham sorgunun döndürdüğü satırın biçimi AÇIKÇA yazılır; aşağıdaki
+// `$queryRaw<OrderRow[]>` bu tipe dayanır.
+type OrderRow = { id: string; state: OrderState; paid_cents: number };
+
 export async function refund(input: unknown, session: Session) {
   const data = RefundSchema.parse(input);
 
@@ -160,6 +164,13 @@ export async function refund(input: unknown, session: Session) {
   return db.$transaction(async (tx: typeof db) => {
     // 1. Tekrar denetimi: bu anahtar daha önce işlendiyse yeni bir iade
     //    üretilmez, ilk çağrının sonucu aynen döndürülür.
+    //
+    //    Bu bir OKU-SONRA-YAZ'dır ve yarışa karşı güvenliği bu `if`'ten
+    //    GELMEZ: eşzamanlı iki istek de `null` okuyabilir. Güvenliği veren
+    //    şey, 4. adımdaki yazmayı `(user_id, idempotency_key)` bileşik
+    //    birincil anahtarının reddetmesidir — kupon örneğindeki kuralın
+    //    aynısı. Bu kısıt kaldırılırsa buradaki kontrol bir savunma değil,
+    //    yalnızca bir hızlı yoldur ve çift iade geri gelir.
     const replay = await tx.refundAttempt.findUnique({
       where: {
         userId_idempotencyKey: {
@@ -173,7 +184,10 @@ export async function refund(input: unknown, session: Session) {
     // 2. Siparişi KİLİTLE. Kilit, bu siparişe ait tüm iadeleri sıraya sokar;
     //    sonraki okuma artık yarışa açık değildir. Sahiplik koşulu da burada,
     //    sorgunun kendisindedir.
-    const rows = await tx.$queryRaw`
+    //    Tip argümanı ZORUNLUDUR, süs değil: tip verilmeyen bir `$queryRaw`
+    //    `unknown` döndürür ve aşağıdaki `order.state` / `order.paid_cents`
+    //    erişimleri derlenmez.
+    const rows = await tx.$queryRaw<OrderRow[]>`
       SELECT id, state, paid_cents FROM orders
        WHERE id = ${data.orderId} AND owner_id = ${session.userId}
        FOR UPDATE`;
