@@ -1,3 +1,4 @@
+import { cookieStoreSetPattern } from '../cookies.js';
 import type { Rule } from '../registry.js';
 import { evidenceAt } from '../text.js';
 
@@ -70,8 +71,45 @@ const corsWildcardWithCredentials: Rule = {
   },
 };
 
-const COOKIE_WRITE =
-  /\b(?:res|reply|response)\.cookie\s*\(|\bcookies\(\)\.set\s*\(|\bcookieStore\.set\s*\(|\b(?:res|reply|response)\.cookies\.set\s*\(|\bsetCookie\s*\(/g;
+/**
+ * The write-site spellings that stand on their own — each one names the cookie API in the
+ * call itself, so no other line in the file has to be consulted.
+ *
+ * `cookies().set(` stays even though it no longer works on Next.js 15+ (`cookies()` returns
+ * a Promise there): Next.js 13 and 14 codebases are still being scanned, and dropping the
+ * spelling would trade one blind spot for another. `(await cookies()).set(` is the
+ * self-contained form of the modern API, and Next's reference page writes it that way.
+ *
+ * A `g` regex carries mutable state (`lastIndex`), so this is the SOURCE and each use
+ * compiles its own — the rule now builds a per-file pattern from it.
+ */
+const COOKIE_WRITE_SOURCE = [
+  String.raw`\b(?:res|reply|response)\.cookie\s*\(`,
+  String.raw`\bcookies\(\)\.set\s*\(`,
+  String.raw`\(\s*await\s+cookies\s*\(\s*\)\s*\)\.set\s*\(`,
+  String.raw`\bcookieStore\.set\s*\(`,
+  String.raw`\b(?:res|reply|response)\.cookies\.set\s*\(`,
+  String.raw`\bsetCookie\s*\(`,
+].join('|');
+
+/**
+ * The spellings above, plus — for a file that binds `cookies()` to a name — `<binding>.set(`.
+ * That is the two-step form Next.js documents and this repository's own knowledge document
+ * recommends, and it is the only correct one since Next.js 15.
+ *
+ * A bare `.set(` is never enough; see `core/cookies.ts` for what earns the match and what
+ * it deliberately cannot see. A file that binds nothing gets exactly the pattern that was
+ * here before, so no existing behaviour moves.
+ *
+ * Ordering note: when a file names its binding `cookieStore` — which is what Next's own
+ * examples call it — both the static alternative and the bound one describe the same
+ * offset. Alternation takes the first that matches at a position and `exec` then advances
+ * past it, so the call is still one site and one finding.
+ */
+function cookieWritePattern(source: string): RegExp {
+  const bound = cookieStoreSetPattern(source);
+  return new RegExp(bound === undefined ? COOKIE_WRITE_SOURCE : `${COOKIE_WRITE_SOURCE}|${bound.source}`, 'g');
+}
 
 const SET_COOKIE_HEADER = /['"]Set-Cookie['"]\s*,/g;
 
@@ -143,9 +181,9 @@ const cookieFlags: Rule = {
     for (const file of ctx.files) {
       const sites: Array<{ index: number; slice: string; isHeader: boolean }> = [];
 
-      COOKIE_WRITE.lastIndex = 0;
+      const writes = cookieWritePattern(file.source);
       let write: RegExpExecArray | null;
-      while ((write = COOKIE_WRITE.exec(file.source)) !== null) {
+      while ((write = writes.exec(file.source)) !== null) {
         // Every alternative ends with its own `(`, so the last character of the
         // match is the call's opening parenthesis. Searching with `indexOf`
         // would, in spellings that carry an empty parenthesis pair INSIDE the
@@ -204,6 +242,8 @@ const cookieFlags: Rule = {
             'The flags are looked for in this call\'s argument list; if they are added centrally in a shared helper, they cannot be seen.',
             'A very long call expression (more than 4000 characters) cannot be parsed and is not reported.',
             'If the `Set-Cookie` value comes from a helper function, its contents cannot be seen and it is not reported.',
+            'For the Next.js two-step form (`const store = await cookies()` then `store.set(...)`), the binding is matched by name across the whole file, not per block scope: if the same name is later bound to something else with a `.set` method, that call is read as a cookie write too.',
+            'A cookie store obtained some other way — destructured, passed in as a parameter, or returned by your own wrapper around `cookies()` — is not recognised, and its `.set(...)` calls are not reported.',
           ],
         });
       }

@@ -10,6 +10,7 @@ export { toMarkdown } from './report/markdown.js';
 export { toSarif, sarifLevelFor } from './report/sarif.js';
 export * from './text.js';
 export { configAnchor } from './anchor.js';
+export * from './cookies.js';
 export * from './headers.js';
 export * from './plist.js';
 export * from './rules/index.js';

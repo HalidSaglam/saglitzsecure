@@ -74,6 +74,19 @@ describe('remediationPlan', () => {
     return step!;
   }
 
+  /**
+   * The Next.js project as a user actually writes it today: `cookies()` returns a Promise
+   * since Next.js 15, so the store is bound first and `.set` is called on the binding.
+   * This is also, verbatim in shape, the block `doctrine/session-and-cookies` recommends.
+   */
+  const NEXT_TWO_STEP = [
+    "import { cookies } from 'next/headers';",
+    'export async function POST() {',
+    '  const store = await cookies();',
+    "  store.set('session', sessionId, { httpOnly: true });",
+    '}',
+  ].join('\n');
+
   it('gives two projects that differ only in their cookie API different code', async () => {
     const express = await cookieStep("res.cookie('session', t, { maxAge: 1 });");
     const next = await cookieStep("cookies().set('session', t, { maxAge: 1 });");
@@ -93,9 +106,29 @@ describe('remediationPlan', () => {
 
     // …and each step SAYS which fact drove the choice, in both fields.
     expect(express.change.snippetSelectedFor).toEqual({ fact: 'cookieApi', value: 'res.cookie' });
-    expect(next.change.snippetSelectedFor).toEqual({ fact: 'cookieApi', value: 'cookies().set' });
+    expect(next.change.snippetSelectedFor).toEqual({ fact: 'cookieApi', value: 'next/headers' });
     expect(express.change.idiom.join(' ')).toContain('snippet selected for cookieApi: res.cookie');
-    expect(next.change.idiom.join(' ')).toContain('snippet selected for cookieApi: cookies().set');
+    expect(next.change.idiom.join(' ')).toContain('snippet selected for cookieApi: next/headers');
+  });
+
+  // ── the gap this round closed, end to end through the real scanner ──
+  // Before it, this project produced NO cookie finding at all (the rule only knew the
+  // chained `cookies().set(`, which Next.js 15 made impossible), so there was nothing to
+  // plan and no idiom to plan it in. All three claims are checked on one plan: the finding
+  // exists, the idiom is read, and the snippet handed back is the Next block.
+  it('plans the Next.js form a user writes today, in that project’s own idiom', async () => {
+    const step = await cookieStep(NEXT_TWO_STEP);
+
+    expect(step.change.tailored).toBe(true);
+    expect(step.change.snippetSelectedFor).toEqual({ fact: 'cookieApi', value: 'next/headers' });
+    expect(step.change.idiom.join(' ')).toContain('cookie idiom: next/headers');
+
+    // The Next block, and not the Express one.
+    expect(step.change.snippet).toContain('next/headers');
+    expect(step.change.snippet).toContain('const store = await cookies();');
+    expect(step.change.snippet).toContain('Next.js');
+    expect(step.change.snippet).not.toContain("res.cookie('session'");
+    expect(step.change.snippet).not.toContain('<!-- idiom');
   });
 
   it('hands back the whole section, and says the code is generic, for a cookie API no block is written for', async () => {

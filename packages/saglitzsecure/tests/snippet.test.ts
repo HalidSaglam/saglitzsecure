@@ -58,18 +58,34 @@ describe('idiom markers in the knowledge base', () => {
       if (blocks.length > 0) marked.set(knowledge.id, blocks.map((b) => `${b.fact}=${b.value}`));
     }
     expect(Object.fromEntries(marked)).toEqual({
-      'doctrine/session-and-cookies': ['cookieApi=res.cookie', 'cookieApi=cookies().set'],
+      'doctrine/session-and-cookies': ['cookieApi=res.cookie', 'cookieApi=next/headers'],
     });
   });
 
   // ── every marker names a value the DETECTOR can actually produce ─────────────
   // These four drive the real detector rather than comparing one hand-written list
   // against another: a value that has quietly stopped being producible fails here.
+  // The cookie fixtures are a `Record` KEYED BY the exported domain, not a list beside it:
+  // a value added to `COOKIE_APIS` without source that produces it is a compile error here.
+  // Five of the six are their own call spelling; `next/headers` is not — it names the
+  // module, because the API's current form binds the store to a name of the author's
+  // choosing (`cookies()` returns a Promise since Next.js 15). That is precisely why the
+  // fixture cannot be derived from the value, and why this table exists.
+  const COOKIE_API_SOURCES: Record<(typeof COOKIE_APIS)[number], string> = {
+    'res.cookie': "res.cookie('s', t)",
+    'reply.cookie': "reply.cookie('s', t)",
+    'next/headers':
+      "import { cookies } from 'next/headers';\nconst store = await cookies();\nstore.set('s', t)",
+    'cookieStore.set': "cookieStore.set('s', t)",
+    'res.cookies.set': "res.cookies.set('s', t)",
+    'response.cookies.set': "response.cookies.set('s', t)",
+  };
+
   it('produces every cookieApi value a marker is allowed to name', () => {
-    for (const value of COOKIE_APIS) {
-      expect(detectIdiom([{ path: 'src/a.ts', source: `${value}('s', t)` }], web).cookieApi)
-        .toBe(value);
+    for (const [value, source] of Object.entries(COOKIE_API_SOURCES)) {
+      expect(detectIdiom([{ path: 'src/a.ts', source }], web).cookieApi).toBe(value);
     }
+    expect(Object.keys(COOKIE_API_SOURCES)).toEqual([...COOKIE_APIS]);
     expect([...COOKIE_APIS]).toEqual([...IDIOM_FACTS.cookieApi.values]);
   });
 

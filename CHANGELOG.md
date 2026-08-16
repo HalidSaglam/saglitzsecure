@@ -2,10 +2,44 @@
 
 ## Unreleased
 
+### Cookies written the way Next.js documents them are seen at last
+
+- **`const store = await cookies(); store.set(…)` now produces a finding.** It did not before,
+  on any Next.js project. `config/cookie-missing-secure-httponly-samesite` knew exactly one
+  `next/headers` spelling — the chained `cookies().set(…)` — and `cookies()` has returned a
+  Promise since Next.js 15, so that spelling cannot be written on a current Next.js at all.
+  Next's own reference page writes every example in two steps, and so does this tool's own
+  `doctrine/session-and-cookies`: the tool could not see the very form it tells you to write.
+  A Next.js repository with an unflagged session cookie scanned clean.
+
+  Recognised now, in addition to everything recognised before: `(await cookies()).set(…)`, and
+  `.set(…)` on any identifier the same file binds `cookies()` to — `const store = await
+  cookies()`, `let jar = cookies()`, with or without a type annotation.
+
+- **A bare `.set(` still earns nothing.** `.set(` is one of the most common method calls in
+  JavaScript, and a scanner that flagged `Map`, `Set`, `URLSearchParams`, `Headers` or a state
+  setter would be worse than one with a blind spot. Two things must hold in the same file: it
+  references `next/headers`, and the identifier is one that file assigns `cookies()` to. That
+  is a syntactic binding and it is not claimed to be more. What it cannot see is now written
+  into the finding's own `limitations`: bindings are matched by name across the file rather
+  than per block scope, and a store obtained some other way — destructured, passed in as a
+  parameter, returned by your own wrapper — is not recognised at all.
+
+- **The `cookieApi` idiom value `cookies().set` is now `next/headers`.** The field is shown to
+  you (`change.idiom` says "cookie idiom: …", `change.snippetSelectedFor` names the value), and
+  naming an API by a spelling your project cannot use — and that the snippet you are handed
+  does not use either — was a wrong statement about your code. The other five values are
+  unchanged, because for those the spelling really is the API. `cookieStore.set(…)` with no
+  binding behind it is still reported as itself: that is the browser's `CookieStore`, a
+  different API that happens to share the name Next's examples give their variable.
+
+  If you read `snippetSelectedFor` or `idiom` programmatically, this is the one value that
+  moved. The marker in `doctrine/session-and-cookies` moved with it.
+
 ### `remediation_plan` returns the safe code in your project's own idiom
 
-- **A project that writes `res.cookie` now gets `res.cookie`; one that writes `cookies().set`
-  gets that form.** Until now every project received the same `## Correct configuration`
+- **A project that writes `res.cookie` now gets `res.cookie`; one that writes its cookies
+  through `next/headers` gets that form.** Until now every project received the same `## Correct configuration`
   section, byte-for-byte — the plan reported which cookie API it had detected and then handed
   back code written in a different one. The two are now the same answer.
 

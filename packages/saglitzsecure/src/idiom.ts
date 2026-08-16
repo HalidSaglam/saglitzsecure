@@ -1,3 +1,4 @@
+import { cookieStoreSetPattern } from './core/index.js';
 import type { ProjectProfile, ScannedFile } from './core/index.js';
 
 /**
@@ -29,15 +30,50 @@ export interface ProjectIdiom {
   envExampleFile?: string;
 }
 
-/** Every value `detectIdiom` can put into `cookieApi`. */
+/**
+ * Every value `detectIdiom` can put into `cookieApi`.
+ *
+ * Five of the six are the call spelling itself, because for those the spelling IS the
+ * API: a project writing `res.cookie(...)` writes exactly that. `next/headers` is the
+ * exception and names the MODULE instead, because that API has no single spelling.
+ * `cookies().set(...)` worked up to Next.js 14; since 15 `cookies()` returns a Promise
+ * and the only correct form is two steps —
+ *
+ *     const store = await cookies();
+ *     store.set('session', sessionId, { … });
+ *
+ * — where the name of the binding is the author's choice, not the API's. This field is
+ * surfaced to users (`change.idiom` says "cookie idiom: …", `change.snippetSelectedFor`
+ * names the value), so it had to stop being the obsolete spelling: telling someone their
+ * project's cookie API is `cookies().set` when their project cannot use that form, and
+ * when the snippet they are handed does not use it either, is a wrong statement about
+ * their code. `next/headers` is true of every spelling in the family and of every Next.js
+ * version.
+ */
 export const COOKIE_APIS = [
   'res.cookie',
   'reply.cookie',
-  'cookies().set',
+  'next/headers',
   'cookieStore.set',
   'res.cookies.set',
   'response.cookies.set',
 ] as const;
+
+/**
+ * The literal call spellings counted in source, and the `cookieApi` value each one is
+ * evidence of. Separate from `COOKIE_APIS` because the two stopped being the same list:
+ * `cookies().set` is a spelling to look for but no longer a value to report, and the
+ * `next/headers` two-step form is a value with no fixed spelling at all — it is found by
+ * `cookieStoreSetPattern` instead, from the binding.
+ */
+const COOKIE_API_SPELLINGS: ReadonlyArray<readonly [spelling: string, api: string]> = [
+  ['res.cookie', 'res.cookie'],
+  ['reply.cookie', 'reply.cookie'],
+  ['cookies().set', 'next/headers'],
+  ['cookieStore.set', 'cookieStore.set'],
+  ['res.cookies.set', 'res.cookies.set'],
+  ['response.cookies.set', 'response.cookies.set'],
+];
 
 /**
  * The framework-specific file beats the generic one: that is where the user manages this.
@@ -71,7 +107,7 @@ export function detectIdiom(
   // Sorted longest to shortest: `res.cookie` is a substring of
   // `res.cookies.set` (`res.cookie` + `s.set`). Counting the short pattern first
   // would produce a counter that never sees the more specific long one.
-  const byLengthDesc = [...COOKIE_APIS].sort((a, b) => b.length - a.length);
+  const byLengthDesc = [...COOKIE_API_SPELLINGS].sort((a, b) => b[0].length - a[0].length);
 
   const counts = new Map<string, number>();
   for (const file of files) {
@@ -79,7 +115,24 @@ export function detectIdiom(
     // it a second time — otherwise a single `res.cookies.set` call would be
     // counted both as itself and as the `res.cookie` within it.
     const claimed: Array<[number, number]> = [];
-    for (const api of byLengthDesc) {
+
+    // The bound form claims its ranges FIRST, ahead of every fixed spelling, because
+    // Next's own examples name the binding `cookieStore` — so in that very common file
+    // `cookieStore.set(` is described by both the bound pattern and the standalone
+    // `cookieStore.set` spelling, at the same offsets. It is `next/headers` in that file,
+    // not the browser's `CookieStore` global, and precedence is what says so. Length
+    // ordering could not: the two matches are the same length.
+    const bound = cookieStoreSetPattern(file.source);
+    if (bound !== undefined) {
+      let n = 0;
+      for (const match of file.source.matchAll(bound)) {
+        claimed.push([match.index, match.index + match[0].length]);
+        n += 1;
+      }
+      if (n > 0) counts.set('next/headers', (counts.get('next/headers') ?? 0) + n);
+    }
+
+    for (const [api, value] of byLengthDesc) {
       // Dots and parentheses are regex metacharacters; rather than escaping them, this counts plain text.
       let index = 0;
       let n = 0;
@@ -92,7 +145,7 @@ export function detectIdiom(
         claimed.push([at, end]);
         n += 1;
       }
-      if (n > 0) counts.set(api, (counts.get(api) ?? 0) + n);
+      if (n > 0) counts.set(value, (counts.get(value) ?? 0) + n);
     }
   }
 

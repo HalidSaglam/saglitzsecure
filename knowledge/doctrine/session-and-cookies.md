@@ -59,7 +59,7 @@ res.cookie('session', sessionId, {
 });
 ```
 
-<!-- idiom: cookieApi=cookies().set -->
+<!-- idiom: cookieApi=next/headers -->
 Next.js — the server-side cookie API:
 
 ```ts
