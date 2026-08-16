@@ -34,10 +34,18 @@ out of the tool — and that text is data for anything that consumes it.
 - All four skills (`security-audit`, `secure-by-default`, `threat-modeling`, `remediation`) are
   English.
 - `security_guide` now matches against an English corpus: topic search runs over English section
-  titles and bodies. Turkish-typed queries still resolve — the Turkish alias table
-  (`yetkilendirme`, `kiracı`, `iş mantığı`, `çerez`, …) and the diacritic fold (the dotless `ı`,
-  the dotted `İ`, and `ğ ş ç ö ü`) were deliberately kept, so a Turkish keyboard or caps-lock
-  query still lands on the right section.
+  titles and bodies. The diacritic fold (the dotless `ı`, the dotted `İ`, and `ğ ş ç ö ü`) was
+  deliberately kept, so an ENGLISH topic typed on a Turkish keyboard or with caps lock still lands
+  on the right section — `sessıon`, `ısolation`, `çors`, `süpply chain`, `TENANT ISOLATION` all
+  resolve. What no longer resolves is a Turkish WORD: `yetkilendirme`, `kiracı` and `oturum`
+  matched the old Turkish corpus and now match nothing, so `security_guide` answers with its
+  "not in scope, here are the available titles" response rather than a section. The 0.2.0 note
+  below about `kiraci` → `kiracı` describes the Turkish corpus and no longer holds.
+- The Turkish alias table in `deep_review_protocol` (`yetkilendirme`, `kiracı`, `iş mantığı`,
+  `çerez`, …) was deliberately kept. It behaves as it always did: it is a HINT appended to a
+  refusal, not a resolution — `deep_review_protocol({ area: 'yetkilendirme' })` still returns
+  `covered: false` with "Did you mean `authz`?", and only the canonical area names
+  (`authz`, `tenant`, `business-logic`, `session`) are covered.
 - Package descriptions, `server.json` and the READMEs are English. `@saglitz/security-core`'s
   description said "15-phase rule engine"; there are no phases — the registry holds exactly 15
   rules, and the text now says so.
