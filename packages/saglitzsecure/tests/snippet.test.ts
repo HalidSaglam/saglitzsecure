@@ -30,8 +30,9 @@ describe('idiom markers in the knowledge base', () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     expect(docs.size).toBeGreaterThan(0);
     for (const knowledge of docs.values()) {
-      const section = sectionOf(knowledge.body, CORRECT_CONFIGURATION);
-      expect(validateIdiomMarkers(knowledge.body, section), knowledge.id).toEqual([]);
+      // `rawBody`: a check ON the markers is the other caller that has to see them.
+      const section = sectionOf(knowledge.rawBody, CORRECT_CONFIGURATION);
+      expect(validateIdiomMarkers(knowledge.rawBody, section), knowledge.id).toEqual([]);
     }
   });
 
@@ -53,7 +54,7 @@ describe('idiom markers in the knowledge base', () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     const marked = new Map<string, string[]>();
     for (const knowledge of docs.values()) {
-      const blocks = markedBlocksOf(sectionOf(knowledge.body, CORRECT_CONFIGURATION));
+      const blocks = markedBlocksOf(sectionOf(knowledge.rawBody, CORRECT_CONFIGURATION));
       if (blocks.length > 0) marked.set(knowledge.id, blocks.map((b) => `${b.fact}=${b.value}`));
     }
     expect(Object.fromEntries(marked)).toEqual({
@@ -163,7 +164,7 @@ describe('idiom markers in the knowledge base', () => {
   it('bites when a marker has no fenced block under it', () => {
     const body = doc(
       CORRECT_CONFIGURATION,
-      '<!-- idiom: framework=next -->',
+      '<!-- idiom: cookieApi=res.cookie -->',
       'a paragraph and no code at all.',
       '## Limits',
     );
@@ -177,8 +178,8 @@ describe('idiom markers in the knowledge base', () => {
       CORRECT_CONFIGURATION,
       'the section, with nothing declared.',
       '## Common mistakes',
-      '<!-- idiom: framework=next -->',
-      'Next.js gets this wrong too:',
+      '<!-- idiom: cookieApi=res.cookie -->',
+      'Express gets this wrong too:',
       '```ts',
       'const x = 1;',
       '```',
@@ -187,6 +188,79 @@ describe('idiom markers in the knowledge base', () => {
     expect(reasonsFor(body)).toEqual([
       expect.stringContaining('outside the `## Correct configuration` section'),
     ]);
+  });
+
+  // ── the rule the CORS round cost, now a mechanism rather than a survey ──
+  it('bites when a marker keys on a project-wide fact, and says why rather than naming the field', () => {
+    // This is the exact marker the first round shipped on `web/cors-and-cross-origin`. It is
+    // well-formed in every other respect: `framework` IS a `ProjectIdiom` field and `next` IS
+    // a value the detector produces. It is refused for its GRAIN alone.
+    const body = doc(
+      CORRECT_CONFIGURATION,
+      '<!-- idiom: framework=next -->',
+      'The same structure for a Next.js Route Handler:',
+      '```ts',
+      'export async function GET() { return Response.json({}); }',
+      '```',
+      '## Limits',
+    );
+    const [reason, ...rest] = reasonsFor(body);
+    expect(rest).toEqual([]);
+    // The message has to carry the ARGUMENT: someone who wrote `framework=next` already knows
+    // the field is called `framework`, and "not allowed" would send them to guess.
+    expect(reason).toContain('read once for the whole repository');
+    expect(reason).toContain('a finding belongs to one file');
+    expect(reason).toContain('grain: \'file\'');
+  });
+
+  it('refuses every project-wide fact and permits the file-derived one', () => {
+    // Pins the grain of each fact, so making one project-wide fact markable is a deliberate
+    // edit here and not a quiet consequence of adding a detector.
+    const grains = Object.fromEntries(
+      Object.entries(IDIOM_FACTS).map(([fact, spec]) => [fact, spec.grain]),
+    );
+    expect(grains).toEqual({
+      framework: 'project',
+      packageManager: 'project',
+      headerConfigFile: 'project',
+      envExampleFile: 'project',
+      cookieApi: 'file',
+    });
+  });
+
+  // ── the leak default is inverted: clean is what you get for doing nothing ──
+  it('hands a new consumer that does the naive thing a marker-free body', async () => {
+    // Written as a consumer someone might add next month: load the knowledge base, take
+    // `.body`, show it. No knowledge that markers exist, no strip, no import from
+    // `snippet.ts`. Before the inversion this shape leaked; the three call sites that were
+    // patched one by one could not have protected it.
+    async function aBrandNewSurface(): Promise<string[]> {
+      const loaded = await loadKnowledge(KNOWLEDGE_DIR);
+      return [...loaded.values()].map((knowledge) => `# ${knowledge.title}\n${knowledge.body}`);
+    }
+
+    const rendered = await aBrandNewSurface();
+    expect(rendered.length).toBeGreaterThan(0);
+    for (const page of rendered) expect(page).not.toContain('<!-- idiom');
+
+    // And the guarantee is real rather than vacuous: the markers ARE in the corpus, and the
+    // one caller that needs them can still reach them by name.
+    const docs = await loadKnowledge(KNOWLEDGE_DIR);
+    const cookies = docs.get('doctrine/session-and-cookies');
+    expect(cookies?.rawBody).toContain('<!-- idiom: cookieApi=res.cookie -->');
+    expect(cookies?.body).not.toContain('<!-- idiom');
+    // Removing marker lines is the ONLY difference between the two.
+    expect(cookies?.body).toBe(
+      cookies?.rawBody.split('\n').filter((l) => !l.trim().startsWith('<!-- idiom')).join('\n'),
+    );
+  });
+
+  it('leaves a document without markers byte-identical in both forms', async () => {
+    const docs = await loadKnowledge(KNOWLEDGE_DIR);
+    for (const knowledge of docs.values()) {
+      if (knowledge.rawBody.includes('<!-- idiom')) continue;
+      expect(knowledge.body, knowledge.id).toBe(knowledge.rawBody);
+    }
   });
 
   it('does not read a marker-shaped line inside a code fence as a marker', () => {
@@ -250,23 +324,50 @@ describe('selectSnippet', () => {
   });
 
   it('never picks the closest of two matching blocks — two matches is a refusal', () => {
+    // `validateIdiomMarkers` forbids a document like this from existing, but the SELECTOR
+    // refuses it independently: a corpus check only runs against the documents this
+    // repository ships, and with two blocks legitimately serving the project there is no
+    // basis for preferring one anyway.
     const both = doc(
-      '<!-- idiom: framework=next -->',
-      'the framework way:',
+      '<!-- idiom: cookieApi=res.cookie -->',
+      'one way:',
       '```ts',
       'const a = 1;',
       '```',
       '',
       '<!-- idiom: cookieApi=res.cookie -->',
-      'the cookie way:',
+      'another way:',
       '```ts',
       'const b = 2;',
       '```',
     );
-    const selected = selectSnippet(both, { framework: ['next'], cookieApi: 'res.cookie' });
+    const selected = selectSnippet(both, idiom({ cookieApi: 'res.cookie' }));
     expect(selected.selectedFor).toBeUndefined();
     expect(selected.snippet).toContain('const a = 1;');
     expect(selected.snippet).toContain('const b = 2;');
+  });
+
+  it('does not select on a project-wide fact even when the project carries the value', () => {
+    // The grain rule is enforced in the selector too, not only in the corpus check: a
+    // document edited downstream must not be able to choose code on a project-wide fact.
+    const cors = doc(
+      '<!-- idiom: framework=next -->',
+      'The same structure for a Next.js Route Handler:',
+      '```ts',
+      'export async function GET() { return Response.json({}); }',
+      '```',
+      '',
+      'and the Express form:',
+      '```ts',
+      "app.use((req, res, next) => { res.vary('Origin'); next(); });",
+      '```',
+    );
+    const selected = selectSnippet(cors, { framework: ['next'] });
+    expect(selected.selectedFor).toBeUndefined();
+    // Both forms come back, and the marker does not.
+    expect(selected.snippet).toContain('export async function GET');
+    expect(selected.snippet).toContain("res.vary('Origin')");
+    expect(selected.snippet).not.toContain('<!-- idiom');
   });
 
   it('leaves a document with no markers exactly as it is', () => {
@@ -279,13 +380,16 @@ describe('selectSnippet', () => {
   it('does not select on a marker whose value the detector cannot produce', () => {
     // Even if some future `matches` said yes, an unproducible value must not choose the
     // code a user pastes into their codebase.
+    // A file-grained fact, so the grain rule is not what refuses this — the value is.
     const bogus = doc(
-      '<!-- idiom: framework=remix -->',
-      'Remix:',
+      '<!-- idiom: cookieApi=ctx.cookies.set -->',
+      'Koa:',
       '```ts',
-      'const x = 1;',
+      "ctx.cookies.set('session', id);",
       '```',
     );
-    expect(selectSnippet(bogus, { framework: ['remix'] }).selectedFor).toBeUndefined();
+    // The project genuinely writes `ctx.cookies.set` — the detector just cannot report it.
+    expect(selectSnippet(bogus, { framework: [], cookieApi: 'ctx.cookies.set' }).selectedFor)
+      .toBeUndefined();
   });
 });

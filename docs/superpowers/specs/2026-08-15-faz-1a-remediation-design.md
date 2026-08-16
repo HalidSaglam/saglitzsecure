@@ -193,7 +193,12 @@ uydurma yasağının remediation'a taşınmış hâlidir.
 > PROJE GENELİ bir gerçek — oysa bulgu DOSYA BAZINDA. Express ya da özel sunucu barındıran
 > bir Next.js deposu sıradandır; orada `src/server.ts`teki bir CORS bulgusuna Route Handler
 > kodu verilirdi. `cookieApi`de bu sorun yok: kaynaktan okunur ve projenin cookie'yi
-> gerçekten nasıl yazdığını izler. Bulgudan daha kaba taneli bir olguyla seçim yapmak,
+> gerçekten nasıl yazdığını izler. Bu kural artık bir anket maddesi değil, bir MEKANİZMA:
+> `IDIOM_FACTS`teki her olgu `grain: 'file' | 'project'` taşır ve proje taneli bir olguya
+> konmuş işareti hem doğrulayıcı hem seçici reddeder — reddin mesajı alan adını değil
+> GEREKÇEYİ yazar. Aynı şekilde işaretlerin kullanıcıya sızmaması da artık varsayılan:
+> `KnowledgeDoc.body` işaretsiz hâldir, ham gövdeyi isteyen tek çağıran (`selectSnippet`)
+> onu `rawBody` diye adıyla ister. Bulgudan daha kaba taneli bir olguyla seçim yapmak,
 > dosya seviyesinde bir olgu ya da kural-farkında bir seçici ister — ayrı bir tasarım turu.
 > Bkz. plan'ın "Faz 1a tamamlanma kontrolü" kriter 4 satırı.
 

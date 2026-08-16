@@ -10,8 +10,10 @@
   back code written in a different one. The two are now the same answer.
 
   The selection is not a guess. A knowledge document **declares** which of its blocks is written
-  for which project fact, with a marker that never reaches you — it is stripped from every
-  reply, including `explain_finding`, `security_guide` and `saglitzsecure explain`:
+  for which project fact, with a marker that never reaches you — the knowledge loader hands out
+  the presentable body by default, so `explain_finding`, `security_guide`,
+  `saglitzsecure explain` and every step's `rationale.text` are marker-free without having to
+  ask:
 
   ```md
   <!-- idiom: cookieApi=res.cookie -->
@@ -39,14 +41,28 @@
   and the step names the route: `rationale.knowledgeId`, which `security_guide` and
   `explain_finding` return in full.
 
-- **One knowledge document carries markers** — `doctrine/session-and-cookies`, for the two
-  cookie APIs. The other ten were surveyed and deliberately left alone. Most hold the steps of
-  one answer rather than alternative idioms. The near miss is `web/cors-and-cross-origin`, whose
-  Express and Next.js blocks *are* two idioms of one answer: the only fact that could tell them
-  apart is the framework, which is read project-wide, while a finding is per-file — so a Next.js
-  repository with an Express server would have been handed Route Handler code for an Express
-  finding. Selecting on a fact coarser than the finding needs a file-level fact or a rule-aware
-  selector, and that is a separate piece of work.
+- **How far this reaches today.** One knowledge document carries markers —
+  `doctrine/session-and-cookies` — so one rule,
+  `config/cookie-missing-secure-httponly-samesite`, can produce a selected snippet. The other
+  fourteen rules (`secret/*`, `header/*`, `transport/*`, `deps/*`, `config/cors-*` and the Apple
+  rules) still return the whole section for every project, exactly as before. That is the
+  honest reach: the promise is kept for the case the design names, and no further.
+
+- **A marker may only key on a fact as fine-grained as a finding, and that is enforced.** Each
+  fact carries a `grain`. `cookieApi` is `'file'` — it is counted across your source, so it
+  tracks how your code actually writes cookies. `framework`, `packageManager`,
+  `headerConfigFile` and `envExampleFile` are `'project'`: read once for the whole repository,
+  and a marker keyed on one is refused by both the validator and the selector.
+
+  This rule cost a round. `web/cors-and-cross-origin` was marked on `framework` and then
+  unmarked: its Express and Next.js blocks *are* two idioms of one answer, but a Next.js
+  repository containing an Express server is ordinary, and there a CORS finding in
+  `src/server.ts` was answered with a Route Handler. The declaration was exact and the grain was
+  wrong. Separating those variants needs a file-level fact or a rule-aware selector — separate
+  work, not a marker.
+
+  The other nine unmarked documents mostly hold the steps of one answer rather than alternative
+  idioms.
 
 ## 0.4.0 — 2026-08-16
 

@@ -9,7 +9,6 @@ import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR, type KnowledgeSource } f
 import { remediationPlan, type RemediationPlan } from './remediation.js';
 import { scanProject, VERSION } from './scan.js';
 import { loadScan, paginate, saveScan } from './scanstore.js';
-import { presentableBody } from './snippet.js';
 import { verifyFixes, type VerifyResult } from './verify.js';
 
 const DEFAULT_LIMIT = 20;
@@ -101,23 +100,15 @@ export function buildToolHandlers(): ToolHandlers {
       return {
         ruleId: rule.id, title: rule.title, cwe: rule.cwe, asvs: rule.asvs,
         knowledgeId: doc.id, updated: doc.updated, confidence: doc.confidence,
-        // The body goes out as JSON to a model, not as rendered markdown: the idiom
-        // markers would be read as content. They are a declaration for the snippet
-        // selector and for nobody else.
-        sources: doc.sources, body: presentableBody(doc.body),
+        sources: doc.sources, body: doc.body,
       };
     },
 
     async security_guide(input) {
-      const loaded = await loadKnowledge(KNOWLEDGE_DIR);
-      // The selector's idiom markers are stripped ONCE, here, before either the search or
-      // the reply sees a body. The body leaves as raw text for a reader, so the markers
-      // must not go with it — and the SEARCH must read the same string it returns, or a
-      // query matching only a marker would return a document whose reply does not contain
-      // the queried text at all.
-      const docs = new Map(
-        [...loaded].map(([id, doc]) => [id, { ...doc, body: presentableBody(doc.body) }]),
-      );
+      // `doc.body` is the presentable form, so both the SEARCH below and the reply read the
+      // same marker-free string. Ranking one string and returning another would let a query
+      // match a document on text its reply does not contain.
+      const docs = await loadKnowledge(KNOWLEDGE_DIR);
       // `toLocaleLowerCase('tr')` is DELIBERATELY not used: the Turkish locale
       // folds ASCII `I` onto dotless `ı`, so 'SESSION'.toLocaleLowerCase('tr')
       // becomes 'sessıon' and matches no document — a covered topic would be

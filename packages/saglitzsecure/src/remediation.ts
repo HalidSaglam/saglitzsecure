@@ -274,7 +274,10 @@ export async function remediationPlan(
       throw new Error(`Could not resolve the knowledge section for \`${finding.ruleId}\``);
     }
 
-    const selection = selectSnippet(sectionOf(doc.body, '## Correct configuration'), idiom);
+    // `rawBody`, not `body`: the selector is the one caller that has to see the markers —
+    // they are the declaration it reads. Everything else in this function takes `body`,
+    // which arrives with them already gone.
+    const selection = selectSnippet(sectionOf(doc.rawBody, '## Correct configuration'), idiom);
 
     const facts = idiomFor(finding.ruleId, idiom);
     if (selection.selectedFor !== undefined) {

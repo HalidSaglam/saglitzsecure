@@ -70,6 +70,34 @@ export const IDIOM_MARKER = /^<!--\s*idiom:\s*([A-Za-z][A-Za-z0-9]*)\s*=\s*(\S(?
  * nothing forever.
  */
 export interface IdiomFactSpec {
+  /**
+   * How fine-grained the fact is, and therefore whether a marker may key on it at all.
+   *
+   * This rule was learned the expensive way. `web/cors-and-cross-origin` was marked
+   * `framework=next` in the first round: an EXACT declaration, no guessing anywhere — and
+   * still wrong, because `framework` is read once for the whole repository from
+   * `next.config.*` while a finding belongs to ONE FILE. A Next.js repository carrying an
+   * Express or custom server is ordinary, and there a CORS finding in `src/server.ts` was
+   * answered with a Next.js Route Handler. The declaration was right and the GRAIN was
+   * wrong, which is a failure no amount of care in writing markers can catch.
+   *
+   * So:
+   *
+   * - `'file'` — derived from the source the findings are in, so it tracks how the code
+   *   being fixed is actually written. A marker may key on it.
+   * - `'project'` — read once for the whole repository (a config file, a lockfile). It says
+   *   nothing about the file a finding is in, so a marker may NOT key on it. Selecting a
+   *   variant on a project-wide fact hands some file the wrong variant, and the tool cannot
+   *   tell which file.
+   *
+   * A project-grained fact is not useless — `idiomFor`/`isTailored` legitimately read all
+   * five to decide `tailored`, because "a fact was read" is a claim about the project. It
+   * is choosing CODE on one that is refused.
+   *
+   * Wanting the CORS variants back means finding a file-level fact that separates them, or
+   * making the selector rule-aware. Both are design work, not a marker.
+   */
+  grain: 'file' | 'project';
   /** Every value `detectIdiom` can produce for this fact. */
   values: readonly string[];
   /** Does this project actually carry `value` for this fact? */
@@ -79,25 +107,38 @@ export interface IdiomFactSpec {
 const basename = (path: string): string => path.split('/').pop() ?? '';
 
 export const IDIOM_FACTS: { [K in keyof ProjectIdiom]-?: IdiomFactSpec } = {
+  // Read once for the whole repository, from `next.config.*` and friends. Says nothing
+  // about the file any given finding is in — see `grain`, and the CORS round it cost.
   // A project can carry several frameworks at once, so this is membership, not equality.
   framework: {
+    grain: 'project',
     values: DETECTED_FRAMEWORKS,
     matches: (idiom, value) => idiom.framework.includes(value),
   },
+  // One lockfile for the repository.
   packageManager: {
+    grain: 'project',
     values: PACKAGE_MANAGERS,
     matches: (idiom, value) => idiom.packageManager === value,
   },
+  // Counted across the SOURCE, from the same corpus the findings come from: a project whose
+  // dominant spelling is `res.cookie` is a project whose cookie call sites are written that
+  // way. This is what makes it the one fact a marker may key on today.
   cookieApi: {
+    grain: 'file',
     values: COOKIE_APIS,
     matches: (idiom, value) => idiom.cookieApi === value,
   },
+  // The single place the repository configures headers.
   headerConfigFile: {
+    grain: 'project',
     values: HEADER_CONFIG_FILES,
     matches: (idiom, value) => idiom.headerConfigFile === value,
   },
-  // `envExampleFile` holds a PATH; only its basename is an enumerable value.
+  // One template file for the repository. (`envExampleFile` holds a PATH; only its basename
+  // is an enumerable value.)
   envExampleFile: {
+    grain: 'project',
     values: ENV_EXAMPLE_FILES,
     matches: (idiom, value) =>
       idiom.envExampleFile !== undefined && basename(idiom.envExampleFile) === value,
@@ -106,6 +147,23 @@ export const IDIOM_FACTS: { [K in keyof ProjectIdiom]-?: IdiomFactSpec } = {
 
 const isKnownFact = (fact: string): fact is keyof ProjectIdiom =>
   Object.prototype.hasOwnProperty.call(IDIOM_FACTS, fact);
+
+/**
+ * Why a marker may not key on this fact, or `undefined` when it may. One sentence, because
+ * it is shown to whoever wrote the marker and the field name alone would not tell them
+ * anything they did not already know.
+ */
+function grainRefusal(fact: keyof ProjectIdiom, spec: IdiomFactSpec): string | undefined {
+  if (spec.grain === 'file') return undefined;
+  return (
+    `keys on \`${fact}\`, which is read once for the whole repository while a finding ` +
+    'belongs to one file. Selecting code on a project-wide fact hands the wrong variant to ' +
+    'any file that does not match the repository as a whole — an Express server inside a ' +
+    'Next.js repository, say. A marker may only key on a fact derived from the source the ' +
+    `findings are in (\`grain: 'file'\`); separating these variants needs such a fact or a ` +
+    'rule-aware selector, not a marker'
+  );
+}
 
 interface RawMarker {
   fact: string;
@@ -246,9 +304,11 @@ export function selectSnippet(section: string, idiom: ProjectIdiom): SnippetSele
   const matched = markedBlocksOf(section).filter((block) => {
     if (!isKnownFact(block.fact)) return false;
     const spec = IDIOM_FACTS[block.fact];
-    // The value domain is checked here too, not only in the corpus test: a marker naming
-    // a value the detector cannot produce must never select anything, even if some
-    // future `matches` implementation would say yes.
+    // Grain and value domain are enforced HERE as well as in the corpus test, and for the
+    // same reason: `validateIdiomMarkers` only runs against the documents this repository
+    // ships. A document edited downstream, or one added between test runs, must not be able
+    // to choose the code a user pastes into their codebase on a fact this mechanism refuses.
+    if (grainRefusal(block.fact, spec) !== undefined) return false;
     return spec.values.includes(block.value) && spec.matches(idiom, block.value);
   });
 
@@ -301,6 +361,9 @@ export function validateIdiomMarkers(body: string, section: string): MarkerViola
     }
 
     const spec = IDIOM_FACTS[marker.fact];
+    const refusal = grainRefusal(marker.fact, spec);
+    if (refusal !== undefined) at(marker, refusal);
+
     if (!spec.values.includes(marker.value)) {
       at(
         marker,

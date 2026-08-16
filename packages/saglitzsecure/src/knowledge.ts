@@ -4,6 +4,7 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
+import { presentableBody } from './snippet.js';
 
 /** An empty directory is not a knowledge base; a half-finished `prepack` leaves one behind. */
 function hasContent(dir: string): boolean {
@@ -105,7 +106,29 @@ const FrontmatterSchema = z.object({
 export type KnowledgeSource = z.infer<typeof SourceSchema>;
 
 export interface KnowledgeDoc extends z.infer<typeof FrontmatterSchema> {
+  /**
+   * The body, ready to be shown to someone: the snippet selector's
+   * `<!-- idiom: fact=value -->` markers are already gone.
+   *
+   * This is the DEFAULT on purpose, and the default is the safe direction. Those markers
+   * are invisible in rendered markdown, which is how these documents are read on GitHub —
+   * and every channel this product ships them through is raw text: JSON to a model from
+   * `explain_finding` and `security_guide`, a terminal from `saglitzsecure explain`, the
+   * `rationale.text` and `knowledgeLimits` of a remediation step. All of them printed the
+   * markers at a reader until the strip was added at each site one by one, which meant the
+   * NEXT surface someone wrote would leak them again. Stripping here instead inverts that:
+   * a new consumer that does the naive thing gets clean text, and only a caller that
+   * deliberately reaches for `rawBody` sees a marker.
+   */
   body: string;
+  /**
+   * The body exactly as it sits on disk, markers included.
+   *
+   * Exactly one caller wants this — `selectSnippet`, which cannot read a declaration that
+   * has been removed. If you are not the snippet selector or a check on the markers
+   * themselves, you want `body`.
+   */
+  rawBody: string;
   path: string;
 }
 
@@ -129,7 +152,8 @@ export function parseKnowledgeDoc(relPath: string, raw: string): KnowledgeDoc {
     );
   }
 
-  return { ...parsed.data, body: match[2] ?? '', path: relPath };
+  const rawBody = match[2] ?? '';
+  return { ...parsed.data, body: presentableBody(rawBody), rawBody, path: relPath };
 }
 
 export async function loadKnowledge(dir: string): Promise<Map<string, KnowledgeDoc>> {
