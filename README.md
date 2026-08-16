@@ -76,21 +76,20 @@ are run inside Claude Code. From the CLI the same thing reads
 `claude plugin marketplace add <owner>/<repo>`. Installing the plugin brings
 both halves: the four skills, namespaced as `/saglitzsecure:security-audit`,
 `/saglitzsecure:secure-by-default`, `/saglitzsecure:threat-modeling` and
-`/saglitzsecure:remediation`, and the MCP server above, configured for you from
-the plugin's `.mcp.json` — so `claude mcp add` is not needed on top. If the
-install summary says `Run /reload-plugins to activate.`, run it.
+`/saglitzsecure:remediation`, and the MCP server above, declared inline in the
+plugin manifest — so `claude mcp add` is not needed on top. If the install
+summary says `Run /reload-plugins to activate.`, run it.
+
+Installed as a plugin, the eight tools are named
+`mcp__plugin_saglitzsecure_saglitzsecure__scan_project` and so on; added by hand
+with `claude mcp add saglitzsecure`, they are `mcp__saglitzsecure__scan_project`.
+Pick one route, or write permission rules that cover both prefixes.
 
 To try the plugin from a local clone without a marketplace at all:
 
 ```bash
 claude --plugin-dir /path/to/this/repository
 ```
-
-Note for contributors: `.mcp.json` sits at the repository root because that is
-the plugin root, and Claude Code also reads a root `.mcp.json` as a
-project-scoped MCP config. Working *in* this repository, you will therefore be
-offered the server built from the **published** package rather than your local
-`dist/` — decline it and use your own build if you are testing a change.
 
 ## What this release does not do
 
@@ -149,8 +148,8 @@ packages/
   saglitzsecure/ saglitzsecure — CLI (dist/cli.js) + MCP server (dist/mcp.js)
 knowledge/       an 11-section, dated, primary-sourced knowledge base
 skills/          Claude skills (security-audit, secure-by-default, threat-modeling, remediation)
-.claude-plugin/  plugin.json (the plugin) + marketplace.json (this repo as a marketplace)
-.mcp.json        the MCP server the plugin configures on install
+.claude-plugin/  plugin.json (the plugin, incl. the MCP server it configures on
+                 install) + marketplace.json (this repo as a marketplace)
 ```
 
 ## Publishing

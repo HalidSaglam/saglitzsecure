@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "saglitzsecure": {
-      "command": "npx",
-      "args": ["-y", "--package=saglitzsecure", "saglitzsecure-mcp"]
-    }
-  }
-}

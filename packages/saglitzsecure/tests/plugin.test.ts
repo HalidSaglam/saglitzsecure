@@ -6,14 +6,15 @@ import { describe, expect, it } from 'vitest';
 /**
  * The Claude Code plugin is the ONLY route by which the four skills under `skills/` ever reach a
  * user: Claude Code never looks inside an npm tarball, so shipping them in `files` delivers them
- * to nobody. That makes the three manifests below load-bearing, and each of them names things
- * that live somewhere else in this repository:
+ * to nobody (that copy is kept as a reading channel for CLI-only installs, not as a delivery
+ * mechanism). That makes the two manifests below load-bearing, and both name things that live
+ * somewhere else in this repository:
  *
- *   * `.claude-plugin/plugin.json`      — the plugin's identity and skill namespace;
+ *   * `.claude-plugin/plugin.json`      — the plugin's identity, its skill namespace, and the
+ *                                          inline `mcpServers` block whose command must name a
+ *                                          bin the published npm package actually declares;
  *   * `.claude-plugin/marketplace.json` — the catalogue entry, whose `source` points at a
- *                                          directory that must actually be a plugin;
- *   * `.mcp.json`                        — the MCP server command, whose last argument must be a
- *                                          bin that the published npm package actually declares.
+ *                                          directory that must actually be a plugin.
  *
  * None of those cross-references is checked by `tsc` or by any other test: a renamed skill
  * directory, a mistyped bin name or a marketplace entry pointing at a directory that carries no
@@ -24,6 +25,15 @@ const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const readJson = (relPath: string): any => JSON.parse(readFileSync(join(ROOT, relPath), 'utf8'));
 
 const PLUGIN_NAME = 'saglitzsecure';
+
+/**
+ * The key under `mcpServers` is not a private label: Claude Code builds every tool identifier the
+ * plugin exposes as `mcp__plugin_<plugin-name>_<server-key>__<tool>`, so this string is the middle
+ * segment of all eight of them — the exact strings documented in the CHANGELOG and the only names
+ * a user's permission rules can be keyed to. Renaming it rewrites the whole public surface with
+ * nothing else in the repository objecting, which is why it is pinned here.
+ */
+const MCP_SERVER_KEY = 'saglitzsecure';
 
 function skillDirectories(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true })
@@ -73,6 +83,27 @@ describe('plugin manifest', () => {
       expect(covered).toEqual(onDisk);
     }
   });
+
+  // The docs say a PLUGIN skill takes the last segment of its command from the frontmatter
+  // `name`, falling back to the directory name; probing Claude Code 2.1.233 with a throwaway
+  // plugin (directory `alpha`, frontmatter `name: beta`) showed the DIRECTORY name winning and
+  // `beta` appearing nowhere. Documentation and runtime therefore disagree about which of the two
+  // strings a user types — which is precisely the reason not to let them differ. While they are
+  // equal, both readings give the same command and the answer does not depend on which Claude
+  // Code version the user is on. The moment they differ, the command name is decided by a
+  // discrepancy nobody in this repository controls, and the skill's display label stops matching
+  // the command besides.
+  it('keeps every skill name equal to its directory name', () => {
+    const skillsDir = join(ROOT, 'skills');
+    for (const name of skillDirectories(skillsDir)) {
+      const text = readFileSync(join(skillsDir, name, 'SKILL.md'), 'utf8');
+      const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+      expect(frontmatter, `skills/${name}/SKILL.md has no frontmatter`).not.toBeNull();
+      const declared = /^name:[ \t]*(.+?)[ \t]*$/m.exec(frontmatter![1]!);
+      expect(declared, `skills/${name}/SKILL.md declares no name`).not.toBeNull();
+      expect(declared![1], `skills/${name}/SKILL.md`).toBe(name);
+    }
+  });
 });
 
 describe('marketplace manifest', () => {
@@ -109,10 +140,26 @@ describe('marketplace manifest', () => {
 });
 
 describe('bundled MCP server', () => {
+  // The declaration is INLINE in plugin.json rather than in a `.mcp.json` at the plugin root.
+  // Both are documented, but the plugin root here is the repository root, and Claude Code reads a
+  // root `.mcp.json` as a PROJECT MCP config too. With the plugin installed and the cwd inside
+  // this repository the two registrations collide on the server name and the project one wins,
+  // so every contributor silently gets `mcp__saglitzsecure__*` while every user gets
+  // `mcp__plugin_saglitzsecure_saglitzsecure__*` — different identifiers for the same tools, and
+  // any permission rule keyed to the plugin names stops matching. Inline in plugin.json there is
+  // no project-scoped file to collide with. This test reads the manifest, so restoring a root
+  // `.mcp.json` would not quietly satisfy it.
+  it('is declared inline in the plugin manifest, not in a root .mcp.json', () => {
+    expect(existsSync(join(ROOT, '.mcp.json')), '.mcp.json at the repository root').toBe(false);
+    expect(Object.keys(readJson('.claude-plugin/plugin.json').mcpServers ?? {})).toEqual([
+      MCP_SERVER_KEY,
+    ]);
+  });
+
   it('names a bin that the published package actually declares', () => {
-    const mcp = readJson('.mcp.json');
+    const manifest = readJson('.claude-plugin/plugin.json');
     const pkg = readJson('packages/saglitzsecure/package.json');
-    const servers = Object.entries(mcp.mcpServers ?? {}) as Array<[string, any]>;
+    const servers = Object.entries(manifest.mcpServers ?? {}) as Array<[string, any]>;
     expect(servers.length).toBeGreaterThan(0);
 
     for (const [name, server] of servers) {

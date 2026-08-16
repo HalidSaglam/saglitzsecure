@@ -19,5 +19,11 @@
     "asvs",
     "threat-modeling",
     "apple"
-  ]
+  ],
+  "mcpServers": {
+    "saglitzsecure": {
+      "command": "npx",
+      "args": ["-y", "--package=saglitzsecure", "saglitzsecure-mcp"]
+    }
+  }
 }
