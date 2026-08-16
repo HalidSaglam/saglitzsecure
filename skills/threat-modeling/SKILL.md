@@ -1,6 +1,8 @@
 ---
 name: threat-modeling
 description: Use to work out what a system needs to be protected against — when starting a new project, before making an architectural decision, or when the question "is this system secure enough?" comes up. Reads no code; derives the assets, the trust boundaries and the attacker model.
+license: MIT
+compatibility: Requires the SaglitzSecure MCP server (the saglitzsecure-mcp bin of the saglitzsecure npm package, which the SaglitzSecure plugin bundles) and Node.js 20 or newer.
 ---
 
 # Threat modelling

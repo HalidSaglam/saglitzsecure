@@ -1,0 +1,23 @@
+{
+  "name": "saglitzsecure",
+  "displayName": "SaglitzSecure",
+  "description": "Static security review for web, backend and Apple platform code: four skills that drive an evidence-first audit, plus the SaglitzSecure MCP server they call.",
+  "version": "0.3.0",
+  "author": {
+    "name": "Halid Saglam",
+    "url": "https://github.com/HalidSaglam"
+  },
+  "homepage": "https://github.com/HalidSaglam/saglitzsecure#readme",
+  "repository": "https://github.com/HalidSaglam/saglitzsecure",
+  "license": "MIT",
+  "keywords": [
+    "security",
+    "static-analysis",
+    "sast",
+    "security-scanner",
+    "owasp",
+    "asvs",
+    "threat-modeling",
+    "apple"
+  ]
+}

@@ -6,6 +6,16 @@ order*, and *what it is forbidden to do* with the result. Every skill in this di
 `packages/saglitzsecure/tests/skills.test.ts`: a skill that points at a capability which does not
 exist is worse than no skill at all.
 
+## How they reach a user
+
+This directory is the plugin's default skill scan: it sits at the plugin root next to
+`.claude-plugin/plugin.json`, so installing the `saglitzsecure` plugin installs all four. The
+plugin name is the namespace, which makes the commands `/saglitzsecure:security-audit`,
+`/saglitzsecure:secure-by-default`, `/saglitzsecure:threat-modeling` and
+`/saglitzsecure:remediation`. The install commands are in the [root README](../README.md); adding
+a directory here adds a skill to the plugin, which is why the count is pinned in two places (see
+below).
+
 ## Shipped in phase 0 + phase 1a
 
 | Skill | When it comes into play |

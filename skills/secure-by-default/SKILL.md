@@ -1,6 +1,8 @@
 ---
 name: secure-by-default
 description: Use while the user is writing a new feature — a login flow, an API endpoint, a file upload, cookie handling, Keychain use, a call to an external service — to settle which secure defaults go in from the start. Prevention, not audit; it comes in before the code is written.
+license: MIT
+compatibility: Requires the SaglitzSecure MCP server (the saglitzsecure-mcp bin of the saglitzsecure npm package, which the SaglitzSecure plugin bundles) and Node.js 20 or newer.
 ---
 
 # Secure defaults

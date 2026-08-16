@@ -1,6 +1,8 @@
 ---
 name: remediation
 description: Use when the user wants found vulnerabilities fixed — "fix these", "how do I close this", every fix request that follows an audit report. Applies the fix and PROVES that the fix actually worked.
+license: MIT
+compatibility: Requires the SaglitzSecure MCP server (the saglitzsecure-mcp bin of the saglitzsecure npm package, which the SaglitzSecure plugin bundles) and Node.js 20 or newer.
 ---
 
 # Remediation

@@ -314,6 +314,44 @@ async function main() {
     else pass("skills/ — 4 skills");
   }
 
+  // ── 7b. Plugin and marketplace manifest versions ─────────────────────────
+  // The Claude Code plugin is a SECOND distribution channel for the same
+  // product: `.claude-plugin/plugin.json` carries its own `version`, and the
+  // marketplace entry in `.claude-plugin/marketplace.json` may carry one too.
+  // Nothing links either of them to package.json, so the moment someone bumps
+  // the npm packages without touching the manifests, the two channels claim
+  // different versions of the same code — and the plugin one is the one that
+  // decides whether an installed user EVER RECEIVES the update: Claude Code
+  // ships a plugin update only when that field changes. A silent mismatch is
+  // therefore not cosmetic; it is an update that never arrives.
+  {
+    const pluginManifest = readJson(".claude-plugin/plugin.json");
+    if (pluginManifest.version !== secureVersion) {
+      fail(
+        `.claude-plugin/plugin.json says version "${pluginManifest.version}", the packages are ` +
+        `${secureVersion}. Claude Code hands installed users a plugin update only when this field ` +
+        "changes, so leaving it behind means the update never reaches them.",
+      );
+    } else {
+      pass(`.claude-plugin/plugin.json version — matches ${secureVersion}`);
+    }
+
+    const marketplace = readJson(".claude-plugin/marketplace.json");
+    const entries = marketplace.plugins ?? [];
+    const staleEntries = entries.filter((p) => p.version !== undefined && p.version !== secureVersion);
+    if (staleEntries.length) {
+      fail(
+        `.claude-plugin/marketplace.json: ${staleEntries.map((p) => `"${p.name}" says ${p.version}`).join(", ")}, ` +
+        `the packages are ${secureVersion}. The marketplace entry is what users read before installing.`,
+      );
+    } else {
+      pass(
+        `.claude-plugin/marketplace.json — ${entries.length} plugin ${entries.length === 1 ? "entry" : "entries"}, ` +
+        `no version disagrees with ${secureVersion}`,
+      );
+    }
+  }
+
   // ── 8. server.json version ───────────────────────────────────────────────
   {
     const manifest = readJson("server.json");

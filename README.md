@@ -57,6 +57,41 @@ make up a remediation loop — `remediation_plan`, `verify_fixes`,
 [`packages/saglitzsecure/README.md`](./packages/saglitzsecure/README.md) for
 the detail and for how the loop is used.
 
+### Claude Code plugin (skills + MCP server in one install)
+
+The MCP command above gives Claude the eight tools. It does **not** give it the
+four skills, which are what decide *when* each tool is called, in which order,
+and what may not be said about the result — Claude Code never reads inside an
+npm tarball, so a skill shipped only in the package reaches nobody. The
+supported route for skills is a plugin, and this repository is itself the
+marketplace that serves it:
+
+```
+/plugin marketplace add <owner>/<repo>
+/plugin install saglitzsecure@saglitzsecure
+```
+
+Replace `<owner>/<repo>` with this repository's GitHub slug; the two commands
+are run inside Claude Code. From the CLI the same thing reads
+`claude plugin marketplace add <owner>/<repo>`. Installing the plugin brings
+both halves: the four skills, namespaced as `/saglitzsecure:security-audit`,
+`/saglitzsecure:secure-by-default`, `/saglitzsecure:threat-modeling` and
+`/saglitzsecure:remediation`, and the MCP server above, configured for you from
+the plugin's `.mcp.json` — so `claude mcp add` is not needed on top. If the
+install summary says `Run /reload-plugins to activate.`, run it.
+
+To try the plugin from a local clone without a marketplace at all:
+
+```bash
+claude --plugin-dir /path/to/this/repository
+```
+
+Note for contributors: `.mcp.json` sits at the repository root because that is
+the plugin root, and Claude Code also reads a root `.mcp.json` as a
+project-scoped MCP config. Working *in* this repository, you will therefore be
+offered the server built from the **published** package rather than your local
+`dist/` — decline it and use your own build if you are testing a change.
+
 ## What this release does not do
 
 This section exists so that you read a "clean" scan knowing what it does NOT
@@ -114,6 +149,8 @@ packages/
   saglitzsecure/ saglitzsecure — CLI (dist/cli.js) + MCP server (dist/mcp.js)
 knowledge/       an 11-section, dated, primary-sourced knowledge base
 skills/          Claude skills (security-audit, secure-by-default, threat-modeling, remediation)
+.claude-plugin/  plugin.json (the plugin) + marketplace.json (this repo as a marketplace)
+.mcp.json        the MCP server the plugin configures on install
 ```
 
 ## Publishing

@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- **The four skills now have an install path.** They were shipped inside the npm tarball
+  (`files: [..., "skills", ...]`), and Claude Code never looks inside an npm tarball — so no user
+  has ever received them, and no update path existed either. The supported mechanism is a plugin
+  distributed through a marketplace, and this repository is now both: `.claude-plugin/plugin.json`
+  declares the `saglitzsecure` plugin (the four skills load from the default `skills/` scan, and
+  `.mcp.json` at the plugin root configures the MCP server, so one install delivers both halves),
+  and `.claude-plugin/marketplace.json` lists that plugin with `source: "./"`. The skills are
+  invoked as `/saglitzsecure:security-audit` and friends; the plugin name is the namespace. The
+  npm package is unchanged — `claude mcp add` still works and still delivers the tools alone.
+- **Skill frontmatter completed against the current spec.** Every `SKILL.md` gained `license` and
+  `compatibility` (the latter naming the MCP server the skill cannot work without). Both are
+  Agent Skills spec fields, so the skills stay loadable outside Claude Code as well. No skill body
+  changed. `allowed-tools` was deliberately NOT added: it is a permission grant rather than a
+  restriction, the MCP tool identifiers differ between the plugin-bundled server
+  (`mcp__plugin_saglitzsecure_saglitzsecure__*`) and a manually added one
+  (`mcp__saglitzsecure__*`) so any rule would be wrong for one of the two install paths, and
+  `remediation` edits files, where a silent pre-approval is exactly what you do not want.
+- **Two new drift checks.** `scripts/preflight-release.mjs` refuses to publish when
+  `.claude-plugin/plugin.json` or a marketplace entry disagrees with the package version — the
+  plugin `version` is what decides whether an installed user ever receives an update, so a stale
+  one is not cosmetic. `packages/saglitzsecure/tests/plugin.test.ts` checks the manifests against
+  what actually exists: the skill directories the manifest implies, a marketplace `source` that
+  really contains a plugin manifest whose name matches the entry, and an `.mcp.json` command whose
+  final argument is a bin the published package declares.
+
 ## 0.3.0 — 2026-08-16
 
 Everything a user reads is now English, and the two bins actually start. This release changes no

@@ -1,6 +1,8 @@
 ---
 name: security-audit
 description: Use when the user asks for a security analysis or audit of a project, or asks "is this safe?" — a website, a backend API, an iOS/macOS app or a GitHub repository alike. Presents findings with evidence and says plainly which areas were not covered.
+license: MIT
+compatibility: Requires the SaglitzSecure MCP server (the saglitzsecure-mcp bin of the saglitzsecure npm package, which the SaglitzSecure plugin bundles) and Node.js 20 or newer.
 ---
 
 # Security audit
