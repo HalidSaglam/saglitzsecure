@@ -102,17 +102,33 @@ describe('skills', () => {
     }
   });
 
-  // These two assertions pin the two RULES the audit skill exists to enforce, not their
+  // These two assertions pin the two RULES the audit skill exists to enforce, not their exact
   // wording: a finding may not be claimed without evidence, and the coverage statement is
   // reported on every run. Both are looked for inside the prohibitions section, where the
   // skill states them as bans — merely mentioning "evidence" or "coverage" somewhere in the
-  // prose would not satisfy them. The alternatives in each pattern are there so a rewrite
-  // may rephrase the ban without having to touch this test, while deleting the ban fails it.
+  // prose would not satisfy them.
+  //
+  // The tolerance the alternatives buy is REAL but BOUNDED, and it is worth stating exactly,
+  // because "a rewrite can rephrase freely" is not true. Each pattern accepts two grammatical
+  // shapes of the same ban:
+  //   * the noun-first form  — "No claim without evidence", "The coverage statement is never
+  //     omitted";
+  //   * the verb-first form  — "Never claim a finding without evidence", "Never omit the
+  //     coverage statement".
+  // A rewrite staying inside those two shapes (with the listed verb synonyms) passes. A rewrite
+  // that changes the SHAPE further — an entirely different construction such as "Evidence is a
+  // precondition for every finding", or one that puts a sentence-ending period between the verb
+  // and its object — fails, and that failure is a prompt to update this test deliberately, not
+  // a bug. Deleting the ban always fails.
   it('makes the evidence rule and the coverage statement mandatory in the audit skill', () => {
     const audit = skillFiles().find((s) => s.name === 'security-audit')!;
     expect(audit.text).toContain('## Prohibitions');
     const bans = audit.text.slice(audit.text.indexOf('## Prohibitions'));
-    expect(bans).toMatch(/\bno (?:claim|finding)\b[^.\n]*\bwithout evidence\b/i);
-    expect(bans).toMatch(/\bcoverage statement is never (?:skipped|omitted|dropped|left out)\b/i);
+    expect(bans).toMatch(
+      /\b(?:no (?:claim|finding)|never (?:claim|claimed|report|reported))\b[^.\n]*\bwithout evidence\b/i,
+    );
+    expect(bans).toMatch(
+      /\b(?:coverage statement is never (?:skipped|omitted|dropped|left out)|never (?:skip|omit|drop|leave out)\b[^.\n]*\bcoverage statement)\b/i,
+    );
   });
 });

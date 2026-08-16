@@ -1,6 +1,6 @@
 {
   "name": "saglitzsecure",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Static security scanner that needs no parser: web/backend source and Apple platform configuration, as both a CLI and an MCP server.",
   "mcpName": "io.github.HalidSaglam/saglitzsecure",
   "type": "module",
@@ -44,7 +44,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@saglitz/security-core": "0.2.0",
+    "@saglitz/security-core": "0.3.0",
     "yaml": "^2.6.0",
     "zod": "^3.25.0"
   },

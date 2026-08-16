@@ -62,8 +62,8 @@ protocol, not by this skill.
 ## Prohibitions
 
 - **A threat model is not a finding list.** This skill never claims that any vulnerability
-  exists; it says what needs to be looked at. "There is probably a hole here" is not a finding but an
-  assumption to be verified with `deep_review_protocol` or `scan_project`.
+  exists; it says what needs to be looked at. "There is probably a hole here" is not a finding
+  but an assumption to be verified with `deep_review_protocol` or `scan_project`.
 - **A finding is never claimed without evidence.** A finding claim comes only from a result
   produced by `scan_project` or backed by `deep_review_protocol` with file+line evidence; this
   skill itself produces neither.

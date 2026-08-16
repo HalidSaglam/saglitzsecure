@@ -1,6 +1,6 @@
 {
   "name": "@saglitz/security-core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Parser-free core library carrying SaglitzSecure's finding model, its 15-rule engine and the JSON/Markdown/SARIF report writers.",
   "type": "module",
   "main": "dist/index.js",

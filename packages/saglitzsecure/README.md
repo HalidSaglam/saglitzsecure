@@ -1,10 +1,10 @@
 # saglitzsecure
 
-Ayrıştırıcı (parser) gerektirmeyen, statik bir güvenlik tarayıcısı: web/backend kaynağı ve Apple
-platform yapılandırması üzerinde çalışır, her bulguyu tarihli birincil kaynaklara bağlı bir bilgi
-tabanına dayandırır. Hem komut satırından hem de bir MCP sunucusu olarak kullanılır.
+A static security scanner that needs no parser: it works over web/backend source and Apple platform
+configuration, and grounds every finding in a knowledge base tied to dated primary sources. It is
+used both from the command line and as an MCP server.
 
-## Kurulum ve kullanım
+## Installation and use
 
 ```bash
 npx saglitzsecure scan .
@@ -14,113 +14,118 @@ npx saglitzsecure explain apple/ats-arbitrary-loads
 npx saglitzsecure knowledge --freshness
 ```
 
-## Dosyaları taramadan çıkarma
+## Excluding files from a scan
 
-Varsayılan olarak hiçbir şey dışlanmaz — kendi test/fixture dizinleriniz dahil, her dosya taranır ve
-raporlanır. Kapsamı daraltmak tamamen sizin tercihinizdir ve **asla sessiz değildir**: dışladığınız
-her şey kapsama beyanında sayı ve desenle birlikte görünür. Tarama, dışlama desenleri kalan her
-dosyayı yutarsa (veya proje zaten desteklenen türde hiçbir dosya içermiyorsa) `0` değil `2` çıkış
-koduyla biter — "hiçbir şey denetlenmedi" bir başarı değildir.
+By default nothing is excluded — every file is scanned and reported, your own test and fixture
+directories included. Narrowing the scope is entirely your choice and it is **never silent**:
+everything you exclude appears in the coverage statement together with a count and the patterns. If
+the exclusion patterns swallow every remaining file (or the project simply contains no file of a
+supported type), the scan ends with exit code `2` rather than `0` — "nothing was audited" is not a
+success.
 
-İki yol vardır, ikisi de aynı `.gitignore` söz dizimini (yorumlar, `!` olumsuzlama, `/` dizin eki,
-`*`/`**` joker karakterleri) kullanır ve birlikte kullanılabilir:
+There are two ways, both using the same `.gitignore` syntax (comments, `!` negation, the trailing
+`/` for directories, the `*`/`**` wildcards), and they can be used together:
 
-- **`.saglitzsecureignore`** — tarama kökünde, `.gitignore` gibi bir dosya. Depoya commit edilir,
-  pull request'te gözden geçirilebilir, takımca paylaşılır.
-- **`--exclude <desen>`** — tekrarlanabilir bir bayrak, tek seferlik kullanım için.
+- **`.saglitzsecureignore`** — a file at the scan root, like `.gitignore`. It is committed to the
+  repository, can be reviewed in a pull request, and is shared across the team.
+- **`--exclude <pattern>`** — a repeatable flag, for one-off use.
 
-Kurallar sırayla, `.saglitzsecureignore` önce ve `--exclude` sonra uygulanır; git'in "son eşleşen
-kural kazanır" kuralı gereği bu, **`--exclude` her zaman dosyayı geçersiz kılar** anlamına gelir.
-Örneğin depodaki `.saglitzsecureignore`:
+The rules are applied in order, `.saglitzsecureignore` first and `--exclude` second; by git's "the
+last matching rule wins" rule this means **`--exclude` always overrides the file**. For example,
+the `.saglitzsecureignore` in the repository:
 
 ```
 tests/**
 ```
 
-her şeyi `tests/` altında dışlarken, tek seferlik bir çalıştırmada
+excludes everything under `tests/`, while in a one-off run
 
 ```bash
 npx saglitzsecure scan . --exclude '!tests/keep.ts'
 ```
 
-yalnızca `tests/keep.ts`'i geri kapsama alır — dosyadaki geniş kural kalır, bayrak yalnızca o tek
-dosya için üzerine yazar.
+brings only `tests/keep.ts` back into scope — the broad rule in the file stays, the flag overrides
+it for that one file alone.
 
-Bu, `.gitignore`'un sessiz davranışından kasıtlı olarak farklıdır: `.gitignore` deponuzdaki normal
-dışlamalar için sessiz kalmaya devam eder, ama `.saglitzsecureignore`/`--exclude` ile dışladığınız
-her dosya kapsama beyanında `Kullanıcı yapılandırmasıyla dışlanan dosya: N (desenler: ...)` satırıyla
-raporlanır — dışlamanın kendisi, hangi bulguların gözden kaçtığı gibi kullanıcının bilmesi gereken
-bir bilgidir.
+This is deliberately different from `.gitignore`'s silent behaviour: `.gitignore` goes on being
+silent about the ordinary exclusions in your repository, but every file you exclude with
+`.saglitzsecureignore`/`--exclude` is reported in the coverage statement on a
+`Files excluded by user configuration: N (patterns: ...)` line — the exclusion itself, just like
+which findings were missed, is something the user needs to know.
 
-## MCP yapılandırması
+## MCP configuration
 
 ```bash
 claude mcp add saglitzsecure -- npx -y --package=saglitzsecure saglitzsecure-mcp
 ```
 
-Paket adı (`saglitzsecure`) ile MCP sunucusunun bin adı (`saglitzsecure-mcp`) farklı olduğu için
-`npx`'e `--package` ile hangi paketin kurulacağı açıkça söylenir; `--package` olmadan bare
-`npx -y saglitzsecure-mcp`, npm registry'sinde tam olarak o adı taşıyan (var olmayan) BAŞKA bir
-paket arar ve başarısız olur.
+Because the package name (`saglitzsecure`) and the MCP server's bin name (`saglitzsecure-mcp`)
+differ, `npx` is told explicitly with `--package` which package to install; without `--package`, a
+bare `npx -y saglitzsecure-mcp` looks for a DIFFERENT (non-existent) package carrying exactly that
+name in the npm registry and fails.
 
-Sunucu sekiz araç sunar:
+The server exposes eight tools:
 
-| Araç | Ne yapar |
+| Tool | What it does |
 | --- | --- |
-| `scan_project` | Bir proje dizinini tarar; bulguları önem sırasına göre sayfalanmış olarak, sayım, `scanId` ve kapsama beyanıyla döner. Sonraki sayfa aynı `scanId` ve dönen `cursor` ile istenir. İsteğe bağlı `exclude` dizisi (gitignore söz dizimi) taramadan bilinçli olarak çıkarılacak desenleri verir; dışlananlar sessiz değildir, dönen kapsama beyanındaki `excluded` alanında sayı ve desenlerle raporlanır. |
-| `explain_finding` | Bir kural kimliğini, bağlı olduğu bilgi tabanı bölümünden açıklar: istismar senaryosu, doğru yapılandırma, tarihli kaynaklar. Bilinmeyen bir kural için hata fırlatır. |
-| `security_guide` | Bir güvenlik konusunda tarihli, birincil kaynaklı rehber döner. Konu bilgi tabanında yoksa tavsiye üretmez, kapsanmadığını ve mevcut başlıkları söyler. |
-| `knowledge_freshness` | Bilgi tabanının her bölümünün son güncelleme tarihini ve yaşını listeler. |
-| `remediation_plan` | Seçilen bulgular (parmak izleriyle) için bir düzeltme planı üretir: dosya+satır hedefi, bilgi tabanından gelen güvenli yapılandırma, tarihli gerekçe, bilgi bölümünün kendi sınırları (`knowledgeLimits` — bu değişikliğin neyi bozabileceği değil, bilgi belgesinin kapsamının nerede bittiği) ve uygulama sırası. Hiçbir dosyaya yazmaz — planı Claude uygular. |
-| `verify_fixes` | Bir düzeltmeden SONRA çağrılır; verilen taramayı temel alıp yeniden tarar ve `closed` (kapanan), `stillOpen` (kapanmayan) ve `introduced` (düzeltmenin kendi açtığı yeni açıklar) kümelerini ayırır. Bir bulgu yalnızca `closed`'da görünürse "düzeltildi" sayılır — ama `notProvenFixed` işaretliyse ya da dönen `coverage`ta çöken bir kural varsa bu tek başına yeterli değildir; `limitations` bu durumları adıyla anar. |
-| `threat_model` | Kod yazılmadan ya da denetim yapılmadan önce: projenin varlıklarını, güven sınırlarını, saldırgan modelini ve hedeflenmesi gereken ASVS seviyesini çıkarır; yol adımlarının her biri bir bilgi bölümüne bağlıdır. |
-| `deep_review_protocol` | Motorun statik olarak ulaşamadığı alanlar (yetkilendirme, tenant izolasyonu, iş mantığı istismarı, oturum yönetimi) için Claude'a hangi dosyalara hangi sırayla bakılacağını ve kanıtsız bulgu yazma yasağını veren bir denetim protokolü döner; bulguları araç değil Claude üretir. |
+| `scan_project` | Scans a project directory; returns the findings paginated by severity, with counts, a `scanId` and a coverage statement. The next page is requested with the same `scanId` and the returned `cursor`. The optional `exclude` array (gitignore syntax) gives the patterns to be deliberately left out of the scan; exclusions are not silent, they are reported with a count and the patterns in the returned coverage statement's `excluded` field. |
+| `explain_finding` | Explains a rule id from the knowledge section it is tied to: the exploitation scenario, the correct configuration, dated sources. Throws for an unknown rule. |
+| `security_guide` | Returns a dated, primary-sourced guide on a security topic. If the topic is not in the knowledge base it produces no advice; it says the topic is not covered and lists the available ones. |
+| `knowledge_freshness` | Lists the last-updated date and the age of every section of the knowledge base. |
+| `remediation_plan` | Produces a remediation plan for the selected findings (by fingerprint): a file+line target, the safe configuration from the knowledge base, dated rationale, the knowledge section's own limits (`knowledgeLimits` — not what this change might break, but where the knowledge document's scope ends) and the order of application. It writes to no file — Claude applies the plan. |
+| `verify_fixes` | Called AFTER a fix; it takes the given scan as a baseline, rescans, and separates the `closed`, `stillOpen` and `introduced` (new holes the fix itself opened) sets. A finding counts as "fixed" only if it appears in `closed` — but that alone is not enough if it is marked `notProvenFixed` or if the returned `coverage` shows a crashed rule; `limitations` names those cases explicitly. |
+| `threat_model` | Before code is written or an audit is run: derives the project's assets, trust boundaries, attacker model and the ASVS level it should be aiming for; each step of the path is tied to a knowledge section. |
+| `deep_review_protocol` | Returns an audit protocol for the areas the engine cannot reach statically (authorization, tenant isolation, business-logic abuse, session management), telling Claude which files to look at in which order, plus the ban on writing a finding without evidence; the findings are produced by Claude, not by the tool. |
 
-## Düzeltme döngüsü
+## The remediation loop
 
-`remediation_plan` ve `verify_fixes` birlikte, bir bulguyu "bulundu"dan "kapandığı kanıtlandı"ya
-taşıyan bir döngü oluşturur — araç hiçbir zaman bir dosyaya yazmaz, yalnızca planlar ve doğrular:
+`remediation_plan` and `verify_fixes` together form a loop that carries a finding from "found" to
+"proven closed" — the tool never writes to a file, it only plans and verifies:
 
-1. `scan_project` ile bir temel (`scanId`) al.
-2. Düzeltilecek bulguların `fingerprint`leriyle `remediation_plan` çağır; dönen `steps` bir
-   dosya+satır hedefi, önerilen değişiklik ve gerekçe taşır, `order` alanına göre sıralıdır (sıra
-   keyfi değildir — bkz. `skills/remediation/SKILL.md`).
-3. Değişiklikleri sen (Claude) uygula.
-4. Aynı `scanId` ile `verify_fixes` çağır. Yalnızca `closed` kümesinde görünen bir bulgu
-   "düzeltildi" sayılır — `notProvenFixed` işaretiyle geldiyse ya da `limitations` çöken bir
-   kuralı adıyla andıysa istisna; `introduced` kümesi düzeltmenin kendi açtığı yeni açıkları
-   gösterir ve asla atlanmaz, boş olsa bile.
+1. Take a baseline (`scanId`) with `scan_project`.
+2. Call `remediation_plan` with the `fingerprint`s of the findings to be fixed; the returned `steps`
+   carry a file+line target, the suggested change and a rationale, and are ordered by the `order`
+   field (the order is not arbitrary — see `skills/remediation/SKILL.md`).
+3. You (Claude) apply the changes.
+4. Call `verify_fixes` with the same `scanId`. A finding counts as "fixed" only if it appears in the
+   `closed` set — unless it came back marked `notProvenFixed` or `limitations` named a crashed rule;
+   the `introduced` set shows the new holes the fix itself opened and is never skipped, even when
+   empty.
 
-Bu döngü `remediation` skill'inde adım adım anlatılır (`skills/remediation/SKILL.md`); bir tehdit
-modeli çıkarmak için önce `threat-modeling` skill'i kullanılır.
+This loop is walked through step by step in the `remediation` skill
+(`skills/remediation/SKILL.md`); to derive a threat model, the `threat-modeling` skill comes first.
 
-## Çıkış kodları
+## Exit codes
 
-| Kod | Anlamı |
+| Code | Meaning |
 | --- | --- |
-| `0` | Tarama tamamlandı, `--fail-on` eşiğini aşan bulgu yok. |
-| `1` | Tarama tamamlandı, en az bir bulgu eşiği aştı. |
-| `2` | Araç hatası (geçersiz argüman, okunamayan dizin, vb.) — "temiz" ile karıştırılmamalıdır. |
+| `0` | The scan completed; no finding exceeded the `--fail-on` threshold. |
+| `1` | The scan completed; at least one finding exceeded the threshold. |
+| `2` | Tool error (invalid argument, unreadable directory, and so on) — not to be confused with "clean". |
 
-## Kapsam beyanı
+## Coverage statement
 
-Bu sürüm (Faz 0) şunları kapsar: parser gerektirmeyen 15 kural, web/backend kaynağı (güvenlik
-header'ları, çerez bayrakları, CORS, gömülü sırlar, HTTP adresleri, kilit dosyası) ve Apple platform
-yapılandırması (`Info.plist` üzerinden App Transport Security ve izin gerekçeleri).
+This release covers: 15 parser-free rules over web/backend source (security headers, cookie flags,
+CORS, embedded secrets, HTTP addresses, lock file) and Apple platform configuration (App Transport
+Security and permission purpose strings via `Info.plist`), plus the remediation loop
+(`remediation_plan` → apply → `verify_fixes`) and the threat model and deep-review protocol built
+on top of the knowledge base.
 
-Bu sürüm **şunları kapsamaz**:
+This release **does not cover**:
 
-- **Veri akışı (taint) analizi** — girdiden tehlikeli bir hedefe uzanan zincirler değerlendirilmez.
-- **Bağımlılık CVE eşleştirmesi** — bir kilit dosyasının varlığı denetlenir, içindeki paketlerin
-  bilinen açıkları taranmaz.
-- **Canlı hedef testi** — hiçbir ağ isteği yapılmaz; yalnızca depodaki dosyalar metin olarak okunur.
-- **Python, Go, Ruby, PHP, Java gibi diğer diller** — yalnızca kapsama beyanındaki uzantı listesi
-  okunur; bu dillerdeki bir proje bulgu üretmeden `0` çıkış koduyla biter, ama bu "temiz" anlamına
-  gelmez — hiçbir kaynak dosya incelenmemiştir.
+- **Data-flow (taint) analysis** — chains reaching from an input to a dangerous sink are not
+  evaluated.
+- **Dependency CVE matching** — the existence of a lock file is checked, the known vulnerabilities
+  of the packages inside it are not scanned.
+- **Live target testing** — no network request is made; only the files in the repository are read as
+  text.
+- **Other languages such as Python, Go, Ruby, PHP and Java** — only the extension list in the
+  coverage statement is read; a project in those languages ends with exit code `0` having produced
+  no findings, but that does not mean "clean" — no source file was examined at all.
 
-Bulgular test ve fixture dosyalarını da kapsar: bu sürüm kasıtlı olarak güvensiz bir örnek ile
-gerçek bir açığı ayırt edemez. CI eşiklerinizi buna göre belirleyin.
+Findings cover test and fixture files too: this release cannot deliberately tell a knowingly
+insecure example apart from a real vulnerability. Set your CI thresholds accordingly.
 
-## Lisans
+## License
 
-MIT — bkz. [`LICENSE`](./LICENSE).
+MIT — see [`LICENSE`](./LICENSE).

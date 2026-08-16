@@ -1,31 +1,31 @@
 # SaglitzSecure
 
-Ayrıştırıcı (parser) gerektirmeyen, statik bir güvenlik tarayıcısı: web/backend
-kaynak kodu ve Apple platform yapılandırması (`Info.plist`) üzerinde çalışır,
-her bulguyu dosya + satır kanıtına ve tarihli, birincil kaynaklı bir bilgi
-tabanına bağlar. Hem komut satırından hem de bir MCP sunucusu olarak kullanılır
-— Claude'a bağlanıp "şu projenin güvenlik analizini yap" diyebilir, ya da
-CI/CD hattında bir kapı bekçisi olarak çalıştırabilirsiniz.
+A static security scanner that needs no parser: it works over web/backend
+source code and Apple platform configuration (`Info.plist`), and ties every
+finding to file + line evidence and to a dated, primary-sourced knowledge
+base. It is used both from the command line and as an MCP server — you can
+connect it to Claude and say "run a security analysis on this project", or
+run it as a gatekeeper in a CI/CD pipeline.
 
-Ayırt edici iddia: **kaynağı olmayan tavsiye üretilmez.** Bir konu bilgi
-tabanında yoksa araç susar ve en yakın kapsanan konuları listeler; makul
-görünen ama uydurma bir tavsiye, hiç tavsiye vermemekten kesinlikle daha
-kötüdür.
+The distinguishing claim: **no advice is produced without a source.** If a
+topic is not in the knowledge base the tool stays quiet and lists the nearest
+covered topics; plausible-looking but invented advice is decidedly worse than
+no advice at all.
 
-## Hangi paket?
+## Which package?
 
-Bu bir workspace deposudur, iki paket barındırır:
+This is a workspace repository holding two packages:
 
-| İstediğiniz | Paket |
+| What you want | Package |
 | --- | --- |
-| Bir projeyi CLI'dan ya da MCP üzerinden taramak | [`saglitzsecure`](./packages/saglitzsecure) |
-| Kural motorunu, bulgu modelini veya rapor üreticilerini kendi aracınıza gömmek | [`@saglitz/security-core`](./packages/core) |
+| To scan a project from the CLI or over MCP | [`saglitzsecure`](./packages/saglitzsecure) |
+| To embed the rule engine, the finding model or the report writers in your own tool | [`@saglitz/security-core`](./packages/core) |
 
-Çoğu okuyucu birincisini ister. `core`, `saglitzsecure`'un altında çalışan
-bağımsız bir kütüphanedir (tek çalışma zamanı bağımlılığı `zod`) ve
-`saglitzdesign-mcp` tarafından da gömülür — kural tek yerde yaşasın diye.
+Most readers want the first. `core` is a standalone library running underneath
+`saglitzsecure` (its only runtime dependency is `zod`) and is embedded by
+`saglitzdesign-mcp` as well — so the rules live in one place.
 
-## Kurulum ve kullanım
+## Installation and use
 
 ### CLI
 
@@ -36,9 +36,9 @@ npx saglitzsecure explain apple/ats-arbitrary-loads
 npx saglitzsecure knowledge --freshness
 ```
 
-Çıkış kodları: `0` eşiğin altında · `1` eşik aşıldı · `2` araç hatası
-(geçersiz argüman, okunamayan dizin, hiçbir şey denetlenmedi). "Tarayıcı
-çöktü" ile "kod temiz" asla aynı sinyali vermez.
+Exit codes: `0` below the threshold · `1` threshold exceeded · `2` tool error
+(invalid argument, unreadable directory, nothing audited). "The scanner
+crashed" and "the code is clean" never give the same signal.
 
 ### MCP
 
@@ -46,77 +46,82 @@ npx saglitzsecure knowledge --freshness
 claude mcp add saglitzsecure -- npx -y --package=saglitzsecure saglitzsecure-mcp
 ```
 
-Paket adı (`saglitzsecure`) ile MCP sunucusunun bin adı (`saglitzsecure-mcp`)
-farklı olduğu için `npx`'e `--package` ile hangi paketin kurulacağı açıkça
-söylenir; `--package` olmadan bare `npx -y saglitzsecure-mcp`, npm
-registry'sinde tam olarak o adı taşıyan (var olmayan) BAŞKA bir paket arar ve
-başarısız olur. Sunucu sekiz araç sunar: `scan_project`, `explain_finding`,
-`security_guide`, `knowledge_freshness`, ve bir düzeltme döngüsü kuran
-`remediation_plan`, `verify_fixes`, `threat_model`, `deep_review_protocol`
-— ayrıntı ve döngünün nasıl kullanıldığı için
-[`packages/saglitzsecure/README.md`](./packages/saglitzsecure/README.md).
+Because the package name (`saglitzsecure`) and the MCP server's bin name
+(`saglitzsecure-mcp`) differ, `npx` is told explicitly with `--package` which
+package to install; without `--package`, a bare `npx -y saglitzsecure-mcp`
+looks for a DIFFERENT (non-existent) package carrying exactly that name in the
+npm registry and fails. The server exposes eight tools: `scan_project`,
+`explain_finding`, `security_guide`, `knowledge_freshness`, and the four that
+make up a remediation loop — `remediation_plan`, `verify_fixes`,
+`threat_model`, `deep_review_protocol` — see
+[`packages/saglitzsecure/README.md`](./packages/saglitzsecure/README.md) for
+the detail and for how the loop is used.
 
-## Bu sürüm ne yapmaz
+## What this release does not do
 
-Bu, "temiz" çıkan bir taramanın ne anlama GELMEDİĞİni bilerek okumanız için
-var — bir güvenlik aracının en tehlikeli hata modu çökmek değil, bakmadığı
-yeri bakmış gibi göstermektir:
+This section exists so that you read a "clean" scan knowing what it does NOT
+mean — the most dangerous failure mode of a security tool is not crashing, it
+is making a place it never looked at appear examined:
 
-- **Veri akışı (taint) analizi yok.** Girdiden tehlikeli bir hedefe uzanan
-  zincirler değerlendirilmez; kurallar tek dosya/tek desen düzeyinde çalışır.
-- **Bağımlılık CVE eşleştirmesi yok.** Bir kilit dosyasının (`package-lock.json`
-  vb.) VAR OLUP OLMADIĞI denetlenir, içindeki paketlerin bilinen açıkları
-  taranmaz.
-- **Canlı hedef testi yok.** Araç hiçbir ağ isteği yapmaz; yalnızca depodaki
-  dosyaları metin olarak okur. Bir CDN veya ters vekil sunucunun eklediği
-  güvenlik header'ları görülemez — `header/*` bulguları yalnızca depodaki
-  yapılandırmayı yansıtır.
-- **Yalnızca keşif katmanının tanıdığı dosya türleri taranır.** Web/backend
-  kaynağı (belirli uzantılar) ve Apple platform yapılandırması
-  (`Info.plist`) okunur; Python, Go, Ruby, PHP, Java gibi diğer dillerdeki
-  kaynaklar bu sürümde HİÇ taranmaz. Kurallar dil bağımsızdır ama keşif
-  katmanı bunları hiçbir zaman kurallara ulaştırmaz — **bir projede bulgu
-  çıkmaması, o projenin desteklenmeyen bir dilde yazıldığı durumda "temiz"
-  anlamına gelmez.**
+- **No data-flow (taint) analysis.** Chains reaching from an input to a
+  dangerous sink are not evaluated; the rules work at the single-file,
+  single-pattern level.
+- **No dependency CVE matching.** Whether a lock file (`package-lock.json`
+  and friends) EXISTS is checked; the known vulnerabilities of the packages
+  inside it are not scanned.
+- **No live target testing.** The tool makes no network request; it only
+  reads the files in the repository as text. Security headers added by a CDN
+  or a reverse proxy cannot be seen — `header/*` findings reflect only the
+  configuration in the repository.
+- **Only the file types the discovery layer recognises are scanned.**
+  Web/backend source (certain extensions) and Apple platform configuration
+  (`Info.plist`) are read; sources in other languages such as Python, Go,
+  Ruby, PHP and Java are NOT scanned at all in this release. The rules are
+  language-independent, but the discovery layer never gets those files to the
+  rules — **a project producing no findings does not mean "clean" when that
+  project is written in an unsupported language.**
 
-Bulgular test ve fixture dosyalarını da kapsar: bu sürüm kasıtlı olarak
-güvensiz bir örnek ile gerçek bir açığı ayırt edemez. CI eşiklerinizi
-(`--fail-on`) buna göre belirleyin, ya da kapsamı `.saglitzsecureignore`
-ile daraltın.
+Findings cover test and fixture files too: this release cannot deliberately
+tell a knowingly insecure example apart from a real vulnerability. Set your CI
+thresholds (`--fail-on`) accordingly, or narrow the scope with
+`.saglitzsecureignore`.
 
-Her rapor bir **kapsama beyanıyla** biter: neye bakıldı, neye bakılamadı,
-hangi varsayımla. Bu beyan araçtan ayrı bir belge değil, her taramanın
-zorunlu bir parçasıdır.
+Every report ends with a **coverage statement**: what was looked at, what
+could not be, under which assumption. That statement is not a document
+separate from the tool, it is a mandatory part of every scan.
 
-### Taramadan dosya çıkarma
+### Excluding files from a scan
 
-Varsayılan olarak hiçbir şey dışlanmaz — kendi test/fixture dizinleriniz
-dahil, her dosya taranır. Kapsamı daraltmak tercihinizdir ve asla sessiz
-değildir: dışladığınız her şey kapsama beyanında sayı ve desenle görünür.
+By default nothing is excluded — every file is scanned, your own test and
+fixture directories included. Narrowing the scope is your choice and it is
+never silent: everything you exclude appears in the coverage statement with a
+count and the patterns.
 
-- **`.saglitzsecureignore`** — tarama kökünde, `.gitignore` söz dizimiyle
-  (yorumlar, `!` olumsuzlama, `/` dizin eki, joker karakterler) bir dosya.
-  Depoya commit edilir, takımca paylaşılır.
-- **`--exclude <desen>`** — tekrarlanabilir bir CLI bayrağı, tek seferlik
-  kullanım için; `.saglitzsecureignore`'daki bir kuralı üzerine yazabilir.
+- **`.saglitzsecureignore`** — a file at the scan root, in `.gitignore` syntax
+  (comments, `!` negation, the trailing `/` for directories, wildcards). It is
+  committed to the repository and shared across the team.
+- **`--exclude <pattern>`** — a repeatable CLI flag for one-off use; it can
+  override a rule in `.saglitzsecureignore`.
 
-Ayrıntı ve örnekler için [`packages/saglitzsecure/README.md`](./packages/saglitzsecure/README.md#dosyaları-taramadan-çıkarma).
+For the detail and examples see
+[`packages/saglitzsecure/README.md`](./packages/saglitzsecure/README.md#excluding-files-from-a-scan).
 
-## Depo yapısı
+## Repository layout
 
 ```
 packages/
-  core/          @saglitz/security-core — kural motoru, bulgu modeli, rapor üreticileri
-  saglitzsecure/ saglitzsecure — CLI (dist/cli.js) + MCP sunucusu (dist/mcp.js)
-knowledge/       11 bölümlük, tarihli ve birincil kaynaklı bilgi tabanı
-skills/          Claude skill'leri (security-audit, secure-by-default, threat-modeling, remediation)
+  core/          @saglitz/security-core — rule engine, finding model, report writers
+  saglitzsecure/ saglitzsecure — CLI (dist/cli.js) + MCP server (dist/mcp.js)
+knowledge/       an 11-section, dated, primary-sourced knowledge base
+skills/          Claude skills (security-audit, secure-by-default, threat-modeling, remediation)
 ```
 
-## Yayınlama
+## Publishing
 
-Bu depodan yayın yapıyorsanız `RELEASING.md`'ye bakın — iki paketin
-yayınlanma sırası (`core` önce) ve neden önemli olduğu orada.
+If you are publishing from this repository, see `RELEASING.md` — the order in
+which the two packages are published (`core` first) and why it matters are
+there.
 
-## Lisans
+## License
 
-MIT — bkz. [`LICENSE`](./LICENSE).
+MIT — see [`LICENSE`](./LICENSE).
