@@ -43,7 +43,12 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { analyzeCoreBoundary, coreEntryBypasses, formatViolations } from "./core-boundary.mjs";
+import {
+  analyzeCoreBoundary,
+  coreEntryBypasses,
+  DEFAULT_ALLOWED_BUILTINS,
+  formatViolations,
+} from "./core-boundary.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (relPath) => JSON.parse(readFileSync(join(root, relPath), "utf8"));
@@ -266,10 +271,23 @@ async function main() {
   // server or any other face. `packages/saglitzsecure/tests/core-boundary.test.ts`
   // runs the same analyser — including the negative controls that prove it bites
   // — so the gate and the test cannot drift apart.
+  //
+  // Two ways it is stricter than the check it replaces, both on purpose. The
+  // permitted package list is a literal, not a read of this package.json: the
+  // merged package legitimately carries `yaml` and `@modelcontextprotocol/sdk`
+  // for the faces, and deriving the engine's budget from it would quietly permit
+  // both inside the engine. And node builtins are allowlisted rather than waved
+  // through — `node:child_process` and `node:http` were never npm dependencies,
+  // so nothing ever stopped them, and an engine that can spawn a process or open
+  // a socket is not one whose findings can be described as read-only.
   {
     const coreDir = join(root, "packages/saglitzsecure/src/core");
     const faceDir = join(root, "packages/saglitzsecure/src");
-    const analysis = analyzeCoreBoundary({ coreDir, allowedPackages: ["zod"] });
+    const analysis = analyzeCoreBoundary({
+      coreDir,
+      allowedPackages: ["zod"],
+      allowedBuiltins: DEFAULT_ALLOWED_BUILTINS,
+    });
     if (analysis.fileCount < 20 || analysis.specifierCount < 40) {
       // A check that read nothing would pass everything below.
       fail(
@@ -280,14 +298,16 @@ async function main() {
     } else if (analysis.violations.length) {
       fail(
         "the rule engine reaches outside its boundary:\n" + formatViolations(analysis.violations) +
-        "\n      The engine's runtime dependency budget is `zod` alone and it may not know about " +
-        "any face of the tool — that is what `packages/core` used to enforce, and what this check " +
-        "replaced when the two packages became one.",
+        "\n      The engine's package budget is `zod` alone, its builtin budget is " +
+        `${DEFAULT_ALLOWED_BUILTINS.join(", ")}, and it may not know about any face of the tool — ` +
+        "that is what `packages/core` used to enforce, and what this check replaced when the two " +
+        "packages became one.",
       );
     } else {
       pass(
         `rule engine boundary — ${analysis.fileCount} files, ${analysis.specifierCount} specifiers, ` +
-        `runtime dependencies ${analysis.externalPackages.length ? analysis.externalPackages.join(", ") : "none (budget: zod)"}`,
+        `packages ${analysis.externalPackages.length ? analysis.externalPackages.join(", ") : "none (budget: zod)"}, ` +
+        `builtins ${analysis.builtins.join(", ")}`,
       );
     }
 

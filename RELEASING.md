@@ -54,9 +54,12 @@ node scripts/preflight-release.mjs
 It verifies: whether the working tree is clean, whether `tsc --build` and `npx vitest run` are
 green, that the version is valid semver and that the workspace still holds exactly one package with
 no dependency on the retired `@saglitz/security-core`, that the rule engine under `src/core/`
-imports nothing but node builtins and its permitted `zod` budget and reaches nothing outside itself
-(the check that replaced the old two-package dependency rule — see step 4 of the script), that the
-faces enter the engine only through `src/core/index.ts`, that every path in the `files` array and
+imports no package beyond its permitted `zod` budget, no node builtin beyond `node:crypto`,
+`node:fs/promises` and `node:path`, and nothing at all outside itself (the check that replaced the
+old two-package dependency rule — see step 4 of the script; it is stricter than that rule was,
+because a builtin that can spawn a process or open a socket was never an npm dependency and so was
+never covered), that the faces enter the engine only through `src/core/index.ts`, that every path in
+the `files` array and
 every target in the `exports` map exists (for `knowledge`/`skills`, the source at the root, since
 `prepack` copies them from there), that `knowledge/` carries eleven sections and `skills/` four
 skills, that the MCP server reports the right version and registers eight tools, and that
@@ -102,9 +105,49 @@ npm view saglitzsecure version
 
 There is no second package to publish and no ordering to respect since 0.4.0. `@saglitz/security-core`
 is retired at 0.3.0 and is not republished; the rule engine ships inside `saglitzsecure` and is
-reachable as `saglitzsecure/core`.
+reachable as `saglitzsecure/core`. **Retiring it is an action, not a decision** — see step 5.
 
-### 5. Publish to the MCP Registry
+### 5. Retire what this release supersedes
+
+Not needed for most releases. It is needed for **0.4.0**, and skipping it means the refactor did not
+do the thing it was for.
+
+Collapsing two packages into one changes this repository; it changes **nothing** on the registry.
+`@saglitz/security-core` is still there at 0.2.0 and 0.3.0, still installable, still showing up as a
+second SaglitzSecure entry in npm search — which is precisely the problem 0.4.0 set out to remove.
+`npm deprecate` is what removes it: npm marks the package deprecated in search and on the package
+page, and prints the message on stderr to anyone who installs it. The versions stay installable
+(nothing already depending on them breaks), but nobody new arrives by accident.
+
+Run once, after 0.4.0 is live on npm. An empty version range (`@saglitz/security-core` with no
+`@version`) deprecates **every** published version, which is what is wanted here:
+
+```bash
+npm deprecate @saglitz/security-core "Merged into saglitzsecure 0.4.0. Install 'saglitzsecure' and import { allRules, runRules } from 'saglitzsecure/core' — same exports, one package. This package is no longer updated."
+
+# and, now that 0.3.0 is out, the outstanding item from the 0.2.0 release:
+npm deprecate saglitzsecure@0.2.0 "Broken: the entrypoint guard is false through npm's bin symlink, so the CLI prints nothing and exits 0. Upgrade to saglitzsecure@latest."
+```
+
+The second line replaces a live deprecation message that is itself ASCII-spelled Turkish
+(`gecici: … registry'de okunamiyor; kurulum basarisiz olur`) — the last Turkish string anywhere in
+the product's user-facing surface, and npm prints it to **every** installer of that version. It was
+blocked on 0.3.0 shipping; it is not blocked any more.
+
+Then confirm both, and **confirm them later rather than immediately**: the registry's read side lags
+its write side, and 0.2.0's deprecation was once written off as failed on exactly that basis (see
+"The granular-token trap"). `npm deprecate` works with this account's token; a blank result minutes
+after the command means the read has not caught up, not that the command was refused.
+
+```bash
+npm view @saglitz/security-core deprecated
+npm view @saglitz/security-core versions --json   # every version should carry it
+npm view saglitzsecure@0.2.0 deprecated
+```
+
+To undo a deprecation, re-run it with an empty message: `npm deprecate <pkg> ""`.
+
+### 6. Publish to the MCP Registry
 
 This step comes AFTER npm, because the registry checks, while validating the entry, that the npm
 package really exists and that `mcpName` matches.
@@ -132,7 +175,7 @@ still at the "the owner publishes with their own hands" stage. If a GitHub repos
 later, moving to SaglitzDesign's `.github/workflows/release.yml` with
 `mcp-publisher login github-oidc` is the directly applicable next step.)*
 
-### 6. Verify the published package
+### 7. Verify the published package
 
 Verify the ARTIFACT, not the repository, and reach it the way a user does — **through the installed
 bin, never with `node path/to/dist/cli.js`**. Those two are not the same invocation: npm installs a
@@ -170,7 +213,7 @@ claude mcp add saglitzsecure -- npx -y --package=saglitzsecure saglitzsecure-mcp
 DIFFERENT package carrying exactly that name in the npm registry and does not find it. See the root
 `README.md`.)
 
-### 7. Tag git
+### 8. Tag git
 
 ```bash
 git tag vX.Y.Z
@@ -216,13 +259,10 @@ Practical rules that follow:
 - If access must be changed after the fact, do it from the npm website with an interactive login,
   not from the CLI.
 
-### Outstanding: re-deprecate 0.2.0 in English
-
-The live deprecation message on `saglitzsecure@0.2.0` is itself ASCII-spelled Turkish
-(`gecici: … registry'de okunamiyor; kurulum basarisiz olur`), and npm prints a deprecation message
-on stderr to **every** installer. Once 0.3.0 is out, re-run `npm deprecate` on 0.2.0 with an
-English message pointing at 0.3.0. It is a one-line command and it is the only Turkish string left
-anywhere in the product's user-facing surface.
+*(The item that used to sit here — "Outstanding: re-deprecate 0.2.0 in English", blocked on 0.3.0
+shipping — is no longer outstanding, it is actionable. It moved into step 5 of the sequence, next to
+the `@saglitz/security-core` deprecation, because both are the same one-line command run at the same
+moment for the same reason.)*
 
 ## The `npm audit` decision
 

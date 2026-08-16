@@ -31,13 +31,23 @@
   tool. With the package wall gone, `packages/saglitzsecure/tests/core-boundary.test.ts` is the
   wall. It parses every file under `src/core/` with the TypeScript compiler's own parser and reads
   the module specifiers out of the AST — imports, `export … from`, `import type`, dynamic
-  `import()`, `require()` — then refuses anything that is not a node builtin, is not `zod`, or
-  resolves outside `src/core/`. A dynamic specifier that is not a literal string is refused too,
-  since it is a hole the check cannot see through. It also pins the direction of travel the other
-  way: the CLI and MCP faces may enter the engine only through `src/core/index.ts`, so the engine's
-  public surface stays a decision rather than an accident of file layout. The test carries its own
-  negative controls — fixtures importing the MCP SDK, `yaml`, and a module outside the engine, each
-  asserted to be caught — so it cannot pass by scanning nothing.
+  `import()`, `require()` — then refuses anything that is not `zod` or an allowlisted node builtin,
+  or that resolves outside `src/core/`. A dynamic specifier that is not a literal string is refused
+  too, since it is a hole the check cannot see through. It also pins the direction of travel the
+  other way: the CLI and MCP faces may enter the engine only through `src/core/index.ts`, so the
+  engine's public surface stays a decision rather than an accident of file layout. The test carries
+  its own negative controls — fixtures importing the MCP SDK, `yaml`, a module outside the engine,
+  `node:child_process` and `node:http`, each asserted to be caught — so it cannot pass by scanning
+  nothing.
+
+- **The rule engine may now use three node builtins and no others.** `node:crypto` (finding
+  fingerprints), `node:fs/promises` and `node:path` (the discovery layer walking the tree).
+  Everything else — `node:child_process`, `node:http`, `node:vm`, workers — fails the boundary
+  check. This is stricter than anything the two-package split ever enforced: builtins are not npm
+  dependencies, so no package.json and no dependency graph ever had an opinion about them. For a
+  tool that reads other people's source, the part that does the reading being unable to execute
+  anything or open a socket is a property worth being able to state, so it is now true rather than
+  merely claimed.
 
 - **`scripts/preflight-release.mjs`: the two-package checks were re-expressed, not deleted.** The
   version-lock step no longer has two versions to compare; it now checks that the one version is
@@ -47,6 +57,15 @@
   all and fails only in the consumer's `import`. And the old "core's runtime dependencies must be
   exactly `{ zod }`" check, which read a package.json field, was replaced by the boundary analyser
   above, which reads the code: a package.json can claim `{ zod }` while the source imports `yaml`.
+  Note that with one package the old check would now be actively wrong — `yaml` and
+  `@modelcontextprotocol/sdk` are legitimate dependencies of the merged package, so a check derived
+  from that field would permit both inside the engine. The permitted list is a literal.
+
+- **`RELEASING.md` gained a post-publish retirement step.** Collapsing the packages in this
+  repository does not remove the second entry from the registry — `@saglitz/security-core` remains
+  live and installable until someone runs `npm deprecate` on it. That command, with a message
+  pointing at `saglitzsecure/core`, is now step 5 of the release sequence, together with the
+  long-outstanding re-deprecation of `saglitzsecure@0.2.0` in English.
 
 - **`saglitzsecure` gains an `exports` map.** `.` (unchanged), `./core` (new) and `./package.json`.
   Deep paths into `dist/` that were previously reachable by accident are no longer importable.

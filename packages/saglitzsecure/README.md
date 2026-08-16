@@ -105,10 +105,16 @@ import { allRules, runRules, discover, toSarif } from 'saglitzsecure/core';
 
 It carries the finding model (`Finding`, `Evidence`, `ScanReport`), the 15-rule engine, the
 discovery layer and the JSON/Markdown/SARIF writers. The rules need no parser and work directly
-over text, header configuration and `Info.plist`; the engine's runtime dependency budget is `zod`
-alone, and today it spends none of it — so embedding it pulls in no XML parser, no YAML parser and
-no HTTP client. It also imports nothing from the CLI or the MCP server, which keeps that half of the
-package out of your graph.
+over text, header configuration and `Info.plist`; the engine's package budget is `zod` alone, and
+today it spends none of it — so embedding it pulls in no XML parser, no YAML parser and no HTTP
+client. It also imports nothing from the CLI or the MCP server, which keeps that half of the package
+out of your graph.
+
+Its node builtins are allowlisted as tightly: `node:crypto` for finding fingerprints,
+`node:fs/promises` and `node:path` for walking the tree, and nothing else. The engine cannot spawn a
+process, open a socket or evaluate code — it reads files and returns findings. This is checked at
+release time and by `tests/core-boundary.test.ts`, which parses the engine's imports out of the
+TypeScript AST rather than trusting the manifest.
 
 Up to 0.3.0 this was a second npm package, `@saglitz/security-core`. That package is retired: depend
 on `saglitzsecure` and import `saglitzsecure/core` instead. The named exports are unchanged, so the

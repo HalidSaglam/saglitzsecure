@@ -29,8 +29,11 @@ That entry point carries the finding model, the 15-rule engine and the
 JSON/Markdown/SARIF writers, and nothing about the CLI or MCP — the same
 boundary the separate package used to draw, now enforced by
 `packages/saglitzsecure/tests/core-boundary.test.ts` and by the release
-preflight rather than by npm. The rules need no parser: the engine's runtime
-dependency budget is `zod` alone, and today it spends none of it.
+preflight rather than by npm. The rules need no parser: the engine's package
+budget is `zod` alone, and today it spends none of it. Its node builtins are
+allowlisted too — `node:crypto`, `node:fs/promises`, `node:path` and nothing
+else — so the part of the tool that reads your source cannot spawn a process or
+open a socket.
 
 `@saglitz/security-core` is retired. If you depend on it, drop it and depend on
 `saglitzsecure`, importing from `saglitzsecure/core`.

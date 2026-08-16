@@ -29,6 +29,19 @@
 // What it deliberately reports rather than ignores: a dynamic `import()` or
 // `require()` whose argument is not a literal string. Such a call is a hole this check
 // cannot see through, so it is a violation by construction rather than a silent pass.
+//
+// It is also STRICTER than the package boundary ever was, in two places, and both are
+// deliberate:
+//
+//   - node builtins are allowlisted rather than waved through (see
+//     DEFAULT_ALLOWED_BUILTINS). npm never had an opinion about `node:child_process`,
+//     because it is not a dependency — but a rule engine that can spawn a process is not
+//     a rule engine, and for a SECURITY scanner "the part that reads your source cannot
+//     execute anything or open a socket" is the property worth being able to state;
+//   - the permitted package list is a literal here, not a read of the merged
+//     package.json. That file now legitimately carries `yaml` and
+//     `@modelcontextprotocol/sdk` for the CLI and MCP faces; deriving the engine's budget
+//     from it would quietly permit both inside the engine.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { builtinModules } from 'node:module';
@@ -37,6 +50,25 @@ import ts from 'typescript';
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const BUILTINS = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
+
+/**
+ * Node builtins are NOT waved through. "Its only runtime dependency is zod" was always
+ * an incomplete statement of the constraint: `node:child_process` and `node:http` are
+ * not npm dependencies, and an engine that can spawn a process or open a socket has
+ * stopped being a parser-free rule engine no matter what its package.json says. For a
+ * security scanner that property is the interesting one — the tool reads your source, and
+ * the part of it that reads your source cannot execute anything or phone anywhere.
+ *
+ * So the budget is an ALLOWLIST of what the engine actually needs, and it is deliberately
+ * short. `node:crypto` computes finding fingerprints, `node:fs/promises` and `node:path`
+ * are the discovery layer walking the tree. Anything else — a process, a socket, a worker,
+ * a VM — is a violation, and widening this list should be an argued decision rather than
+ * a side effect of writing an import.
+ */
+export const DEFAULT_ALLOWED_BUILTINS = ['node:crypto', 'node:fs/promises', 'node:path'];
+
+/** `node:path` and `path` name the same module; compare them the same way. */
+const bareBuiltin = (specifier) => (specifier.startsWith('node:') ? specifier.slice(5) : specifier);
 
 /** Every file under `dir` that the TypeScript parser can read, recursively. */
 function sourceFilesUnder(dir) {
@@ -117,12 +149,19 @@ function isInside(dir, file) {
  * @param {object} opts
  * @param {string} opts.coreDir absolute path to the rule engine's directory
  * @param {string[]} [opts.allowedPackages] bare packages the engine may import
+ * @param {string[]} [opts.allowedBuiltins] node builtins the engine may import; see
+ *   DEFAULT_ALLOWED_BUILTINS for why this is an allowlist and not "any builtin"
  * @returns {{ fileCount: number, specifierCount: number, externalPackages: string[],
  *            builtins: string[], imports: Array<{file: string, line: number, kind: string, specifier: string|null, resolved: string|null}>,
  *            violations: Array<{file: string, line: number, specifier: string, reason: string}> }}
  */
-export function analyzeCoreBoundary({ coreDir, allowedPackages = ['zod'] }) {
+export function analyzeCoreBoundary({
+  coreDir,
+  allowedPackages = ['zod'],
+  allowedBuiltins = DEFAULT_ALLOWED_BUILTINS,
+}) {
   const allowed = new Set(allowedPackages);
+  const allowedBuiltinSet = new Set(allowedBuiltins.map(bareBuiltin));
   const files = sourceFilesUnder(coreDir);
   const violations = [];
   const imports = [];
@@ -170,6 +209,17 @@ export function analyzeCoreBoundary({ coreDir, allowedPackages = ['zod'] }) {
       }
       if (BUILTINS.has(specifier) || BUILTINS.has(packageNameOf(specifier))) {
         builtins.add(specifier);
+        if (!allowedBuiltinSet.has(bareBuiltin(specifier))) {
+          violations.push({
+            ...at,
+            specifier,
+            reason:
+              `"${specifier}" is a node builtin, but not one the rule engine is allowed ` +
+              `(${allowedBuiltins.join(', ')}). Being a builtin rather than an npm package is not ` +
+              'a licence: the engine reads source text, so it has no business spawning a process, ' +
+              'opening a socket or evaluating code.',
+          });
+        }
         continue;
       }
       const pkg = packageNameOf(specifier);

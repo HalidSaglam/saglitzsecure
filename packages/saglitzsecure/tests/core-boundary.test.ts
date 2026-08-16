@@ -5,7 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error - a plain .mjs dev script, shared with scripts/preflight-release.mjs so the
 // release gate and this test cannot drift into checking two different things.
-import { analyzeCoreBoundary, coreEntryBypasses } from '../../../scripts/core-boundary.mjs';
+import {
+  analyzeCoreBoundary,
+  coreEntryBypasses,
+  DEFAULT_ALLOWED_BUILTINS,
+} from '../../../scripts/core-boundary.mjs';
 
 const CORE_DIR = fileURLToPath(new URL('../src/core', import.meta.url));
 const PACKAGE_SRC = resolve(CORE_DIR, '..');
@@ -40,7 +44,7 @@ const analyze = (opts: { coreDir: string; allowedPackages?: string[] }): Analysi
  * parses the sources instead of grepping them.
  */
 describe('the rule engine stays behind its boundary', () => {
-  it('imports nothing outside src/core, and no package other than zod', () => {
+  it('imports nothing outside src/core, no package other than zod, and no builtin off the list', () => {
     const result = analyze({ coreDir: CORE_DIR });
     expect(result.violations).toEqual([]);
   });
@@ -66,6 +70,18 @@ describe('the rule engine stays behind its boundary', () => {
   it('spends no third-party dependency at all today', () => {
     const result = analyze({ coreDir: CORE_DIR });
     expect(result.externalPackages).toEqual([]);
+  });
+
+  // Node builtins are NOT free. "Only depends on zod" was always an incomplete statement
+  // of the constraint — `node:child_process` is not an npm dependency either, and for a
+  // security scanner the property worth being able to state is that the part which reads
+  // your source cannot execute anything or open a socket. The observed set is pinned
+  // exactly, so widening it is a deliberate, reviewed act rather than a side effect of
+  // writing an import.
+  it('reaches for exactly three node builtins, none of which can run or connect anything', () => {
+    const result = analyze({ coreDir: CORE_DIR });
+    expect(result.builtins).toEqual(['node:crypto', 'node:fs/promises', 'node:path']);
+    expect(DEFAULT_ALLOWED_BUILTINS).toEqual(['node:crypto', 'node:fs/promises', 'node:path']);
   });
 
   // Proof the check bites. Each fixture below is the exact mistake the vanished package
@@ -109,6 +125,46 @@ describe('the rule engine stays behind its boundary', () => {
       expect(violations).toHaveLength(1);
       expect(violations[0]!.specifier).toBe('@modelcontextprotocol/sdk/server/mcp.js');
       expect(violations[0]!.reason).toContain('@modelcontextprotocol/sdk');
+    });
+
+    // The class the old `dependencies must be { zod }` check could never have caught:
+    // neither of these is an npm dependency, so nothing about a package.json — or about
+    // the vanished package wall — ever stood in their way.
+    it('a builtin that can execute something', async () => {
+      const violations = await violationsFor(
+        'rules/bad.ts',
+        "import { execSync } from 'node:child_process';\nexport const run = execSync;\n",
+      );
+      expect(violations).toHaveLength(1);
+      expect(violations[0]!.specifier).toBe('node:child_process');
+      expect(violations[0]!.reason).toContain('spawning a process');
+    });
+
+    it('a builtin that can open a socket', async () => {
+      const violations = await violationsFor(
+        'rules/bad.ts',
+        "import { get } from 'node:http';\nexport const fetchIt = get;\n",
+      );
+      expect(violations.map((v) => v.specifier)).toEqual(['node:http']);
+    });
+
+    // `node:path` and `path` name the same module, so the allowlist must not be evadable
+    // by dropping the prefix — in either direction.
+    it('but not the three builtins the engine legitimately needs, prefixed or not', async () => {
+      const violations = await violationsFor(
+        'rules/ok2.ts',
+        "import { createHash } from 'node:crypto';\nimport { readFile } from 'fs/promises';\n" +
+          "import { join } from 'path';\nexport const use = [createHash, readFile, join];\n",
+      );
+      expect(violations).toEqual([]);
+    });
+
+    it('and the allowlist cannot be evaded by dropping the node: prefix', async () => {
+      const violations = await violationsFor(
+        'rules/bad.ts',
+        "import { execSync } from 'child_process';\nexport const run = execSync;\n",
+      );
+      expect(violations.map((v) => v.specifier)).toEqual(['child_process']);
     });
 
     it('a YAML parser', async () => {
