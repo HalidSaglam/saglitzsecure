@@ -67,9 +67,9 @@ export function auditVerdict(report) {
 // `auditVerdict` gibi saf fonksiyonları test etmek için) yüklendiğinde `git`/`npm`/ağ
 // yan etkisi TETİKLENMEZ.
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) main();
+if (isMain) await main();
 
-function main() {
+async function main() {
   const errors = [];
   const ok = [];
   const warnings = [];
@@ -164,6 +164,66 @@ function main() {
     pass(`saglitzsecure → @saglitz/security-core bağımlılığı tam sürüme sabit — ${pinnedCoreVersion}`);
   }
 
+  // ── 3b. Sürüm sabitleri: scan.ts'in VERSION'ı ve mcp.ts'in McpServer'a ────
+  // verdiği sürüm, package.json ile eşleşmeli. `scan.ts`, VERSION'ı artık
+  // package.json'dan OKUYARAK türetir (ikinci bir sabit yazılmaz) ve `mcp.ts`
+  // aynı VERSION'ı import edip kullanır — yani ikisi zaten TEK kaynaktan
+  // besleniyor. Yine de bu kontrol burada durur: biri gelecekte bunu tekrar
+  // bir dize sabitine çevirirse (`version: '0.1.0'` gibi), derleme ve testler
+  // bunu YAKALAMAZ — yalnızca gerçekten çalıştırıp sunucunun istemcilere ne
+  // söylediğini ve raporun neyi damgaladığını okumak yakalar. `--skip-build`
+  // ile atlanır: o modda `dist/` güncel olmayabilir.
+  if (!skipBuild) {
+    try {
+      const scanModule = await import(join(root, "packages/saglitzsecure/dist/scan.js"));
+      if (scanModule.VERSION !== secureVersion) {
+        fail(
+          `packages/saglitzsecure/dist/scan.js → VERSION "${scanModule.VERSION}" package.json ` +
+          `sürümüyle ("${secureVersion}") eşleşmiyor — her tarama raporuna YANLIŞ bir sürüm damgalanır.`,
+        );
+      } else {
+        pass(`scan.ts VERSION — ${secureVersion} ile eşleşiyor`);
+      }
+
+      const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+      const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+      const mcpModule = await import(join(root, "packages/saglitzsecure/dist/mcp.js"));
+      const server = mcpModule.createServer();
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "preflight-release", version: "0.0.0" });
+      await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+      try {
+        const serverInfo = client.getServerVersion();
+        if (serverInfo?.version !== secureVersion) {
+          fail(
+            `MCP sunucusu istemcilere sürüm "${serverInfo?.version}" bildiriyor, ` +
+            `package.json ise "${secureVersion}" diyor — bir istemci sunucunun kendisi ` +
+            "hakkında yanlış bilgi alır.",
+          );
+        } else {
+          pass(`MCP sunucusunun bildirdiği sürüm — ${secureVersion} ile eşleşiyor`);
+        }
+
+        // ── 3c. Araç sayısı: sekiz ──────────────────────────────────────────
+        // Bilgi tabanı ve skill sayıları neden pinlendiyse (adım 6-7) aynı
+        // gerekçe: yeni bir araç kasıtlı bir eylem olmalı, sessizce büyümemeli.
+        const { tools } = await client.listTools();
+        if (tools.length !== 8) {
+          fail(`MCP sunucusu 8 araç bekleniyor, ${tools.length} kayıtlı: ${tools.map((t) => t.name).join(", ")}`);
+        } else {
+          pass(`MCP sunucusu — 8 araç`);
+        }
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    } catch (e) {
+      fail(`sürüm sabiti / araç sayısı kontrolü çalıştırılamadı:\n${e?.stack ?? String(e)}`);
+    }
+  } else {
+    warn("sürüm sabiti / araç sayısı kontrolü ATLANDI (--skip-build) — bu bir ✓ DEĞİL.");
+  }
+
   // ── 4. core'un tek çalışma zamanı bağımlılığı zod olmalı ──────────────────
   // core'un XML/YAML/ağ isteği gibi ek bir bağımlılık taşımaması bir tasarım
   // kararı (bkz. packages/core/README.md): kurallar ayrıştırıcı gerektirmez ve
@@ -214,7 +274,11 @@ function main() {
   checkFiles("packages/core", corePkg.files);
   checkFiles("packages/saglitzsecure", securePkg.files, { knownRootCopies: ["knowledge", "skills"] });
 
-  // ── 6. Bilgi tabanı: sekiz bölüm ───────────────────────────────────────────
+  // ── 6. Bilgi tabanı: on bir bölüm ──────────────────────────────────────────
+  // Faz 0'da 8, Faz 1a üç yeni bölüm ekledi (threat model + deep review
+  // protokolünün dayandığı bölümler). Bu sayı kasıtlı olarak sabittir — yeni
+  // bir bölüm eklemek bu kontrolü kırar, yani eklemenin bilinçli bir eylem
+  // olmasını sağlar.
   function countMarkdownFiles(dir) {
     let count = 0;
     for (const entry of readdirSync(dir)) {
@@ -227,18 +291,20 @@ function main() {
   {
     const knowledgeDir = join(root, "knowledge");
     const n = existsSync(knowledgeDir) ? countMarkdownFiles(knowledgeDir) : 0;
-    if (n !== 8) fail(`knowledge/ altında 8 bölüm bekleniyor, ${n} bulundu`);
-    else pass("knowledge/ — 8 bölüm");
+    if (n !== 11) fail(`knowledge/ altında 11 bölüm bekleniyor, ${n} bulundu`);
+    else pass("knowledge/ — 11 bölüm");
   }
 
-  // ── 7. skills/: iki skill ──────────────────────────────────────────────────
+  // ── 7. skills/: dört skill ──────────────────────────────────────────────────
+  // Faz 0'da 2 (security-audit, secure-by-default), Faz 1a iki yeni skill
+  // ekledi (threat-modeling, remediation). Aynı gerekçe: sabit sayı, kasıtlı kırılma.
   {
     const skillsDir = join(root, "skills");
     const n = existsSync(skillsDir)
       ? readdirSync(skillsDir).filter((e) => statSync(join(skillsDir, e)).isDirectory()).length
       : 0;
-    if (n !== 2) fail(`skills/ altında 2 skill dizini bekleniyor, ${n} bulundu`);
-    else pass("skills/ — 2 skill");
+    if (n !== 4) fail(`skills/ altında 4 skill dizini bekleniyor, ${n} bulundu`);
+    else pass("skills/ — 4 skill");
   }
 
   // ── 8. server.json sürümü ──────────────────────────────────────────────────

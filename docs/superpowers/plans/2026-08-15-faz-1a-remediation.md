@@ -1804,7 +1804,7 @@ Spec §11'deki dokuz kriterin karşılandığı yer:
 | `fingerprintOf` üç kararlılık testini geçer | Task 1, Adım 1–4 |
 | SARIF `partialFingerprints` taşır, şema hâlâ geçer | Task 1, Adım 9–10 |
 | `verify_fixes` üç kümeyi ayırır, `introduced` gerçek bir gerilemeyi yakalar | Task 2, Adım 1 (üçüncü test) |
-| `remediation_plan` kalıba uyar, uyamadığında söyler | Task 3, Adım 5 (ikinci ve üçüncü test) |
+| `remediation_plan` kalıbı okuyamadığında bunu söyler — KARŞILANDI. Kalıba UYAN kod üretir — KARŞILANMADI: `change.snippet` her projede bilgi belgesinin `## Doğru yapılandırma` bölümüdür, bayt bayt aynıdır (bkz. spec §5.1); `tailored`/`idiom` yalnızca hangi proje gerçeğinin OKUNDUĞUNU bildirir, snippet'in o gerçeğe göre YAZILDIĞINI değil. Faz 1a'da kapsam dışı bırakıldı, ayrı bir tasarım turu gerektirir — bkz. "Uygulama sırasında planda düzeltilen kusurlar" #2. | Task 3, Adım 5 (ikinci ve üçüncü test) — yalnızca kalıp TESPİTİNİ sınar, `snippet` içeriğini sınamaz |
 | `threat_model` ve `deep_review_protocol` bilgi tabanına bağlı, kapsanmayanı reddeder | Task 5, Adım 1 |
 | İki yeni skill referans doğrulamasını geçer | Task 7, Adım 6 |
 | Araç `.saglitzsecure/` dışında hiçbir dosyayı değiştirmez | Task 8, Adım 2 |
@@ -1815,3 +1815,32 @@ Spec §11'deki dokuz kriterin karşılandığı yer:
 
 IR üreticisi, TypeScript ön ucu, sembol tablosu, yeni kurallar (hepsi Faz 1b); taint (Faz 3);
 yama üretimi ve aracın dosya yazması (kalıcı olarak kapsam dışı, spec §6).
+
+**Honesty pass'te (Task 10) bulunup bilinçli olarak ERTELENEN iki kapasite — ikisi de ayrı bir
+tasarım turu ister, bu dalın sonuna bolt-on edilmedi:**
+
+- **`change.snippet`in projenin kalıbına göre yazılması** (spec §5.1, kabul kriteri 4'ün
+  "uyar" yarısı). Bugün `snippet` her zaman bilgi belgesinin `## Doğru yapılandırma`
+  bölümüdür, hangi proje olursa olsun bayt bayt aynıdır; `tailored`/`idiom` yalnızca hangi
+  proje gerçeğinin OKUNDUĞUNU bildirir. Gerçek bir uyarlama, bilgi belgelerinin `## Doğru
+  yapılandırma` bölümünün framework'e göre çoklu varyant taşımasını (ya da eşdeğer bir
+  şablon mekanizmasını) gerektirir — bkz. "Uygulama sırasında planda düzeltilen kusurlar" #2.
+- **Değişikliğin gerçek kırılma riski içeriği.** `RemediationStep.knowledgeLimits` (Faz 1a'da
+  `breakingRisk`ten yeniden adlandırıldı) bilgi bölümünün `## Sınırlar` başlığını taşır — bu,
+  belgenin KENDİ epistemik sınırıdır, "bu değişiklik neyi bozabilir ve nasıl doğrulanır"
+  sorusunun cevabı DEĞİLDİR. Bu soru Faz 1a'da park edilmişti (Task 3 → Task 6 dispatch'i,
+  bkz. `progress.md` "KONTROLÖR HATASI #2") ve remedy hiçbir dispatch'e girmedi; içerik hâlâ
+  yazılmadı. Gerçek içerik, her kural ailesi için "bu düzeltme neyi kırabilir" ve "kırıldığını
+  nasıl anlarsın" sorularının ayrı ayrı yazılmasını, muhtemelen kural bazlı (bilgi bölümü
+  bazlı değil) yeni bir alan olmasını gerektirir — bilgi bölümlerindeki `## Sınırlar` bu işi
+  yapamaz, çünkü bölüm başına tektir ve kuralın DEĞİL belgenin sınırını anlatır.
+
+## Uygulama sırasında planda düzeltilen kusurlar
+
+Bu tablo kalıcıdır. Planın KENDİ kodunda, uygulama sırasında bulunan kusurları kaydeder —
+planı gelecekte okuyanın, buradaki kodu doğrulanmış varsayıp körlemesine kopyalamaması için.
+
+| # | Görev | Kusur | Düzeltme |
+|---|---|---|---|
+| 1 | T3 | `detectIdiom` çerez API sayımı alt dize üzerinden yapıyordu: `'res.cookie'`, `'res.cookies.set'` ifadesinin gerçek bir alt dizesi. Bu yüzden Next.js `cookies().set(...)` yazan bir proje aynı anda Express olarak da sayılıyordu. Planın Adım 1'deki KENDİ testi, Adım 3'teki KENDİ koduna karşı düşüyordu. | En uzun eşleşme / sahiplenilmiş aralık yaklaşımı. Yanlış tespit edilen bir kalıp, tespit EDİLEMEYEN kalıptan daha kötüdür: yanlış framework'ün kod parçasını `tailored: true` etiketiyle sevk eder. |
+| 2 | T3 | Kabul kriteri 4 (spec §5.1) `remediation_plan`in kodu "projenin kendi kalıbına uydurulmuş" ürettiğini şart koşar — spec'in bu tanım için kullandığı örnek: `res.cookie` yazan bir proje `res.cookie` biçiminde, `cookies().set` yazan `cookies().set` biçiminde plan alır. Şu an ikisi de AYNI planı alıyor: `change.snippet` her zaman bilgi belgesinin `## Doğru yapılandırma` bölümüdür, hangi proje olursa olsun bayt bayt aynıdır (whole-branch review, sha `dc7f03361f46`, iki farklı idiomdaki projede doğrulandı). `tailored`/`idiom` yalnızca "bir gerçek okundu" der, `snippet`i o gerçeğe göre YAZMAZ. Kriteri "kanıtlıyor" görünen test (`remediation.test.ts`, "marks a step tailored...") yalnızca `idiom`un doğru gerçeği taşıdığını sınıyordu; `snippet`e dair tek iddiası `toMatch(/\S/)` — boş olmadığı, projeye uyduğu değil. Yorum bunu "kırılganlık" gerekçesiyle örtüyordu, oysa örttüğü şey kriterin karşılanmamış olmasıydı. | Kapasite bu faz için BOLT-ON edilmedi — ayrı bir tasarım turu gerektirir (snippet'i idiom'a göre yeniden yazmak, bilgi belgesinin `## Doğru yapılandırma` bölümünün tek biçimli olmasına dayanır ve o bölümün framework'e göre çoklu varyant taşıması gerekir). Bunun yerine dürüstlük düzeltildi: tamamlanma kontrolü kriter 4'ün iki yarısını ayırdı ("söyler" karşılandı, "uyar" karşılanmadı), test yorumu ne sınadığını/sınamadığını açıkça yazdı, `change.tailored`/`idiom`ın doc yorumları zaten (Fix round 1'den beri) bu ayrımı taşıyordu — üçüncü belge (plan) tek uyumsuz kalandı. |

@@ -55,7 +55,7 @@ yeşil mi, iki paketin sürümü birbiriyle ve bağımlılık pininin core'un
 sürümüyle eşleşiyor mu, `@saglitz/security-core`'un tek çalışma zamanı
 bağımlılığının hâlâ yalnızca `zod` olduğu, her paketin `files` dizisindeki
 her yolun (saglitzsecure için `knowledge`/`skills` kökten kopyalanacağı için
-kökteki kaynağın) var olduğu, `knowledge/`'ın sekiz bölüm ve `skills/`'in iki
+kökteki kaynağın) var olduğu, `knowledge/`'ın on bir bölüm ve `skills/`'in dört
 skill taşıdığı, `server.json`'ın sürümünün eşleştiği. Herhangi biri
 tutarsızsa çıkış kodu sıfır değildir ve hiçbir şey yayınlanmaz — bunu elle
 çalıştırmak, `npm publish` adımına gelmeden önce aynı denetimi tekrar

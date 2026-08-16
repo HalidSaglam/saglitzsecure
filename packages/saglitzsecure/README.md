@@ -63,7 +63,7 @@ Paket adı (`saglitzsecure`) ile MCP sunucusunun bin adı (`saglitzsecure-mcp`) 
 `npx -y saglitzsecure-mcp`, npm registry'sinde tam olarak o adı taşıyan (var olmayan) BAŞKA bir
 paket arar ve başarısız olur.
 
-Sunucu dört araç sunar:
+Sunucu sekiz araç sunar:
 
 | Araç | Ne yapar |
 | --- | --- |
@@ -71,6 +71,28 @@ Sunucu dört araç sunar:
 | `explain_finding` | Bir kural kimliğini, bağlı olduğu bilgi tabanı bölümünden açıklar: istismar senaryosu, doğru yapılandırma, tarihli kaynaklar. Bilinmeyen bir kural için hata fırlatır. |
 | `security_guide` | Bir güvenlik konusunda tarihli, birincil kaynaklı rehber döner. Konu bilgi tabanında yoksa tavsiye üretmez, kapsanmadığını ve mevcut başlıkları söyler. |
 | `knowledge_freshness` | Bilgi tabanının her bölümünün son güncelleme tarihini ve yaşını listeler. |
+| `remediation_plan` | Seçilen bulgular (parmak izleriyle) için bir düzeltme planı üretir: dosya+satır hedefi, bilgi tabanından gelen güvenli yapılandırma, tarihli gerekçe, bilgi bölümünün kendi sınırları (`knowledgeLimits` — bu değişikliğin neyi bozabileceği değil, bilgi belgesinin kapsamının nerede bittiği) ve uygulama sırası. Hiçbir dosyaya yazmaz — planı Claude uygular. |
+| `verify_fixes` | Bir düzeltmeden SONRA çağrılır; verilen taramayı temel alıp yeniden tarar ve `closed` (kapanan), `stillOpen` (kapanmayan) ve `introduced` (düzeltmenin kendi açtığı yeni açıklar) kümelerini ayırır. Bir bulgu yalnızca `closed`'da görünürse "düzeltildi" sayılır — ama `notProvenFixed` işaretliyse ya da dönen `coverage`ta çöken bir kural varsa bu tek başına yeterli değildir; `limitations` bu durumları adıyla anar. |
+| `threat_model` | Kod yazılmadan ya da denetim yapılmadan önce: projenin varlıklarını, güven sınırlarını, saldırgan modelini ve hedeflenmesi gereken ASVS seviyesini çıkarır; yol adımlarının her biri bir bilgi bölümüne bağlıdır. |
+| `deep_review_protocol` | Motorun statik olarak ulaşamadığı alanlar (yetkilendirme, tenant izolasyonu, iş mantığı istismarı, oturum yönetimi) için Claude'a hangi dosyalara hangi sırayla bakılacağını ve kanıtsız bulgu yazma yasağını veren bir denetim protokolü döner; bulguları araç değil Claude üretir. |
+
+## Düzeltme döngüsü
+
+`remediation_plan` ve `verify_fixes` birlikte, bir bulguyu "bulundu"dan "kapandığı kanıtlandı"ya
+taşıyan bir döngü oluşturur — araç hiçbir zaman bir dosyaya yazmaz, yalnızca planlar ve doğrular:
+
+1. `scan_project` ile bir temel (`scanId`) al.
+2. Düzeltilecek bulguların `fingerprint`leriyle `remediation_plan` çağır; dönen `steps` bir
+   dosya+satır hedefi, önerilen değişiklik ve gerekçe taşır, `order` alanına göre sıralıdır (sıra
+   keyfi değildir — bkz. `skills/remediation/SKILL.md`).
+3. Değişiklikleri sen (Claude) uygula.
+4. Aynı `scanId` ile `verify_fixes` çağır. Yalnızca `closed` kümesinde görünen bir bulgu
+   "düzeltildi" sayılır — `notProvenFixed` işaretiyle geldiyse ya da `limitations` çöken bir
+   kuralı adıyla andıysa istisna; `introduced` kümesi düzeltmenin kendi açtığı yeni açıkları
+   gösterir ve asla atlanmaz, boş olsa bile.
+
+Bu döngü `remediation` skill'inde adım adım anlatılır (`skills/remediation/SKILL.md`); bir tehdit
+modeli çıkarmak için önce `threat-modeling` skill'i kullanılır.
 
 ## Çıkış kodları
 

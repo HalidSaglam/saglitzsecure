@@ -4,10 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { allRules } from '@saglitz/security-core';
 import { describe, expect, it } from 'vitest';
 import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
+import { REVIEW_AREAS } from '../src/advisory.js';
 
 const SKILLS_DIR = fileURLToPath(new URL('../../../skills', import.meta.url));
 
-const MCP_TOOLS = ['scan_project', 'explain_finding', 'security_guide', 'knowledge_freshness'];
+const MCP_TOOLS = [
+  'scan_project', 'explain_finding', 'security_guide', 'knowledge_freshness',
+  'remediation_plan', 'verify_fixes', 'threat_model', 'deep_review_protocol',
+];
 
 function skillFiles(): Array<{ name: string; text: string }> {
   return readdirSync(SKILLS_DIR, { withFileTypes: true })
@@ -27,8 +31,9 @@ function knownIds(docs: ReadonlyMap<string, unknown>): Set<string> {
 }
 
 describe('skills', () => {
-  it('ships exactly the two phase 0 skills', () => {
-    expect(skillFiles().map((s) => s.name).sort()).toEqual(['secure-by-default', 'security-audit']);
+  it('ships exactly the four phase 1a skills', () => {
+    expect(skillFiles().map((s) => s.name).sort())
+      .toEqual(['remediation', 'secure-by-default', 'security-audit', 'threat-modeling']);
   });
 
   it('gives every skill the frontmatter Claude needs to select it', () => {
@@ -73,6 +78,25 @@ describe('skills', () => {
       for (const raw of mentioned) {
         const id = raw.replaceAll('`', '');
         expect(known.has(id), `${skill.name} → ${id}`).toBe(true);
+      }
+    }
+  });
+
+  // `deep_review_protocol` alan adları (`authz`, `tenant`, `business-logic`, `session`) hiçbir
+  // mevcut denetimden geçmiyordu: araç-adı denetimi `includes('_')` şartı yüzünden bunları
+  // eliyor, kural/bilgi denetimleri ise `/`'lı ya da önekli kimlikler arıyor. Bu yüzden ayrı
+  // bir denetim gerekir: `deep_review_protocol`'ün geçtiği paragraftaki alan-biçimli (küçük
+  // harf, tireli, alt çizgisiz) backtick'li her belirteç `REVIEW_AREAS`'ta olmalıdır.
+  it('references only deep_review_protocol area names that exist', () => {
+    const known = new Set<string>(REVIEW_AREAS);
+    const areaShaped = /`([a-z]+(?:-[a-z]+)*)`/g;
+    for (const skill of skillFiles()) {
+      const paragraphs = skill.text.split(/\n\s*\n/).filter((p) => p.includes('deep_review_protocol'));
+      for (const paragraph of paragraphs) {
+        for (const match of paragraph.matchAll(areaShaped)) {
+          const name = match[1]!;
+          expect(known.has(name), `${skill.name} → ${name}`).toBe(true);
+        }
       }
     }
   });

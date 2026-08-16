@@ -1,4 +1,5 @@
 export * from './types.js';
+export * from './fingerprint.js';
 export * from './ir.js';
 export { maskSecrets } from './mask.js';
 export * from './registry.js';

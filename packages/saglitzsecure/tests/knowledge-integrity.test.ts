@@ -1,6 +1,7 @@
 import { allRules } from '@saglitz/security-core';
 import { describe, expect, it } from 'vitest';
 import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
+import { ADVISORY_SECTIONS } from './advisory-sections.js';
 
 /**
  * Dizin yolu burada elle kurulmaz. `resolveKnowledgeDir()` yayınlanmış pakette
@@ -61,7 +62,9 @@ describe('knowledge base', () => {
     const used = new Set(allRules.map((r) => r.knowledgeId));
     // Faz 0'da her bölüm en az bir kurala bağlıdır; bu değişirse bu test
     // kasıtlı olarak gevşetilmelidir, sessizce değil.
-    for (const id of docs.keys()) expect(used.has(id), `kullanılmayan bölüm: ${id}`).toBe(true);
+    for (const id of docs.keys()) {
+      expect(used.has(id) || ADVISORY_SECTIONS.has(id), `kullanılmayan bölüm: ${id}`).toBe(true);
+    }
   });
 
   it('gives every section the required headings, in order', async () => {

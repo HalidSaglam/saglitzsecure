@@ -19,6 +19,7 @@ function finding(over: Partial<Finding> = {}): Finding {
     knowledgeId: 'doctrine/secrets-management',
     remediationHint: 'Anahtarı ortam değişkenine taşıyın.',
     scope: 'shared',
+    fingerprint: '0000000000000000',
     ...over,
   };
 }

@@ -50,11 +50,13 @@ Paket adı (`saglitzsecure`) ile MCP sunucusunun bin adı (`saglitzsecure-mcp`)
 farklı olduğu için `npx`'e `--package` ile hangi paketin kurulacağı açıkça
 söylenir; `--package` olmadan bare `npx -y saglitzsecure-mcp`, npm
 registry'sinde tam olarak o adı taşıyan (var olmayan) BAŞKA bir paket arar ve
-başarısız olur. Sunucu dört araç sunar: `scan_project`, `explain_finding`,
-`security_guide`, `knowledge_freshness` — ayrıntı için
+başarısız olur. Sunucu sekiz araç sunar: `scan_project`, `explain_finding`,
+`security_guide`, `knowledge_freshness`, ve bir düzeltme döngüsü kuran
+`remediation_plan`, `verify_fixes`, `threat_model`, `deep_review_protocol`
+— ayrıntı ve döngünün nasıl kullanıldığı için
 [`packages/saglitzsecure/README.md`](./packages/saglitzsecure/README.md).
 
-## Bu sürüm (Faz 0) ne yapmaz
+## Bu sürüm ne yapmaz
 
 Bu, "temiz" çıkan bir taramanın ne anlama GELMEDİĞİni bilerek okumanız için
 var — bir güvenlik aracının en tehlikeli hata modu çökmek değil, bakmadığı
@@ -106,8 +108,8 @@ Ayrıntı ve örnekler için [`packages/saglitzsecure/README.md`](./packages/sag
 packages/
   core/          @saglitz/security-core — kural motoru, bulgu modeli, rapor üreticileri
   saglitzsecure/ saglitzsecure — CLI (dist/cli.js) + MCP sunucusu (dist/mcp.js)
-knowledge/       8 bölümlük, tarihli ve birincil kaynaklı bilgi tabanı
-skills/          Claude skill'leri (security-audit, secure-by-default)
+knowledge/       11 bölümlük, tarihli ve birincil kaynaklı bilgi tabanı
+skills/          Claude skill'leri (security-audit, secure-by-default, threat-modeling, remediation)
 ```
 
 ## Yayınlama

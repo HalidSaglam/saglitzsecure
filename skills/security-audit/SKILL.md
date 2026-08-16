@@ -112,6 +112,12 @@ raporun en çok alıntılanan, en az doğru parçası olur.
 - **"Temiz" denmez.** Bulgu yoksa doğru cümle şudur: "çalışan kurallar bu depoda bulgu
   üretmedi" — ve hemen ardından hangi kuralların çalışmadığı gelir.
 - **Düzeltme bu fazda otomatik uygulanmaz.** Kullanıcı düzeltme isterse değişiklik bulgunun
-  `remediationHint` alanı ve `explain_finding` çıktısı temel alınarak *önerilir*. Değişiklik
-  uygulandıktan sonra `scan_project` yeniden çalıştırılıp bulgunun kapandığı gösterilmeden
-  "düzeltildi" denmez; yeniden taramada başka bulgu doğduysa o da aynı raporda söylenir.
+  `remediationHint` alanı ve `explain_finding` çıktısı temel alınarak *önerilir*; uygulama ve
+  kanıtlama `remediation` skill'ine aittir (`remediation_plan` → uygula → `verify_fixes`).
+  Değişiklik uygulandıktan sonra `scan_project`i elle yeniden çalıştırıp gözle karşılaştırma
+  YAPILMAZ: bu, `verify_fixes`in özellikle önlediği hatayı elle tekrarlamaktır — elle
+  karşılaştırma parmak izi eşleştirmesini, temel taramanın `target`/`exclude` kapsamını
+  (elle yeniden taramak bunu sessizce genişletir ve düzeltmenin açmadığı sahte bir
+  "introduced" üretir) ve stale-file/çöken-kural sinyallerini kaçırır. `verify_fixes`
+  çağrılmadan, döndürdüğü `closed` kümesi ve `notProvenFixed` istisnası görülmeden
+  "düzeltildi" denmez.

@@ -496,6 +496,9 @@ SaglitzSecure `scan_project`" der.
 
 ## 11. Remediation ve doğrulama (Faz 1 sözleşmesi)
 
+> Bu bölüm Faz 0'ın HEDEF tasarımıdır, Faz 1a'da neyin TESLİM EDİLDİĞİNİN kaydı değildir;
+> teslim durumu için `docs/superpowers/specs/2026-08-15-faz-1a-remediation-design.md` §2/§5/§5.1'e bakın.
+
 `remediation_plan` her bulgu için şunu üretir:
 
 - **Hedef:** dosya + satır aralığı.

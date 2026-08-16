@@ -1,4 +1,5 @@
-import type { Finding, ProjectProfile, ScannedFile, Scope } from './types.js';
+import { fingerprintOf } from './fingerprint.js';
+import type { Finding, FindingInput, ProjectProfile, ScannedFile, Scope } from './types.js';
 
 /**
  * Bir kuralın çalışabilmesi için gereken yetenek. Faz 0'da yalnızca 'text'
@@ -12,7 +13,7 @@ export type Capability = 'text' | 'ir' | 'taint' | 'network';
 export interface RuleContext {
   readonly files: readonly ScannedFile[];
   readonly project: ProjectProfile;
-  report(finding: Finding): void;
+  report(finding: FindingInput): void;
 }
 
 export interface Rule {
@@ -75,7 +76,15 @@ export function runRules(
           if (finding.evidence.length === 0) {
             throw new Error(`Kural ${rule.id} kanıtsız bulgu bildirdi`);
           }
-          buffer.push(finding);
+          const [first] = finding.evidence;
+          buffer.push({
+            ...finding,
+            fingerprint: fingerprintOf({
+              ruleId: finding.ruleId,
+              file: first.file,
+              excerpt: first.excerpt,
+            }),
+          });
         },
       });
     } catch (error) {

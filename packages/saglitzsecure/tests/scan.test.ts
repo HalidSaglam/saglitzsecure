@@ -1,9 +1,9 @@
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { STANDING_COVERAGE_NOTES, toMarkdown } from '@saglitz/security-core';
-import { paginate, saveScan, loadScan, loadLastScan } from '../src/scanstore.js';
+import { paginate, pruneScans, saveScan, loadScan, loadLastScan } from '../src/scanstore.js';
 import { scanProject } from '../src/scan.js';
 
 async function project(files: Record<string, string>): Promise<string> {
@@ -160,6 +160,214 @@ describe('scanstore', () => {
     for (const scanId of ['../../../../../../etc/passwd', 'scan_../../x', 'scan_ZZZ', '']) {
       await expect(loadScan(root, scanId)).rejects.toThrow('Geçersiz tarama kimliği');
     }
+  });
+
+  it('fails with an intelligible Turkish message when a scan id was never written', async () => {
+    const root = await project({ 'package.json': '{}' });
+    await expect(loadScan(root, 'scan_0000000000000000')).rejects.toThrow(
+      /Tarama bulunamadı: scan_0000000000000000.*saklama/s,
+    );
+  });
+
+  // ── review-bulan hata (C1): `Finding.fingerprint` bu dalda ZORUNLU oldu, ama
+  // 0.1.0'da yazılmış bir tarama dosyasında hiçbir bulguda bu alan yok. Böyle
+  // bir raporu `JSON.parse(...) as ScanReport` sessizce kabul eder;
+  // karşılaştırma yapan koda ULAŞMASI, tüm bulguların TEK bir `undefined`
+  // anahtarına çökmesine yol açar. `loadScan` bunu yüklerken reddetmelidir. ──
+  it('refuses a scan report shaped like a pre-0.2.0 baseline (findings with no fingerprint) instead of silently letting it through', async () => {
+    const root = await project({
+      'package.json': '{"dependencies":{"next":"^16.0.0"}}',
+      'package-lock.json': '{"lockfileVersion":3}',
+      'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+    });
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+    expect(report.findings.length).toBeGreaterThan(0);
+
+    // 0.1.0'ın yazacağı şekli elle üret: `fingerprint` alanı yok, `tool.version` eski.
+    const path = join(root, '.saglitzsecure', 'scans', `${report.scanId}.json`);
+    const raw = JSON.parse(await readFile(path, 'utf8')) as {
+      tool: { version: string };
+      findings: Array<Record<string, unknown>>;
+    };
+    raw.tool.version = '0.1.0';
+    raw.findings = raw.findings.map((f) => {
+      const { fingerprint: _fingerprint, ...rest } = f;
+      return rest;
+    });
+    await writeFile(path, JSON.stringify(raw, null, 2), 'utf8');
+
+    await expect(loadScan(root, report.scanId)).rejects.toThrow(/fingerprint/);
+    await expect(loadScan(root, report.scanId)).rejects.toThrow(/0\.1\.0/);
+  });
+});
+
+describe('scan retention', () => {
+  const scansDir = (root: string) => join(root, '.saglitzsecure', 'scans');
+  const BASE_TIME = new Date('2024-01-01T00:00:00Z').getTime();
+
+  /** Writes a minimal scan file directly (bypassing `saveScan`) with a given `startedAt`. */
+  async function writeScanFile(
+    dir: string,
+    id: string,
+    startedAt: string | undefined,
+  ): Promise<void> {
+    const body: Record<string, unknown> = { scanId: id, findings: [] };
+    if (startedAt !== undefined) body.startedAt = startedAt;
+    await writeFile(join(dir, `${id}.json`), JSON.stringify(body), 'utf8');
+  }
+
+  it('leaves a project under the limit untouched', async () => {
+    const root = await project({ 'package.json': '{}' });
+    for (let i = 0; i < 5; i += 1) {
+      await saveScan(root, await scanProject({ root }));
+    }
+    expect(await readdir(scansDir(root))).toHaveLength(5);
+  });
+
+  it('prunes scans past the retention limit, keeping the newest by startedAt', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const ids: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      // `startedAt` is forced into strict, deterministic order — the real
+      // data the algorithm is supposed to sort by — rather than trusting
+      // wall-clock timing between iterations.
+      const report = { ...(await scanProject({ root })), startedAt: new Date(BASE_TIME + i * 1000).toISOString() };
+      await saveScan(root, report);
+      ids.push(report.scanId);
+    }
+
+    const remaining = await readdir(scansDir(root));
+    expect(remaining).toHaveLength(20);
+
+    // The twenty most recently started survive; the five oldest are gone.
+    const survivingIds = new Set(remaining.map((f) => f.replace(/\.json$/, '')));
+    for (const id of ids.slice(-20)) expect(survivingIds.has(id)).toBe(true);
+    for (const id of ids.slice(0, 5)) expect(survivingIds.has(id)).toBe(false);
+
+    // A pruned id fails honestly, with an intelligible Turkish message —
+    // not silently, and not with a raw ENOENT from the filesystem.
+    await expect(loadScan(root, ids[0]!)).rejects.toThrow(/Tarama bulunamadı/);
+  });
+
+  it('never prunes the scan last-scan.json points at, even when it is oldest by startedAt', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const dir = scansDir(root);
+    await mkdir(dir, { recursive: true });
+
+    // An old baseline, pinned by last-scan.json, started long before anything else.
+    const baselineId = 'scan_baaaaaaaaaaaaaaa';
+    const baselineStartedAt = new Date(BASE_TIME - 1000 * 1000).toISOString();
+    await writeScanFile(dir, baselineId, baselineStartedAt);
+    await writeFile(
+      join(root, '.saglitzsecure', 'last-scan.json'),
+      JSON.stringify({ scanId: baselineId, startedAt: baselineStartedAt, findings: [] }),
+      'utf8',
+    );
+
+    // Twenty-five newer scans, each strictly younger than the baseline by
+    // `startedAt`. Written directly (not through `saveScan`) so
+    // `last-scan.json` keeps pointing at the baseline.
+    const newIds: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const id = `scan_c${String(i).padStart(15, '0')}`;
+      newIds.push(id);
+      await writeScanFile(dir, id, new Date(BASE_TIME + i * 1000).toISOString());
+    }
+
+    await pruneScans(root);
+
+    const remaining = await readdir(dir);
+    // Twenty newest of the twenty-five, plus the pinned baseline (oldest of all).
+    expect(remaining).toHaveLength(21);
+    const survivingIds = new Set(remaining.map((f) => f.replace(/\.json$/, '')));
+    expect(survivingIds.has(baselineId)).toBe(true);
+    for (const id of newIds.slice(-20)) expect(survivingIds.has(id)).toBe(true);
+    for (const id of newIds.slice(0, 5)) expect(survivingIds.has(id)).toBe(false);
+
+    // The pinned baseline is still loadable — a caller still holding this id does not fail.
+    expect((await loadScan(root, baselineId)).scanId).toBe(baselineId);
+  });
+
+  it('sorts by startedAt, not mtime, when file modification times are out of logical order', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const dir = scansDir(root);
+    await mkdir(dir, { recursive: true });
+
+    // 25 scans, id_0 the logically OLDEST (startedAt) through id_24 the
+    // NEWEST — but mtimes are assigned in the OPPOSITE order, as an archive
+    // extraction, cloud sync, or backup restore could produce (none of
+    // those are exotic for a directory a user might back up).
+    const ids: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const id = `scan_d${String(i).padStart(15, '0')}`;
+      ids.push(id);
+      await writeScanFile(dir, id, new Date(BASE_TIME + i * 1000).toISOString());
+      const reversedMtime = new Date(BASE_TIME + (25 - i) * 1000);
+      await utimes(join(dir, `${id}.json`), reversedMtime, reversedMtime);
+    }
+
+    await pruneScans(root);
+
+    const remaining = new Set((await readdir(dir)).map((f) => f.replace(/\.json$/, '')));
+    expect(remaining.size).toBe(20);
+    // Correct (startedAt-based) survivors: the 20 with the LATEST startedAt.
+    for (const id of ids.slice(-20)) expect(remaining.has(id)).toBe(true);
+    for (const id of ids.slice(0, 5)) expect(remaining.has(id)).toBe(false);
+  });
+
+  it('sorts by startedAt, not readdir order, when every mtime is identical', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const dir = scansDir(root);
+    await mkdir(dir, { recursive: true });
+
+    const sameMtime = new Date(BASE_TIME);
+    const ids: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const id = `scan_e${String(i).padStart(15, '0')}`;
+      ids.push(id);
+      await writeScanFile(dir, id, new Date(BASE_TIME + i * 1000).toISOString());
+      await utimes(join(dir, `${id}.json`), sameMtime, sameMtime);
+    }
+
+    await pruneScans(root);
+
+    const remaining = new Set((await readdir(dir)).map((f) => f.replace(/\.json$/, '')));
+    expect(remaining.size).toBe(20);
+    for (const id of ids.slice(-20)) expect(remaining.has(id)).toBe(true);
+    for (const id of ids.slice(0, 5)) expect(remaining.has(id)).toBe(false);
+  });
+
+  it('never prunes a scan whose startedAt is missing or unparseable', async () => {
+    const root = await project({ 'package.json': '{}' });
+    const dir = scansDir(root);
+    await mkdir(dir, { recursive: true });
+
+    // 22 normally-dated scans (enough, with the two below, to exceed the
+    // limit and trigger pruning) plus one with NO `startedAt` field and one
+    // with a malformed one. An unrankable file is never assumed "old" —
+    // keeping it costs disk; guessing wrong and deleting it costs data.
+    const datedIds: string[] = [];
+    for (let i = 0; i < 22; i += 1) {
+      const id = `scan_f${String(i).padStart(15, '0')}`;
+      datedIds.push(id);
+      await writeScanFile(dir, id, new Date(BASE_TIME + i * 1000).toISOString());
+    }
+    const missingId = 'scan_ffffffffffffff01';
+    const malformedId = 'scan_ffffffffffffff02';
+    await writeScanFile(dir, missingId, undefined);
+    await writeScanFile(dir, malformedId, 'not-a-real-date');
+
+    await pruneScans(root);
+
+    const remaining = new Set((await readdir(dir)).map((f) => f.replace(/\.json$/, '')));
+    // Both unrankable files survive regardless of position.
+    expect(remaining.has(missingId)).toBe(true);
+    expect(remaining.has(malformedId)).toBe(true);
+    // Among the 22 dated files, only the 20 most recent survive.
+    for (const id of datedIds.slice(-20)) expect(remaining.has(id)).toBe(true);
+    for (const id of datedIds.slice(0, 2)) expect(remaining.has(id)).toBe(false);
+    expect(remaining.size).toBe(22);
   });
 });
 

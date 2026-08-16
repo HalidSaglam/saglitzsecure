@@ -24,6 +24,7 @@ function finding(over: Partial<Finding> = {}): Finding {
     knowledgeId: 'doctrine/secrets-management',
     remediationHint: 'Anahtarı ortam değişkenine taşıyın.',
     scope: 'shared',
+    fingerprint: '0000000000000000',
     ...over,
   };
 }
@@ -127,5 +128,11 @@ describe('toSarif', () => {
   it('records the coverage notes so they survive the machine-readable format', () => {
     const doc = JSON.parse(toSarif(report([])));
     expect(doc.runs[0].properties.coverage.notes).toContain('not');
+  });
+
+  it('carries the finding fingerprint as a SARIF partial fingerprint', () => {
+    const doc = JSON.parse(toSarif(report([finding()])));
+    expect(doc.runs[0].results[0].partialFingerprints.saglitzsecureFingerprint)
+      .toBe(finding().fingerprint);
   });
 });

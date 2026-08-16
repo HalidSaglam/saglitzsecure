@@ -43,7 +43,7 @@ en çok istenen yeteneğini en büyük alt sistemin arkasına koymak olurdu.
 
 | Karar | Seçim | Gerekçe |
 |---|---|---|
-| `remediation_plan` çıktısı | Uygulanabilir **plan** (hedef, güvenli kod, sıra, kırılma riski) — yama değil | Faz 0 motoru metin eşleştirici; güvenilir yama üretemez ve yanlış yama doğrudan bozuk kod demektir |
+| `remediation_plan` çıktısı | Uygulanabilir **plan** (hedef, güvenli kod, sıra, bilgi bölümünün sınırları) — yama değil | Faz 0 motoru metin eşleştirici; güvenilir yama üretemez ve yanlış yama doğrudan bozuk kod demektir |
 | Bulgu eşleştirme | İçerik tabanlı **parmak izi** | Satır numarası, düzeltme uygulandığı anda kayar |
 | Parmak izinin yeri | `Finding.fingerprint`, SARIF `partialFingerprints` olarak da yayılır | Aynı hesaplama GitHub Code Scanning'in commit'ler arası izlemesini de besler |
 | `verify_fixes` çıktısı | Üç küme: kapanan, kapanmayan, **yeni ortaya çıkan** | Bir düzeltme yeni bir açık açabilir; yalnızca "eskisi gitti mi" bakan doğrulama kendi hasarını görmez |
@@ -151,9 +151,9 @@ Girdi `scanId` ve `findingIds[]` (parmak izleri). Her bulgu için:
 | Alan | İçerik |
 |---|---|
 | `target` | Dosya + satır aralığı |
-| `change` | Güvenli varsayılan kod, **projenin kendi kalıbına uydurulmuş** |
+| `change` | Güvenli varsayılan kod; hedef, **projenin kendi kalıbına uydurulmuş** olmasıdır (bkz. §5.1'in sonundaki Faz 1a durumu) |
 | `rationale` | Bilgi tabanı bölümüne bağlı, tarihli |
-| `breakingRisk` | Bu değişikliğin neyi bozabileceği ve nasıl doğrulanacağı |
+| `knowledgeLimits` (Faz 1a'da `breakingRisk`ten yeniden adlandırıldı) | Bilgi bölümünün kendi epistemik sınırı — bu değişikliğin neyi bozabileceği ve nasıl doğrulanacağı DEĞİL |
 | `order` | Birbirine bağlı düzeltmelerde uygulama sırası |
 
 ### 5.1 "Projenin kendi kalıbı" ne demek
@@ -165,6 +165,14 @@ olarak doğru ama uygulanamaz bir plandır.
 
 **Kalıbı okuyamazsa genel bir öneri verir ve bunu söyler.** Uydurmaz. Bu, Faz 0'ın §8.2
 uydurma yasağının remediation'a taşınmış hâlidir.
+
+> **Faz 1a durumu (Task 10 honesty pass):** Yukarıdaki tanımın yalnızca "okuyamazsa söyler"
+> yarısı TESLİM EDİLDİ. "Okuyabildiğinde kodu o kalıba UYDURUR" yarısı teslim EDİLMEDİ:
+> `change.snippet` her projede bilgi belgesinin `## Doğru yapılandırma` bölümüdür, hangi
+> proje olursa olsun bayt bayt aynıdır. `change.tailored`/`change.idiom` yalnızca hangi
+> proje gerçeğinin OKUNDUĞUNU bildirir, snippet'in o gerçeğe göre YAZILDIĞINI değil. Bkz.
+> plan'ın "Faz 1a tamamlanma kontrolü" kriter 4 satırı ve "bilinçli olarak yapılmayanlar"
+> bölümü.
 
 ### 5.2 Sıra neden bir alan
 
