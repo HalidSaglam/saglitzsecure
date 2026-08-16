@@ -2,7 +2,7 @@ import { chmod, mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DISCOVERY_LIMITATIONS, detectProject, discover, isIgnored, parseGitignore } from '../src/discovery.js';
+import { DISCOVERY_LIMITATIONS, detectProject, discover, isIgnored, parseGitignore } from '../src/core/discovery.js';
 
 async function fixture(files: Record<string, string>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'sgs-'));

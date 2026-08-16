@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countBySeverity, type ScanReport } from '@saglitz/security-core';
+import { countBySeverity, type ScanReport } from '../src/core/index.js';
 import { describe, expect, it, vi } from 'vitest';
 import { runCli } from '../src/cli.js';
 

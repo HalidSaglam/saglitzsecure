@@ -1,6 +1,59 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-08-16
+
+### Breaking: one package instead of two
+
+- **`@saglitz/security-core` is retired; everything ships as `saglitzsecure`.** npm showed two
+  entries for one product. Nobody installed the second on purpose — it arrived as a dependency —
+  but two entries read as two things to choose between, and the choice was never real. The rule
+  engine, the finding model and the JSON/Markdown/SARIF writers now live at
+  `packages/saglitzsecure/src/core/` and ship inside the one package.
+
+  **If you depend on `@saglitz/security-core`:** remove it from your `dependencies`, add
+  `saglitzsecure`, and change the import specifier — nothing else.
+
+  ```diff
+  - import { allRules, runRules } from '@saglitz/security-core';
+  + import { allRules, runRules } from 'saglitzsecure/core';
+  ```
+
+  Every named export is unchanged, in name and in shape. The `saglitzsecure/core` subpath carries
+  the engine alone: importing it pulls in no MCP server, no CLI and no YAML parser. There is no
+  0.4.0 of `@saglitz/security-core`; 0.3.0 is its last version and it will not be updated.
+
+  Users of the CLI (`npx saglitzsecure scan .`), of the MCP server, or of the Claude Code plugin
+  need to do nothing. `@saglitz/security-core` was never a documented entry point for them.
+
+- **The split's two guarantees are now tested, not merely structural.** `packages/core` bought
+  exactly two things, both of which npm enforced for free: the rule engine has one permitted
+  runtime dependency (`zod`), and it knows nothing about MCP, the CLI or any other face of the
+  tool. With the package wall gone, `packages/saglitzsecure/tests/core-boundary.test.ts` is the
+  wall. It parses every file under `src/core/` with the TypeScript compiler's own parser and reads
+  the module specifiers out of the AST — imports, `export … from`, `import type`, dynamic
+  `import()`, `require()` — then refuses anything that is not a node builtin, is not `zod`, or
+  resolves outside `src/core/`. A dynamic specifier that is not a literal string is refused too,
+  since it is a hole the check cannot see through. It also pins the direction of travel the other
+  way: the CLI and MCP faces may enter the engine only through `src/core/index.ts`, so the engine's
+  public surface stays a decision rather than an accident of file layout. The test carries its own
+  negative controls — fixtures importing the MCP SDK, `yaml`, and a module outside the engine, each
+  asserted to be caught — so it cannot pass by scanning nothing.
+
+- **`scripts/preflight-release.mjs`: the two-package checks were re-expressed, not deleted.** The
+  version-lock step no longer has two versions to compare; it now checks that the one version is
+  valid semver, that the workspace still holds exactly one package, and that no dependency on
+  `@saglitz/security-core` has crept back. The `files`-array check gained a sibling that verifies
+  every target in the new `exports` map exists — a broken subpath export produces no npm warning at
+  all and fails only in the consumer's `import`. And the old "core's runtime dependencies must be
+  exactly `{ zod }`" check, which read a package.json field, was replaced by the boundary analyser
+  above, which reads the code: a package.json can claim `{ zod }` while the source imports `yaml`.
+
+- **`saglitzsecure` gains an `exports` map.** `.` (unchanged), `./core` (new) and `./package.json`.
+  Deep paths into `dist/` that were previously reachable by accident are no longer importable.
+
+### Also in this release
+
+These landed after 0.3.0 was cut and go out with 0.4.0.
 
 - **The four skills now have an install path.** They were shipped inside the npm tarball
   (`files: [..., "skills", ...]`), and Claude Code never looks inside an npm tarball — so no user

@@ -1,4 +1,4 @@
-import type { ProjectProfile, ScannedFile } from '@saglitz/security-core';
+import type { ProjectProfile, ScannedFile } from './core/index.js';
 
 /**
  * The project's own idiom. `remediation_plan` does NOT use this to fit the CODE

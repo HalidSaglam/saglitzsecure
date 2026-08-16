@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
-import { allRules, toMarkdown, toSarif } from '@saglitz/security-core';
+import { allRules, toMarkdown, toSarif } from '../src/core/index.js';
 import { describe, expect, it } from 'vitest';
 import { threatModel } from '../src/advisory.js';
 import { runCli } from '../src/cli.js';
@@ -16,12 +16,12 @@ import { verifyFixes } from '../src/verify.js';
 const NEXT_APP = fileURLToPath(new URL('./fixtures/next-app', import.meta.url));
 const IOS_APP = fileURLToPath(new URL('./fixtures/ios-app', import.meta.url));
 const SARIF_SCHEMA = JSON.parse(readFileSync(
-  fileURLToPath(new URL('../../core/tests/fixtures/sarif-2.1.0.schema.json', import.meta.url)), 'utf8'));
+  fileURLToPath(new URL('./fixtures/sarif-2.1.0.schema.json', import.meta.url)), 'utf8'));
 
 /**
  * The official SARIF 2.1.0 schema carries two root keys from the draft-04 era: `id`
  * (which became `$id` in draft-06) and a `$schema` pointing at the draft-04 meta-schema.
- * Ajv v8 can compile neither (see `packages/core/tests/sarif.test.ts`).
+ * Ajv v8 can compile neither (see `packages/saglitzsecure/tests/sarif.test.ts`).
  * They are stripped from the IN-MEMORY copy only; the fixture on disk stays a
  * byte-for-byte copy of the official file.
  */

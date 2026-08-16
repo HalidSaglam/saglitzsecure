@@ -9,7 +9,7 @@ import {
   STANDING_COVERAGE_NOTES,
   type Capability,
   type ScanReport,
-} from '@saglitz/security-core';
+} from './core/index.js';
 
 /**
  * Read from `package.json` rather than hard-coded: the version lives in one

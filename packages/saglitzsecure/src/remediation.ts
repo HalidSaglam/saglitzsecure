@@ -1,4 +1,4 @@
-import { discover, ruleById, type Finding } from '@saglitz/security-core';
+import { discover, ruleById, type Finding } from './core/index.js';
 import { detectIdiom, type ProjectIdiom } from './idiom.js';
 import { KNOWLEDGE_DIR, loadKnowledge, type KnowledgeSource } from './knowledge.js';
 import { loadScan } from './scanstore.js';

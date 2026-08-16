@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { runRules } from '../src/registry.js';
-import { headerRules } from '../src/rules/headers.js';
-import type { ProjectProfile, ScannedFile } from '../src/types.js';
+import { runRules } from '../src/core/registry.js';
+import { headerRules } from '../src/core/rules/headers.js';
+import type { ProjectProfile, ScannedFile } from '../src/core/types.js';
 
 const web: ProjectProfile = { root: '/r', kinds: ['web'], framework: ['next'] };
 const apple: ProjectProfile = { root: '/r', kinds: ['apple'], framework: [] };

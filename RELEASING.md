@@ -4,38 +4,36 @@ A SaglitzSecure release stands in three places, and all three must agree:
 
 | Where | What | The cost of drift |
 | --- | --- | --- |
-| **npm — `@saglitz/security-core`** | `saglitzsecure`'s runtime dependency | if this is not published first, installing `saglitzsecure` breaks or silently pulls an old version |
-| **npm — `saglitzsecure`** | the package the user installs (CLI + MCP server) | the user gets old code |
+| **npm — `saglitzsecure`** | the one package the user installs (CLI + MCP server + rule engine) | the user gets old code |
 | **MCP Registry** | the registry where clients find us | the card describes a version nobody can install |
+| **The Claude Code plugin** (`.claude-plugin/`) | the second distribution channel: skills + the MCP server | a stale `version` means installed users never receive the update at all |
 
-How this differs from SaglitzDesign: there is a single package there, and `npm version`
-synchronises everything with one command. Here there are **two** packages, with an ordering between
-them that npm cannot notice on its own — `saglitzsecure` carries `@saglitz/security-core` as a
-dependency at an **exact version**, not a range (`packages/saglitzsecure/package.json` →
-`dependencies["@saglitz/security-core"]`). If `saglitzsecure` is published before `core`, one of
-two things happens: an install error (that exact version is not in the registry) or — if the
-versions drift — the silent install of a WRONG but EXISTING version. Both are noticed AFTER
-publishing, because neither npm nor the MCP Registry ever allows a version to be republished.
+Up to 0.3.0 there were **two** npm packages — `saglitzsecure` and `@saglitz/security-core` — with a
+publish ordering between them that npm could not notice on its own, and most of this file was about
+getting that ordering right. 0.4.0 collapsed them into one package, so that hazard is gone: there
+is no cross-package pin left to drift, and `core` no longer has to be published first. What the
+split was buying — the rule engine's `zod`-only dependency budget and its ignorance of the CLI and
+MCP surfaces — did not go away with it; it moved into
+`packages/saglitzsecure/tests/core-boundary.test.ts` and step 4 of the preflight, both of which read
+the engine's actual imports.
 
-This repository does not yet have automation that publishes two independent npm packages with a
-single command (SaglitzDesign's `npm version` + tag push + GitHub Actions chain) — the repo is not
-connected to a GitHub remote yet, and releases are cut by hand from the owner's machine. This file
-keeps SaglitzDesign's three gates (build+test, verify by packing and installing, version
-consistency), but the trigger is not an `npm version` command; it is the manually followed sequence
-below. `scripts/preflight-release.mjs` enforces the ordering and the consistency ITSELF, so even if
-this sequence is followed wrongly, it is caught at the pre-publish gate.
+This repository does not yet have automation that publishes with a single command (SaglitzDesign's
+`npm version` + tag push + GitHub Actions chain); releases are cut by hand from the owner's machine.
+This file keeps SaglitzDesign's three gates (build+test, verify by packing and installing, version
+consistency), but the trigger is the manually followed sequence below.
+`scripts/preflight-release.mjs` enforces the consistency ITSELF, so even if this sequence is
+followed wrongly, it is caught at the pre-publish gate.
 
 ## The sequence
 
 ### 1. Raise the version
 
-In three files, by hand:
+In four files, by hand:
 
-1. `packages/core/package.json` → `"version"`.
-2. `packages/saglitzsecure/package.json` → `"version"` AND
-   `dependencies["@saglitz/security-core"]` — both to the same new version, the second as an exact
-   version (NO `^`/`~`).
-3. `server.json` → the root `"version"` AND `packages[0].version` (the npm package entry).
+1. `packages/saglitzsecure/package.json` → `"version"`.
+2. `server.json` → the root `"version"` AND `packages[0].version` (the npm package entry).
+3. `.claude-plugin/plugin.json` → `"version"`.
+4. `.claude-plugin/marketplace.json` → the `version` on the `saglitzsecure` plugin entry.
 
 Add a section for the new version to `CHANGELOG.md` — what changed, briefly.
 
@@ -44,7 +42,6 @@ checks version CONSISTENCY, not AVAILABILITY: it will happily approve a release 
 already exists in the registry, and the collision surfaces only when `npm publish` refuses. Run:
 
 ```bash
-npm view @saglitz/security-core versions --json
 npm view saglitzsecure versions --json
 ```
 
@@ -55,19 +52,23 @@ node scripts/preflight-release.mjs
 ```
 
 It verifies: whether the working tree is clean, whether `tsc --build` and `npx vitest run` are
-green, whether the two packages' versions match each other and the dependency pin matches core's
-version, that `@saglitz/security-core`'s only runtime dependency is still just `zod`, that every
-path in each package's `files` array exists (for saglitzsecure, the source at the root, since
-`knowledge`/`skills` are copied from there), that `knowledge/` carries eleven sections and
-`skills/` four skills, that the MCP server reports the right version and registers eight tools, and
-that `server.json`'s version matches. If any of these is inconsistent the exit code is non-zero and
-nothing is published — running it by hand means seeing the same check again before reaching the
-`npm publish` step (both are bound to it via `prepublishOnly`, see §4).
+green, that the version is valid semver and that the workspace still holds exactly one package with
+no dependency on the retired `@saglitz/security-core`, that the rule engine under `src/core/`
+imports nothing but node builtins and its permitted `zod` budget and reaches nothing outside itself
+(the check that replaced the old two-package dependency rule — see step 4 of the script), that the
+faces enter the engine only through `src/core/index.ts`, that every path in the `files` array and
+every target in the `exports` map exists (for `knowledge`/`skills`, the source at the root, since
+`prepack` copies them from there), that `knowledge/` carries eleven sections and `skills/` four
+skills, that the MCP server reports the right version and registers eight tools, and that
+`server.json`, `plugin.json` and the marketplace entry all state the same version. If any of these
+is inconsistent the exit code is non-zero and nothing is published — running it by hand means seeing
+the same check again before reaching the `npm publish` step (it is bound to that via
+`prepublishOnly`, see §4).
 
 If the result is clean, commit:
 
 ```bash
-git add packages/core/package.json packages/saglitzsecure/package.json server.json CHANGELOG.md
+git add packages/saglitzsecure/package.json server.json .claude-plugin/ CHANGELOG.md
 git commit -m "release: vX.Y.Z"
 ```
 
@@ -78,43 +79,32 @@ checklist in `scripts/refresh-knowledge.md` — especially if sections marked `c
 have passed 90 days (`npx saglitzsecure knowledge --freshness` says so). If anything changed,
 repeat steps 1-2.
 
-### 4. Publish `core` first
-
-```bash
-cd packages/core
-npm publish
-```
-
-The `prepublishOnly` script (`node ../../scripts/preflight-release.mjs`) runs again — even though
-the cwd differs, path resolution is relative to the script's own location, so the root is found
-correctly. Because `@saglitz/security-core` is a scoped package, `publishConfig.access: "public"`
-in `package.json` makes it publish publicly rather than privately; there is no need to pass
-`--access public` by hand. **That field is not a convenience here, it is the only chance to get it
-right** — see "The granular-token trap" below.
-
-**Do not move to step 5 before this one has completed.** Installing `saglitzsecure` depends on
-exactly this version existing in the registry.
-
-Verify that the publish is visible (the registry can take a few seconds to become consistent):
-
-```bash
-npm view @saglitz/security-core version
-```
-
-### 5. Then publish `saglitzsecure`
+### 4. Publish `saglitzsecure`
 
 ```bash
 cd packages/saglitzsecure
 npm publish
 ```
 
-`prepublishOnly` runs the full preflight again. npm's own lifecycle also triggers `prepack`: it
-copies `knowledge/` and `skills/` from the root into the package (see `package.json`), and after
-the tarball is built `postpack` deletes those copies — the repository never carries two copies
-under `knowledge/`/`skills/` (`.gitignore` deliberately excludes
-`packages/saglitzsecure/knowledge/` and `packages/saglitzsecure/skills/`).
+The `prepublishOnly` script (`node ../../scripts/preflight-release.mjs`) runs the full preflight
+again — even though the cwd differs, path resolution is relative to the script's own location, so
+the root is found correctly. npm's own lifecycle also triggers `prepack`: it copies `knowledge/` and
+`skills/` from the root into the package (see `package.json`), and after the tarball is built
+`postpack` deletes those copies — the repository never carries two copies under
+`knowledge/`/`skills/` (`.gitignore` deliberately excludes `packages/saglitzsecure/knowledge/` and
+`packages/saglitzsecure/skills/`).
 
-### 6. Publish to the MCP Registry
+Verify that the publish is visible (the registry can take a few seconds to become consistent):
+
+```bash
+npm view saglitzsecure version
+```
+
+There is no second package to publish and no ordering to respect since 0.4.0. `@saglitz/security-core`
+is retired at 0.3.0 and is not republished; the rule engine ships inside `saglitzsecure` and is
+reachable as `saglitzsecure/core`.
+
+### 5. Publish to the MCP Registry
 
 This step comes AFTER npm, because the registry checks, while validating the entry, that the npm
 package really exists and that `mcpName` matches.
@@ -142,7 +132,7 @@ still at the "the owner publishes with their own hands" stage. If a GitHub repos
 later, moving to SaglitzDesign's `.github/workflows/release.yml` with
 `mcp-publisher login github-oidc` is the directly applicable next step.)*
 
-### 7. Verify the published package
+### 6. Verify the published package
 
 Verify the ARTIFACT, not the repository, and reach it the way a user does — **through the installed
 bin, never with `node path/to/dist/cli.js`**. Those two are not the same invocation: npm installs a
@@ -180,7 +170,7 @@ claude mcp add saglitzsecure -- npx -y --package=saglitzsecure saglitzsecure-mcp
 DIFFERENT package carrying exactly that name in the npm registry and does not find it. See the root
 `README.md`.)
 
-### 8. Tag git
+### 7. Tag git
 
 ```bash
 git tag vX.Y.Z
@@ -203,18 +193,23 @@ was actually observed with that token, stated as observed:
   registry again later before concluding a deprecation failed.
 
 The consequence is specific and nasty: **a scoped package can be published and then be impossible
-to make public from the CLI.** `@saglitz/security-core` is scoped, so it defaults to private. If
-`publishConfig.access: "public"` were ever removed from `packages/core/package.json`, or if
-`npm publish` were run in a way that did not honour it, the package would land as private and the
-usual fix — `npm access public @saglitz/security-core` — would be rejected by the same token that
-just published it. The recovery paths are then: publish a new version with the field restored, or
-change the setting from the npm website with an interactive 2FA login. There is no CLI fix.
+to make public from the CLI.** A scoped name defaults to private, so if `publishConfig.access:
+"public"` were missing — or if `npm publish` were run in a way that did not honour it — the package
+would land as private and the usual fix, `npm access public <name>`, would be rejected by the same
+token that just published it. The recovery paths are then: publish a new version with the field
+restored, or change the setting from the npm website with an interactive 2FA login. There is no CLI
+fix.
+
+Since 0.4.0 nothing published from this repository is scoped — `@saglitz/security-core` is retired —
+so the trap has no live target today. It is kept here because the moment it acquires one is the
+moment it is too late to learn it, and because the same token still refuses `npm access` and
+`npm unpublish` for the unscoped package as well.
 
 Practical rules that follow:
 
-- Never remove `publishConfig.access: "public"` from `packages/core/package.json`. Access is
-  decided AT publish time, and publish time is the only moment this token has any authority over
-  it.
+- Never remove `publishConfig.access: "public"` from `packages/saglitzsecure/package.json`, and
+  never publish a scoped package from this repository without it. Access is decided AT publish
+  time, and publish time is the only moment this token has any authority over it.
 - Do not plan a release on the assumption that a mistake can be cleaned up with `npm unpublish`
   afterwards. With this token, it cannot. `npm deprecate` does work, but deprecating is a label on
   a broken version, not a fix for it.
@@ -253,6 +248,6 @@ A published npm version cannot be changed; it can only be marked with `npm depre
 superseded by the next patch. `npm deprecate` does work with this account's token — `npm unpublish`
 and `npm access` do not (see "The granular-token trap") — but a deprecation notice is a label, not
 a repair: everyone who already installed the bad version keeps it. The same immutability applies to
-the MCP Registry. That is why the gates (step 2) run BEFORE publishing, and why the order — `core`,
-then `saglitzsecure`, then the registry — is never reversed: a release is not something that
-happens, it is something that is decided.
+the MCP Registry. That is why the gates (step 2) run BEFORE publishing, and why the order — npm,
+then the registry — is never reversed: a release is not something that happens, it is something
+that is decided.

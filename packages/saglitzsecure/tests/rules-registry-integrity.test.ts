@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allRules, ruleById } from '../src/rules/index.js';
+import { allRules, ruleById } from '../src/core/rules/index.js';
 
 describe('allRules', () => {
   it('contains exactly the fifteen phase 0 rules', () => {

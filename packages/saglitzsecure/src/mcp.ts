@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { ruleById, type CoverageStatement, type Finding } from '@saglitz/security-core';
+import { ruleById, type CoverageStatement, type Finding } from './core/index.js';
 import { z } from 'zod';
 import { deepReviewProtocol, foldTurkishDiacritics, safeLowerCase, threatModel, type ReviewProtocol, type ThreatModel } from './advisory.js';
 import { isDirectEntrypoint } from './entrypoint.js';

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { allRules } from '@saglitz/security-core';
+import { allRules } from '../src/core/index.js';
 import { describe, expect, it } from 'vitest';
 import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 import { buildToolHandlers, createServer } from '../src/mcp.js';

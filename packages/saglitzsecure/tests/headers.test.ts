@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveDirective, extractHeaders, parseCsp } from '../src/headers.js';
-import type { ScannedFile } from '../src/types.js';
+import { effectiveDirective, extractHeaders, parseCsp } from '../src/core/headers.js';
+import type { ScannedFile } from '../src/core/types.js';
 
 describe('parseCsp', () => {
   it('splits directives and their sources', () => {

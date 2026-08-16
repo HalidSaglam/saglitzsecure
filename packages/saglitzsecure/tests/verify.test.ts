@@ -2,7 +2,7 @@ import { chmod, mkdtemp, mkdir, readFile, stat, writeFile, rm } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { countBySeverity } from '@saglitz/security-core';
+import { countBySeverity } from '../src/core/index.js';
 import { scanProject, VERSION } from '../src/scan.js';
 import { loadScan, saveScan } from '../src/scanstore.js';
 import { verifyFixes } from '../src/verify.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { runRules, type Rule } from '../src/registry.js';
-import type { ProjectProfile } from '../src/types.js';
+import { runRules, type Rule } from '../src/core/registry.js';
+import type { ProjectProfile } from '../src/core/types.js';
 
 const project: ProjectProfile = { root: '/tmp/x', kinds: ['web'], framework: [] };
 

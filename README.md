@@ -12,18 +12,28 @@ topic is not in the knowledge base the tool stays quiet and lists the nearest
 covered topics; plausible-looking but invented advice is decidedly worse than
 no advice at all.
 
-## Which package?
+## One package
 
-This is a workspace repository holding two packages:
+Everything ships as [`saglitzsecure`](./packages/saglitzsecure): the CLI, the MCP
+server, the rule engine, the knowledge base and the skills.
 
-| What you want | Package |
-| --- | --- |
-| To scan a project from the CLI or over MCP | [`saglitzsecure`](./packages/saglitzsecure) |
-| To embed the rule engine, the finding model or the report writers in your own tool | [`@saglitz/security-core`](./packages/core) |
+Up to 0.3.0 the rule engine was published separately as
+`@saglitz/security-core`, so npm showed two entries for one product. Since 0.4.0
+it is a subpath of the one package:
 
-Most readers want the first. `core` is a standalone library running underneath
-`saglitzsecure` (its only runtime dependency is `zod`) and is embedded by
-`saglitzdesign-mcp` as well — so the rules live in one place.
+```js
+import { allRules, runRules, toSarif } from 'saglitzsecure/core';
+```
+
+That entry point carries the finding model, the 15-rule engine and the
+JSON/Markdown/SARIF writers, and nothing about the CLI or MCP — the same
+boundary the separate package used to draw, now enforced by
+`packages/saglitzsecure/tests/core-boundary.test.ts` and by the release
+preflight rather than by npm. The rules need no parser: the engine's runtime
+dependency budget is `zod` alone, and today it spends none of it.
+
+`@saglitz/security-core` is retired. If you depend on it, drop it and depend on
+`saglitzsecure`, importing from `saglitzsecure/core`.
 
 ## Installation and use
 
@@ -143,8 +153,10 @@ For the detail and examples see the
 
 ```
 packages/
-  core/          @saglitz/security-core — rule engine, finding model, report writers
-  saglitzsecure/ saglitzsecure — CLI (dist/cli.js) + MCP server (dist/mcp.js)
+  saglitzsecure/ the one published package
+    src/         CLI (cli.ts) + MCP server (mcp.ts) + scan orchestration
+    src/core/    the rule engine, finding model and report writers,
+                 exported as `saglitzsecure/core`
 knowledge/       an 11-section, dated, primary-sourced knowledge base
 skills/          Claude skills (security-audit, secure-by-default, threat-modeling, remediation)
 .claude-plugin/  plugin.json (the plugin, incl. the MCP server it configures on
@@ -153,9 +165,8 @@ skills/          Claude skills (security-audit, secure-by-default, threat-modeli
 
 ## Publishing
 
-If you are publishing from this repository, see `RELEASING.md` — the order in
-which the two packages are published (`core` first) and why it matters are
-there.
+If you are publishing from this repository, see `RELEASING.md` — the sequence,
+the gates it runs, and the npm-token traps learned the hard way are there.
 
 ## License
 

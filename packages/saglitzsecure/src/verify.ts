@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
-import { hasRuleFailure, type CoverageStatement, type Finding } from '@saglitz/security-core';
+import { hasRuleFailure, type CoverageStatement, type Finding } from './core/index.js';
 import { scanProjectInternal, type ScanOptions } from './scan.js';
 import { loadScan, saveScan } from './scanstore.js';
 

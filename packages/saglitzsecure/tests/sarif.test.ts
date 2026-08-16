@@ -3,10 +3,10 @@ import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import type { ValidateFunction } from 'ajv';
 import { describe, expect, it } from 'vitest';
-import { sarifLevelFor, toSarif } from '../src/report/sarif.js';
-import { countBySeverity, type ScanReport } from '../src/report/types.js';
-import { ASVS_VERSION } from '../src/types.js';
-import type { Finding } from '../src/types.js';
+import { sarifLevelFor, toSarif } from '../src/core/report/sarif.js';
+import { countBySeverity, type ScanReport } from '../src/core/report/types.js';
+import { ASVS_VERSION } from '../src/core/types.js';
+import type { Finding } from '../src/core/types.js';
 
 const schema = JSON.parse(
   readFileSync(fileURLToPath(new URL('./fixtures/sarif-2.1.0.schema.json', import.meta.url)), 'utf8'),

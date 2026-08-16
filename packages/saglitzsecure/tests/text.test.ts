@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evidenceAt, lineNumberAt, lineTextAt } from '../src/text.js';
+import { evidenceAt, lineNumberAt, lineTextAt } from '../src/core/text.js';
 
 const src = 'const a = 1;\nconst k = "sk_live_51ABCDEFGHIJ";\nconst b = 2;\n';
 

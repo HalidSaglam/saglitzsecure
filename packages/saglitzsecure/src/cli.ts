@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import {
   exitCodeFor, hasRuleFailure, ruleById, toJson, toMarkdown, toSarif, type Severity,
-} from '@saglitz/security-core';
+} from './core/index.js';
 import { isDirectEntrypoint } from './entrypoint.js';
 import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR } from './knowledge.js';
 import { scanProject } from './scan.js';

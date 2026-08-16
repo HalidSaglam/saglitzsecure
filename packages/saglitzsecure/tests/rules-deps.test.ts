@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { runRules } from '../src/registry.js';
-import { depsRules } from '../src/rules/deps.js';
-import type { ProjectProfile, ScannedFile } from '../src/types.js';
+import { runRules } from '../src/core/registry.js';
+import { depsRules } from '../src/core/rules/deps.js';
+import type { ProjectProfile, ScannedFile } from '../src/core/types.js';
 
 function run(files: ScannedFile[], project: ProjectProfile) {
   return runRules(depsRules, { files, project }, new Set(['text'])).findings;

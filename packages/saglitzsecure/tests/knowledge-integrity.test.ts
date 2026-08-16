@@ -1,4 +1,4 @@
-import { allRules } from '@saglitz/security-core';
+import { allRules } from '../src/core/index.js';
 import { describe, expect, it } from 'vitest';
 import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 import { ADVISORY_SECTIONS } from './advisory-sections.js';

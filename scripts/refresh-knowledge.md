@@ -41,7 +41,7 @@ section.
    is right).
 5. **The version was made explicit** rather than left as a hidden assumption: the
    constant `ASVS_VERSION = '5.0.0'` was added in
-   `packages/core/src/types.ts` and rendered as `ASVS 5.0.0 V…` in the Markdown
+   `packages/saglitzsecure/src/core/types.ts` and rendered as `ASVS 5.0.0 V…` in the Markdown
    and SARIF output — a reminder to anyone reading it that the same search will
    be needed at the next renumbering.
 6. **All three sources turned out to be at a different version than expected**, in
@@ -81,7 +81,7 @@ For each section, in order:
   - If there is none, do NOT GUESS the requirement number — mark the section with
     a note saying "citation needed, not yet translated to version X" and open it
     as a separate task (that is why task 14 and 14b were split: the knowledge base
-    file and the rule files [`packages/core/src/rules/`] were different tasks).
+    file and the rule files [`packages/saglitzsecure/src/core/rules/`] were different tasks).
   - Show the new version number explicitly somewhere that is rendered in the code
     (a constant such as `ASVS_VERSION`) — leave no silent version assumption
     behind.

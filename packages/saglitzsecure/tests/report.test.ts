@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   countBySeverity, exitCodeFor, hasRuleFailure, STANDING_COVERAGE_NOTES, type ScanReport,
-} from '../src/report/types.js';
-import { toJson } from '../src/report/json.js';
-import { toMarkdown } from '../src/report/markdown.js';
-import { ASVS_VERSION } from '../src/types.js';
-import type { Finding } from '../src/types.js';
+} from '../src/core/report/types.js';
+import { toJson } from '../src/core/report/json.js';
+import { toMarkdown } from '../src/core/report/markdown.js';
+import { ASVS_VERSION } from '../src/core/types.js';
+import type { Finding } from '../src/core/types.js';
 
 function finding(over: Partial<Finding> = {}): Finding {
   return {

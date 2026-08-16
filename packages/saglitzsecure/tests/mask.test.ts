@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maskSecrets } from '../src/mask.js';
+import { maskSecrets } from '../src/core/mask.js';
 
 describe('maskSecrets', () => {
   it('masks a Stripe live key but keeps a readable prefix', () => {

@@ -2,23 +2,30 @@
 //
 // Refuses to publish anything that is wrong.
 //
-// What differs from SaglitzDesign's single-package version: there are two
-// packages here, with an ordering dependency between them that neither npm nor
-// the MCP Registry can notice on its own. `saglitzsecure` depends on
-// `@saglitz/security-core` at an EXACT version (not a range) — the
-// `dependencies["@saglitz/security-core"]` field in
-// `packages/saglitzsecure/package.json`. If `saglitzsecure` is published before
-// `core`, `npm install saglitzsecure` cannot find that exact version in the
-// registry and the install fails; or, worse, if the version numbers drift (core
-// went to 0.2.0 but saglitzsecure still asks for 0.1.0) the install silently
-// pulls a WRONG but EXISTING version.
+// Until 0.4.0 there were TWO packages here — `saglitzsecure` and
+// `@saglitz/security-core` — with an ordering dependency between them that
+// neither npm nor the MCP Registry could notice on its own, and the largest part
+// of this script existed to police it. 0.4.0 collapsed them into one package,
+// which removes that hazard entirely (there is no cross-package pin left to
+// drift) but does NOT remove the properties the split was buying. Those moved
+// here and to `packages/saglitzsecure/tests/core-boundary.test.ts`:
 //
-// So this script asks both "is everything consistent" (the version lock step,
-// the `files` arrays, the knowledge base section count) and "is this
-// publishable" (clean working tree, full test suite, `tsc --build`) in ONE
-// place — npm and the MCP Registry both refuse to republish a version, so a
-// mistake noticed late cannot be undone, only papered over with another patch
-// release.
+//   - the rule engine's runtime dependency budget (`zod` and nothing else) is
+//     now step 4, which reads the engine's actual imports rather than a
+//     package.json field — a stronger check than the one it replaces, since the
+//     old one could be satisfied by a package.json that lied about the code;
+//   - the engine's ignorance of MCP/CLI/any face, which the package graph used
+//     to enforce for free, is checked in the same step;
+//   - version consistency, which used to mean "the two packages agree", now
+//     means "every artifact that states a version agrees with the one package":
+//     `server.json` (twice), the plugin manifest, the marketplace entry, the
+//     VERSION stamped into every report, and the version the MCP server tells
+//     its clients.
+//
+// So this script asks both "is everything consistent" and "is this publishable"
+// (clean working tree, full test suite, `tsc --build`) in ONE place — npm and
+// the MCP Registry both refuse to republish a version, so a mistake noticed late
+// cannot be undone, only papered over with another patch release.
 //
 // Usage:
 //   node scripts/preflight-release.mjs             # from the repository root
@@ -27,15 +34,16 @@
 //     (`npm_lifecycle_event=prepublishOnly`) this flag is REJECTED — not ignored, it is an
 //     error — because otherwise a release could look green with the build and tests never run.
 //
-// It runs in both packages' `prepublishOnly` (see RELEASING.md); both call the script with
-// no arguments, so the ONLY way `--skip-build` can reach a release is someone trying to slip
-// it through by hand with something like `npm publish -- --skip-build` — which is exactly
-// what the `npm_lifecycle_event` check above stops.
+// It runs in the package's `prepublishOnly` (see RELEASING.md) with no arguments, so the ONLY
+// way `--skip-build` can reach a release is someone trying to slip it through by hand with
+// something like `npm publish -- --skip-build` — which is exactly what the
+// `npm_lifecycle_event` check above stops.
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { analyzeCoreBoundary, coreEntryBypasses, formatViolations } from "./core-boundary.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (relPath) => JSON.parse(readFileSync(join(root, relPath), "utf8"));
@@ -95,10 +103,9 @@ async function main() {
   }
 
   // ── 2. `tsc --build` and the full test suite ─────────────────────────────
-  // `npm test` runs BOTH packages' tests from the workspace root (a single
-  // vitest.config.ts at the root). Even when only one package is being
-  // published, both are verified — a breakage in `core` can show up in
-  // `saglitzsecure`'s tests and vice versa.
+  // `npm test` runs the whole suite from the workspace root (a single
+  // vitest.config.ts at the root), the rule engine's tests included — they live
+  // beside the rest now that `src/core/` is part of this package.
   if (skipBuild) {
     if (process.env.npm_lifecycle_event === "prepublishOnly") {
       // Under normal conditions this cannot reach `prepublishOnly`, which calls
@@ -133,41 +140,57 @@ async function main() {
     }
   }
 
-  // ── 3. Version lock ───────────────────────────────────────────────────────
-  const corePkg = readJson("packages/core/package.json");
+  // ── 3. Version, and the collapse that must stay collapsed ────────────────
+  // What this step used to check — that two packages carried the same version
+  // and that the exact pin between them matched — has no subject any more. What
+  // it PROTECTED does: a release must state one version, and it must state it
+  // the same way everywhere. The "everywhere" half is steps 3b, 7b and 8; this
+  // is the one source they are all compared against.
   const securePkg = readJson("packages/saglitzsecure/package.json");
-  const coreVersion = corePkg.version;
   const secureVersion = securePkg.version;
-  const pinnedCoreVersion = securePkg.dependencies?.["@saglitz/security-core"];
 
-  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(coreVersion ?? "")) {
-    fail(`packages/core/package.json version "${coreVersion}" is not valid semver`);
-  }
-  if (coreVersion !== secureVersion) {
-    fail(
-      `the two packages' versions disagree: @saglitz/security-core@${coreVersion}, saglitzsecure@${secureVersion}. ` +
-      "They are published together, at the same version.",
-    );
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(secureVersion ?? "")) {
+    fail(`packages/saglitzsecure/package.json version "${secureVersion}" is not valid semver`);
   } else {
-    pass(`package versions match — ${coreVersion}`);
+    pass(`package version — ${secureVersion}`);
   }
 
-  if (pinnedCoreVersion !== coreVersion) {
-    fail(
-      `saglitzsecure's @saglitz/security-core dependency says "${pinnedCoreVersion}", ` +
-      `but core's own version is ${coreVersion}. This field must be an EXACT version, not a ` +
-      "RANGE (NO \"^\" or \"~\") — otherwise an unpublished version of `core` can be pulled in " +
-      "silently.",
-    );
-  } else if (/^[\^~]/.test(pinnedCoreVersion ?? "")) {
-    fail(
-      `saglitzsecure's @saglitz/security-core dependency carries a RANGE ("${pinnedCoreVersion}"). ` +
-      "In this repository core is an internal package published at the same time and at the same " +
-      "version as saglitzsecure; using a range would allow an as-yet-unpublished version to be " +
-      "pulled in silently.",
-    );
-  } else {
-    pass(`saglitzsecure → @saglitz/security-core dependency pinned to an exact version — ${pinnedCoreVersion}`);
+  // There is one workspace now, and one published package. A second one
+  // reappearing is not automatically wrong, but it is exactly the kind of thing
+  // that must not happen by accident: it is what 0.4.0 removed, and it would
+  // restore the publish-ordering hazard this script was built around.
+  {
+    const rootPkg = readJson("package.json");
+    const workspaceDirs = (rootPkg.workspaces ?? []).flatMap((pattern) => {
+      if (!pattern.endsWith("/*")) return [pattern];
+      const parent = join(root, pattern.slice(0, -2));
+      if (!existsSync(parent)) return [];
+      return readdirSync(parent)
+        .filter((e) => existsSync(join(parent, e, "package.json")))
+        .map((e) => `${pattern.slice(0, -2)}/${e}`);
+    });
+    if (workspaceDirs.length !== 1 || workspaceDirs[0] !== "packages/saglitzsecure") {
+      fail(
+        `expected exactly one workspace package, packages/saglitzsecure; found ${workspaceDirs.length}: ` +
+        `${workspaceDirs.join(", ") || "none"}. Since 0.4.0 SaglitzSecure ships as ONE npm package; a ` +
+        "second one brings back the publish-ordering hazard (an exact cross-package pin that npm " +
+        "cannot notice is wrong until after the release is immutable).",
+      );
+    } else {
+      pass("workspace — one package, packages/saglitzsecure");
+    }
+
+    const stray = Object.keys({ ...securePkg.dependencies, ...securePkg.peerDependencies })
+      .filter((d) => d.startsWith("@saglitz/"));
+    if (stray.length) {
+      fail(
+        `packages/saglitzsecure/package.json still depends on ${stray.join(", ")}. The rule engine ` +
+        "lives at src/core/ in this package since 0.4.0; a dependency on the retired " +
+        "@saglitz/security-core would install a second, frozen copy of it alongside.",
+      );
+    } else {
+      pass("no dependency on the retired @saglitz/security-core");
+    }
   }
 
   // ── 3b. Version constants: `scan.ts`'s VERSION and the version `mcp.ts` ───
@@ -230,19 +253,54 @@ async function main() {
     warn("version-constant / tool-count check SKIPPED (--skip-build) — this is NOT a ✓.");
   }
 
-  // ── 4. core's only runtime dependency must be zod ────────────────────────
-  // That core carries no extra dependency for XML/YAML/network requests is a
-  // design decision (see packages/core/README.md): the rules need no parser, and
-  // this check is the only thing protecting that.
+  // ── 4. The rule engine's boundary ────────────────────────────────────────
+  // This is the re-expression of the old "@saglitz/security-core's runtime
+  // dependencies must be exactly { zod }" check, and it is strictly stronger
+  // than what it replaces. The old check read a package.json field; a field can
+  // say `{ zod }` while the code imports `yaml` — npm would install the missing
+  // package from the consumer's own tree and nobody would notice until it did
+  // not. This one reads the ENGINE'S IMPORTS, parsed out of the AST, and asks
+  // the same question of the code itself. It also asks the second question the
+  // package boundary used to answer for free: that the engine imports nothing
+  // outside `src/core/`, i.e. that it still knows nothing about the CLI, the MCP
+  // server or any other face. `packages/saglitzsecure/tests/core-boundary.test.ts`
+  // runs the same analyser — including the negative controls that prove it bites
+  // — so the gate and the test cannot drift apart.
   {
-    const deps = Object.keys(corePkg.dependencies ?? {});
-    if (deps.length !== 1 || deps[0] !== "zod") {
+    const coreDir = join(root, "packages/saglitzsecure/src/core");
+    const faceDir = join(root, "packages/saglitzsecure/src");
+    const analysis = analyzeCoreBoundary({ coreDir, allowedPackages: ["zod"] });
+    if (analysis.fileCount < 20 || analysis.specifierCount < 40) {
+      // A check that read nothing would pass everything below.
       fail(
-        "@saglitz/security-core's runtime dependencies must be exactly { zod }, " +
-        `currently: ${JSON.stringify(corePkg.dependencies ?? {})}`,
+        `the rule-engine boundary analyser read ${analysis.fileCount} files and ` +
+        `${analysis.specifierCount} module specifiers under ${coreDir} — far too few for it to ` +
+        "have actually looked at the engine. Its verdict below means nothing; fix the path first.",
+      );
+    } else if (analysis.violations.length) {
+      fail(
+        "the rule engine reaches outside its boundary:\n" + formatViolations(analysis.violations) +
+        "\n      The engine's runtime dependency budget is `zod` alone and it may not know about " +
+        "any face of the tool — that is what `packages/core` used to enforce, and what this check " +
+        "replaced when the two packages became one.",
       );
     } else {
-      pass("@saglitz/security-core's only runtime dependency — zod");
+      pass(
+        `rule engine boundary — ${analysis.fileCount} files, ${analysis.specifierCount} specifiers, ` +
+        `runtime dependencies ${analysis.externalPackages.length ? analysis.externalPackages.join(", ") : "none (budget: zod)"}`,
+      );
+    }
+
+    const bypasses = coreEntryBypasses({ faceDir, coreDir });
+    if (bypasses.length) {
+      fail(
+        "the CLI/MCP faces import the rule engine's internals rather than its entry point:\n" +
+        bypasses.map((b) => `  ${b.file}:${b.line}  ${b.specifier} → core/${b.resolved}`).join("\n") +
+        "\n      As a separate package the engine had ONE reachable entry point; keep it that way, " +
+        "or `saglitzsecure/core` stops describing what the engine actually offers.",
+      );
+    } else {
+      pass("the faces enter the rule engine through src/core/index.ts alone");
     }
   }
 
@@ -278,8 +336,37 @@ async function main() {
       else pass(`${pkgDir} → "${entry}" exists`);
     }
   }
-  checkFiles("packages/core", corePkg.files);
   checkFiles("packages/saglitzsecure", securePkg.files, { knownRootCopies: ["knowledge", "skills"] });
+
+  // ── 5b. Every `exports` target must exist ────────────────────────────────
+  // `saglitzsecure/core` is the replacement for `@saglitz/security-core`: the way
+  // a consumer embeds the rule engine without the MCP surface. Unlike a missing
+  // `files` entry, a broken subpath export produces no npm warning at all — the
+  // tarball packs, installs, and only the consumer's `import` fails, with
+  // ERR_PACKAGE_PATH_NOT_EXPORTED. Skipped with `--skip-build`, where `dist/` may
+  // be stale.
+  if (!skipBuild) {
+    const targets = [];
+    const walk = (node, path) => {
+      if (typeof node === "string") targets.push([path, node]);
+      else if (node && typeof node === "object") for (const [k, v] of Object.entries(node)) walk(v, `${path} → ${k}`);
+    };
+    walk(securePkg.exports ?? {}, "exports");
+    if (!targets.length) {
+      fail(
+        "packages/saglitzsecure/package.json has no \"exports\" map. `saglitzsecure/core` is what a " +
+        "consumer of the retired @saglitz/security-core is told to use instead; without the map it " +
+        "does not resolve.",
+      );
+    }
+    for (const [path, target] of targets) {
+      const p = join(root, "packages/saglitzsecure", target);
+      if (!existsSync(p)) fail(`packages/saglitzsecure/package.json → ${path}: "${target}" does not exist (${p})`);
+      else pass(`packages/saglitzsecure → ${path} resolves to ${target}`);
+    }
+  } else {
+    warn("the \"exports\" target check was SKIPPED (--skip-build) — this is NOT a ✓.");
+  }
 
   // ── 6. Knowledge base: eleven sections ───────────────────────────────────
   // 8 in phase 0; phase 1a added three (the sections the threat model and the
@@ -427,5 +514,5 @@ async function main() {
     console.error(`\npreflight-release — ${errors.length} ${errors.length === 1 ? "problem" : "problems"}. Nothing was published.`);
     process.exit(1);
   }
-  console.log(`\npreflight-release — ok. @saglitz/security-core@${coreVersion} and saglitzsecure@${secureVersion} are consistent.`);
+  console.log(`\npreflight-release — ok. saglitzsecure@${secureVersion} is consistent.`);
 }

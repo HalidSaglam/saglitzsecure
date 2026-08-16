@@ -95,6 +95,29 @@ The server exposes eight tools:
 This loop is walked through step by step in the `remediation` skill
 (`skills/remediation/SKILL.md`); to derive a threat model, the `threat-modeling` skill comes first.
 
+## Embedding the rule engine — `saglitzsecure/core`
+
+If you want the rules but not the CLI or the MCP server, import the subpath:
+
+```js
+import { allRules, runRules, discover, toSarif } from 'saglitzsecure/core';
+```
+
+It carries the finding model (`Finding`, `Evidence`, `ScanReport`), the 15-rule engine, the
+discovery layer and the JSON/Markdown/SARIF writers. The rules need no parser and work directly
+over text, header configuration and `Info.plist`; the engine's runtime dependency budget is `zod`
+alone, and today it spends none of it — so embedding it pulls in no XML parser, no YAML parser and
+no HTTP client. It also imports nothing from the CLI or the MCP server, which keeps that half of the
+package out of your graph.
+
+Up to 0.3.0 this was a second npm package, `@saglitz/security-core`. That package is retired: depend
+on `saglitzsecure` and import `saglitzsecure/core` instead. The named exports are unchanged, so the
+import specifier is the only edit.
+
+Note that `discover()` reads only the extensions and file names it recognises — sources in Python,
+Go, Ruby, PHP and Java never reach the rules at all (see "Coverage statement" below). The rules
+themselves are language-independent.
+
 ## Exit codes
 
 | Code | Meaning |

@@ -1,7 +1,8 @@
 /**
  * Reads only the subset of XML plist that the phase 0 rules need: dict, array,
- * string, integer, real, true/false. `@saglitz/security-core` depends on `zod`
- * alone (Global Constraints), so no XML library can be added.
+ * string, integer, real, true/false. The rule engine under `src/core/` may
+ * depend on `zod` alone (Global Constraints, enforced by
+ * `tests/core-boundary.test.ts`), so no XML library can be added.
  *
  * Input that cannot be parsed does not quietly return an empty result; the
  * failure is reported explicitly and the caller records it in the "skipped"

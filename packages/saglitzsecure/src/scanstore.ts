@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Finding, ScanReport } from '@saglitz/security-core';
+import type { Finding, ScanReport } from './core/index.js';
 
 const DIR = '.saglitzsecure';
 

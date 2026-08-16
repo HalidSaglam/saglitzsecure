@@ -1,4 +1,4 @@
-import { discover } from '@saglitz/security-core';
+import { discover } from './core/index.js';
 import { KNOWLEDGE_DIR, loadKnowledge } from './knowledge.js';
 
 /**

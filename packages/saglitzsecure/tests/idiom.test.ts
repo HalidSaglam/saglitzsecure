@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detectIdiom } from '../src/idiom.js';
-import type { ProjectProfile, ScannedFile } from '@saglitz/security-core';
+import type { ProjectProfile, ScannedFile } from '../src/core/index.js';
 
 const web: ProjectProfile = { root: '/r', kinds: ['web'], framework: ['next'] };
 const f = (path: string, source: string): ScannedFile => ({ path, source });

@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { STANDING_COVERAGE_NOTES, toMarkdown } from '@saglitz/security-core';
+import { STANDING_COVERAGE_NOTES, toMarkdown } from '../src/core/index.js';
 import { paginate, pruneScans, saveScan, loadScan, loadLastScan } from '../src/scanstore.js';
 import { scanProject } from '../src/scan.js';
 

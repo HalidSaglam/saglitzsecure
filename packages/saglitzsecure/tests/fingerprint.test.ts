@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fingerprintOf } from '../src/fingerprint.js';
+import { fingerprintOf } from '../src/core/fingerprint.js';
 
 const base = {
   ruleId: 'secret/hardcoded-api-key',
