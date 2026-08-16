@@ -10,8 +10,8 @@ export interface RemediationStep {
   target: { file: string; line: number };
   change: {
     /**
-     * Bilgi tabanının kanonik güvenli yapılandırması — bilgi bölümünün `## Doğru
-     * yapılandırma` başlığı, OLDUĞU GİBİ. Projenin kalıbına göre YAZILMAZ: aynı kural için
+     * Bilgi tabanının kanonik güvenli yapılandırması — bilgi bölümünün `## Correct
+     * configuration` başlığı, OLDUĞU GİBİ. Projenin kalıbına göre YAZILMAZ: aynı kural için
      * her projede bayt bayt aynıdır, `tailored: true` olsa bile. Snippet'i projenin kendi
      * yazımına (framework, mevcut yapılandırma dosyası, çerez API'si) uyarlamak burada
      * DEĞİL, uygulayan tarafından (bkz. `tailored`/`idiom`) elle yapılır — bu fitting
@@ -37,7 +37,7 @@ export interface RemediationStep {
     text: string;
   };
   /**
-   * Bilgi bölümünün `## Sınırlar` başlığı altındaki metin — bölümün KENDİ kapsamının nerede
+   * Bilgi bölümünün `## Limits` başlığı altındaki metin — bölümün KENDİ kapsamının nerede
    * bittiğini anlatır (ör. hangi anahtarların tasarım gereği genel olduğu, bir kilit dosyasının
    * neyi garanti ETMEDİĞİ, HSTS `preload`in geri alınamazlığı).
    *
@@ -221,7 +221,7 @@ export async function remediationPlan(
       title: finding.title,
       target: { file: finding.evidence[0].file, line: finding.evidence[0].line },
       change: {
-        snippet: sectionOf(doc.body, '## Doğru yapılandırma'),
+        snippet: sectionOf(doc.body, '## Correct configuration'),
         tailored,
         idiom: facts,
       },
@@ -229,9 +229,9 @@ export async function remediationPlan(
         knowledgeId: doc.id,
         updated: doc.updated,
         sources: doc.sources,
-        text: sectionOf(doc.body, '## Neden önemli'),
+        text: sectionOf(doc.body, '## Why it matters'),
       },
-      knowledgeLimits: sectionOf(doc.body, '## Sınırlar'),
+      knowledgeLimits: sectionOf(doc.body, '## Limits'),
       order: ORDER[finding.ruleId] ?? DEFAULT_ORDER,
     });
   }

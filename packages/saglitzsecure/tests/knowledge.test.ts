@@ -16,10 +16,10 @@ describe('loadKnowledge', () => {
 
   it('parses frontmatter into typed fields', async () => {
     const doc = (await loadKnowledge(FIXTURES)).get('doctrine/example');
-    expect(doc?.title).toBe('Örnek doktrin');
+    expect(doc?.title).toBe('Example doctrine');
     expect(doc?.confidence).toBe('stable');
     expect(doc?.sources[0]?.url).toBe('https://example.org/spec');
-    expect(doc?.body.trim()).toBe('Gövde metni.');
+    expect(doc?.body.trim()).toBe('Body text.');
   });
 
   it('rejects a document whose id does not match its path', async () => {

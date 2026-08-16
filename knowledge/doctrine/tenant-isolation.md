@@ -1,79 +1,79 @@
 ---
 id: doctrine/tenant-isolation
-title: Kiracı izolasyonu
+title: Tenant isolation
 updated: 2026-08-15
 confidence: stable
 sources:
-  - title: "OWASP ASVS 5.0.0 — V8 Authorization, 8.4.1 (kiracılar arası denetimler)"
+  - title: "OWASP ASVS 5.0.0 — V8 Authorization, 8.4.1 (cross-tenant controls)"
     url: https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x17-V8-Authorization.md
     checked: 2026-08-15
   - title: "CWE-566: Authorization Bypass Through User-Controlled SQL Primary Key"
     url: https://cwe.mitre.org/data/definitions/566.html
     checked: 2026-08-15
-  - title: "PostgreSQL Belgeleri — 5.9. Row Security Policies"
+  - title: "PostgreSQL Documentation — 5.9. Row Security Policies"
     url: https://www.postgresql.org/docs/current/ddl-rowsecurity.html
     checked: 2026-08-15
 ---
 
-## Kısa cevap
+## Short answer
 
-Kiracı kimliği **istemciden değil oturumdan** gelir, ve izolasyon **veri katmanında** zorlanır — uygulama katmanında değil. Pratikte bu iki şeyden birini gerektirir: veritabanı düzeyinde satır seviyesi güvenlik (PostgreSQL'de RLS), ya da hiçbir sorgunun kaçamayacağı biçimde zorunlu kılınmış bir `tenantId` koşulu.
+The tenant id comes **from the session, not from the client**, and isolation is enforced **in the data layer** — not in the application layer. In practice that requires one of two things: row-level security in the database (RLS in PostgreSQL), or a `tenantId` condition made mandatory in a way no query can escape.
 
-Bu kural iki yere daha uzanır ve unutulan yerler genellikle bu ikisidir: **paylaşılan önbellek anahtarları kiracı kimliğini içermek zorundadır**, ve **arka plan işleri de kiracı bağlamını taşır**. Bir kuyruk görevi, bir zamanlanmış rapor ya da bir webhook işleyicisi HTTP oturumu olmadan çalışır; kiracı bağlamı oraya elle taşınmazsa o kod yolu tüm kiracıları görür.
+This rule reaches two further places, and those two are usually the forgotten ones: **shared cache keys must include the tenant id**, and **background jobs carry tenant context too**. A queue task, a scheduled report or a webhook handler runs without an HTTP session; unless tenant context is carried there by hand, that code path sees every tenant.
 
-## Neden önemli
+## Why it matters
 
-Çok kiracılı bir uygulamada tek bir eksik `WHERE` koşulu, tek bir kullanıcının verisini değil **başka bir şirketin tüm verisini** açar. Zarar tek kayıt değil, tek müşteridir; ve çoğu SaaS sözleşmesinde bu, düzeltilebilir bir hata değil, feshedilebilir bir ihlaldir.
+In a multi-tenant application a single missing `WHERE` condition exposes not one user's data but **another company's entire data set**. The damage is not one record but one customer; and in most SaaS contracts that is not a fixable bug but a terminable breach.
 
-Somut senaryo — kiracı kimliğinin istemciden alınması:
+A concrete scenario — taking the tenant id from the client:
 
 ```ts
-// İstek: GET /api/reports?tenantId=42
+// Request: GET /api/reports?tenantId=42
 const tenantId = request.nextUrl.searchParams.get('tenantId');
 const reports = await db.report.findMany({ where: { tenantId } });
 ```
 
-Bu kod, kullanıcı yalnızca kendi kiracısının bağlantılarına tıkladığı sürece doğru çalışır. Ama `tenantId=43` yazmak bir saldırı aracı gerektirmez; adres çubuğu yeter. Aynı hata daha sinsi biçimlerde de görünür: kiracıyı bir `X-Tenant-Id` başlığından, bir gizli form alanından, `localStorage`'dan okunup gövdeye eklenmiş bir alandan ya da imzası doğrulanmadan çözülmüş bir JWT'nin talebinden almak. Hepsinin ortak yanı, değerin **saldırganın yazabildiği bir yerden** gelmesidir.
+This code works correctly as long as the user only clicks links belonging to their own tenant. But typing `tenantId=43` requires no attack tooling; the address bar is enough. The same mistake appears in subtler forms too: taking the tenant from an `X-Tenant-Id` header, from a hidden form field, from a field read out of `localStorage` and added to the body, or from a claim in a JWT decoded without verifying its signature. What they all have in common is that the value comes **from somewhere the attacker can write**.
 
-İkinci senaryo daha yaygındır ve kod incelemesinde daha zor görülür — kiracı oturumdan gelir, ama tek bir sorgu koşulu unutur:
+The second scenario is more common and harder to spot in code review — the tenant comes from the session, but a single query forgets the condition:
 
 ```ts
-// Doğru: liste uç noktası kiracıyı filtreler.
+// Correct: the list endpoint filters by tenant.
 const invoices = await db.invoice.findMany({ where: { tenantId: session.tenantId } });
 
-// Yanlış: tekil kayıt uç noktası yalnızca birincil anahtarla sorgular.
+// Wrong: the single-record endpoint queries by primary key only.
 const invoice = await db.invoice.findUnique({ where: { id: params.id } });
 ```
 
-İkinci satır, CWE-566'nın tarif ettiği durumun tam kendisidir: aktörün denetleyebildiği bir birincil anahtarla, o aktörün erişmemesi gereken kayıtları içeren bir tabloya sorgu çalıştırılır. Yüz uç noktalı bir uygulamada doksan dokuzunun doğru olması bir şey ifade etmez; izolasyon, en zayıf sorgunun seviyesindedir.
+That second line is exactly the situation CWE-566 describes: a SQL statement is run with a primary key the actor controls, against a table containing records that actor must not reach. In an application with a hundred endpoints, ninety-nine of them being correct means nothing; isolation is at the level of the weakest query.
 
-Üçüncü senaryo, uygulama katmanına güvenmenin neden yetmediğini gösterir. Sorgular bir servis katmanından geçtiği ve o katman `tenantId` eklediği için sistem güvenli sayılır. Sonra biri şunları yazar: bir veri taşıma (migration) betiği, bir yönetim paneli sorgusu, bir `psql` ile çalıştırılan destek sorgusu, bir analitik dışa aktarma işi, bir ORM'in ham SQL kaçış kapısı (`db.$queryRaw`). Bunların hiçbiri o servis katmanından geçmez. Uygulama katmanındaki izolasyon **her yeni kod yolunun kendini hatırlamasına** bağlıdır; veri katmanındaki izolasyon ise unutmayı imkânsız kılar.
+The third scenario shows why trusting the application layer is not enough. Queries go through a service layer, that layer adds `tenantId`, and so the system is considered safe. Then someone writes: a data migration script, an admin panel query, a support query run through `psql`, an analytics export job, an ORM's raw SQL escape hatch (`db.$queryRaw`). None of these go through that service layer. Isolation in the application layer depends on **every new code path remembering itself**; isolation in the data layer makes forgetting impossible.
 
-Dördüncü senaryo sessizdir ve genellikle üretimde, yük altında ortaya çıkar — paylaşılan önbellek:
+The fourth scenario is silent and usually surfaces in production, under load — the shared cache:
 
 ```ts
-// Anahtar kiracıyı içermiyor: ilk isteği yapan kiracının raporu
-// önbelleğe girer ve sonraki her kiracıya AYNI yanıt servis edilir.
+// The key does not include the tenant: the report of whichever tenant asks
+// first enters the cache, and every later tenant is served the SAME response.
 const cached = await redis.get(`report:monthly:${month}`);
 ```
 
-Burada uygulama kodu, veritabanı sorgusu ve yetkilendirme kontrollerinin hepsi doğrudur. Sızıntı önbellekte olur ve hiçbir sorgu log'unda görünmez. Aynı hatanın HTTP kenarındaki sürümü, kiracıya özel bir yanıtın `Cache-Control: public` ile bir CDN'e verilmesidir.
+Here the application code, the database query and the authorization checks are all correct. The leak happens in the cache and shows up in no query log. The HTTP-edge version of the same mistake is handing a tenant-specific response to a CDN with `Cache-Control: public`.
 
-## Doğru yapılandırma
+## Correct configuration
 
-Kiracı izolasyonu üç katmanda birden kurulur: kimliğin **kaynağı**, sorgunun **zorlanması**, ve oturum dışında çalışan kod yollarının **bağlam taşıması**.
+Tenant isolation is built at three layers at once: the **source** of the id, the **enforcement** of the query, and **context propagation** into code paths that run outside a session.
 
-**1. Kiracı kimliği yalnızca sunucu tarafı oturumdan okunur.** İstemciden gelen hiçbir alan bu değerin kaynağı olamaz; alt alan adı ya da yol parametresi gibi görünür bir gösterge varsa, o gösterge oturumdaki değere karşı **doğrulanır**, ona güvenilmez.
+**1. The tenant id is read only from the server-side session.** No client-supplied field can be the source of this value; if there is a visible indicator such as a subdomain or a path parameter, that indicator is **validated** against the session value, never trusted.
 
 ```ts
-// lib/tenant.ts — kiracı kimliğinin tek meşru kaynağı.
+// lib/tenant.ts — the only legitimate source of the tenant id.
 export async function currentTenantId(request: Request): Promise<string> {
   const session = await getServerSession(request);
   if (session === null) throw new UnauthorizedError();
 
-  // URL'deki kiracı yalnızca bir GÖSTERGEDİR, bir kimlik değil.
-  // Oturumdakiyle uyuşmuyorsa istek reddedilir; sessizce oturumdaki
-  // değere düşmek, saldırgana hangi kiracıların var olduğunu söyler.
+  // The tenant in the URL is only an INDICATOR, not an identity.
+  // If it disagrees with the session, the request is rejected; silently
+  // falling back to the session value tells the attacker which tenants exist.
   const fromUrl = new URL(request.url).searchParams.get('tenant');
   if (fromUrl !== null && fromUrl !== session.tenantId) {
     throw new ForbiddenError();
@@ -82,52 +82,53 @@ export async function currentTenantId(request: Request): Promise<string> {
 }
 ```
 
-**2a. Tercih edilen yol — veri katmanında satır seviyesi güvenlik (PostgreSQL RLS).** Bir tabloda satır güvenliği açıldığında, satır seçen ya da değiştiren her normal erişimin bir politika tarafından **açıkça izinli kılınması** gerekir; hiç politika yoksa varsayılan olarak reddedilir ve hiçbir satır görünmez. Unutmanın sonucu "her şeyi görmek" değil, "hiçbir şeyi görmemek"tir — sessiz sızıntı yerine gürültülü bir arıza.
+**2a. The preferred path — row-level security in the data layer (PostgreSQL RLS).** Once row security is enabled on a table, every normal access that selects or modifies rows must be **explicitly permitted** by a policy; if there is no policy at all, access is denied by default and no rows are visible. The consequence of forgetting is not "seeing everything" but "seeing nothing" — a loud failure instead of a silent leak.
 
 ```sql
 ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
 
--- Tablo sahibi normalde RLS'i ATLAR. Uygulama tablonun sahibi olan
--- rolle bağlanıyorsa (çoğu kurulum böyledir) bu satır olmadan politika
--- hiç uygulanmaz ve izolasyon var sanılırken yoktur.
+-- The table owner normally BYPASSES RLS. If the application connects with the
+-- role that owns the table (most setups do), then without this line the policy
+-- is never applied and isolation is believed to exist while it does not.
 ALTER TABLE invoices FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY tenant_isolation ON invoices
   USING (tenant_id = current_setting('app.tenant_id')::uuid)
   WITH CHECK (tenant_id = current_setting('app.tenant_id')::uuid);
--- USING okumayı ve mevcut satırların değiştirilmesini süzer;
--- WITH CHECK yazılan/eklenen satırın başka bir kiracıya AİT OLMASINI
--- engeller. Yalnızca USING yazmak, veri çalınmasını önlerken veri
--- YERLEŞTİRİLMESİNİ önlemez.
+-- USING filters reads and modifications of existing rows;
+-- WITH CHECK prevents a row being written or inserted from BELONGING to
+-- another tenant. Writing only USING prevents data theft but does not
+-- prevent data PLANTING.
 ```
 
-Kiracı bağlamı, her isteğin başında ve **işlemin (transaction) içinde** ayarlanır. Bağlantı havuzu (connection pool) bağlantıları istekler arasında paylaştırır; `SET` yerine `set_config(..., true)` kullanılırsa değer işlem sonunda düşer ve bir sonraki isteğe sızmaz:
+Tenant context is set at the start of every request and **inside the transaction**. A connection pool shares connections across requests; using `set_config(..., true)` instead of `SET` makes the value drop at the end of the transaction so it cannot leak into the next request:
 
 ```sql
-SELECT set_config('app.tenant_id', $1, true);  -- üçüncü argüman: yalnızca bu işlem boyunca
+SELECT set_config('app.tenant_id', $1, true);  -- third argument: for this transaction only
 ```
 
-Uygulamanın bağlandığı rolün `BYPASSRLS` yetkisi olmamalı ve süper kullanıcı olmamalıdır; süper kullanıcılar ve `BYPASSRLS` özniteliği taşıyan roller satır güvenliğini her koşulda atlar.
+The role the application connects as must not have the `BYPASSRLS` attribute and must not be a superuser; superusers and roles carrying `BYPASSRLS` bypass row security under all circumstances.
 
-**2b. RLS mümkün değilse — sorgu düzeyinde zorunlu koşul.** Koşul her çağrı yerinde elle yazılmaz; kiracı kapsamını **tek bir yardımcının** ürettiği bir nesneden alır ve veri erişimi yalnızca o yardımcının döndürdüğü nesne üzerinden yapılır.
+**2b. When RLS is not possible — a mandatory condition at the query level.** The condition is not written by hand at each call site; the tenant scope comes from an object produced by **a single helper**, and data access happens only through the object that helper returns.
 
-Burada ORM'in "her sorguya `where` enjekte et" tarzı genel bir kancasını **bilerek kullanmıyoruz**: ekleme (`create`, `createMany`) işlemleri `where` argümanı kabul etmez, dolayısıyla her işleme körlemesine `where` ekleyen bir kanca tam olarak kiracı koşulunun en kritik olduğu yerde — satır **yazılırken** — hata verir. Kapsam açıkça, işlem türüne göre yazılır:
+Here we **deliberately avoid** an ORM's generic "inject a `where` into every query" hook: insert operations (`create`, `createMany`) do not accept a `where` argument, so a hook that blindly adds `where` to every operation fails exactly where the tenant condition matters most — when a row is **written**. The scope is written explicitly, per operation kind:
 
 ```ts
-// lib/scoped-db.ts — kiracıya bağlı veri erişiminin tek adresi.
-// `where` kabul EDEN işlemlerde koşul otomatik eklenir; `create` gibi
-// kabul ETMEYEN işlemlerde kiracı, verinin kendisine yazılır.
+// lib/scoped-db.ts — the single address for tenant-scoped data access.
+// On operations that DO accept `where`, the condition is added automatically;
+// on operations that do NOT — such as `create` — the tenant is written into
+// the data itself.
 export function scopedDb(tenantId: string) {
-  // Tek yardımcı hem `where` hem `data` için kullanılır ve kiracı kimliğini
-  // DAİMA sona yazar — yani çağıranın gönderdiği bir `tenantId` her iki
-  // tarafta da ezilir. `data`'yı kapsamsız bırakmak sessiz bir kaçış yolu
-  // açardı: `updateMany(..., { tenantId: 'baska' })` satırı kiracının
-  // DIŞINA taşır ve `where` koşulu bunu engellemez, çünkü koşul satırın
-  // taşınmadan ÖNCEKİ hâline bakar.
+  // One helper serves both `where` and `data`, and it ALWAYS writes the tenant
+  // id last — so a `tenantId` sent by the caller is overridden on both sides.
+  // Leaving `data` unscoped would open a silent escape hatch:
+  // `updateMany(..., { tenantId: 'other' })` moves the row OUT of the tenant,
+  // and the `where` condition does not prevent that, because the condition
+  // looks at the row's state BEFORE the move.
   const withTenant = <T extends object>(value?: T) => ({ ...(value ?? {}), tenantId });
 
   return {
-    // Okuma ve koşullu yazma: kapsam `where`'e girer.
+    // Reads and conditional writes: the scope goes into `where`.
     findMany: (where?: object) => db.invoice.findMany({ where: withTenant(where) }),
     findOne: (where: object) => db.invoice.findFirst({ where: withTenant(where) }),
     count: (where?: object) => db.invoice.count({ where: withTenant(where) }),
@@ -135,9 +136,9 @@ export function scopedDb(tenantId: string) {
       db.invoice.updateMany({ where: withTenant(where), data: withTenant(data) }),
     deleteMany: (where: object) => db.invoice.deleteMany({ where: withTenant(where) }),
 
-    // Ekleme: `where` YOKTUR. Kiracı kimliği verinin parçası olarak
-    // yazılır ve çağıranın gönderdiği bir `tenantId` varsa EZİLİR —
-    // istemciden gelen bir kiracı değeri asla kaydedilmez.
+    // Inserts: there is NO `where`. The tenant id is written as part of the
+    // data, and a `tenantId` sent by the caller is OVERRIDDEN — a tenant
+    // value coming from the client is never persisted.
     create: (data: object) => db.invoice.create({ data: withTenant(data) }),
     createMany: (rows: object[]) =>
       db.invoice.createMany({ data: rows.map((r) => withTenant(r)) }),
@@ -145,61 +146,62 @@ export function scopedDb(tenantId: string) {
 }
 ```
 
-Bu kalıbın iki bilinen boşluğu vardır ve ikisi de kapatılmak zorundadır: **ham SQL** (`$queryRaw`, `$executeRaw` ya da doğrudan sürücü çağrıları) bu yardımcıdan geçmez ve koşulu kendisi taşımalıdır; **tekil kayıt sorguları** (`findUnique`, birincil anahtarla `update`/`delete`) çoğu ORM'de yalnızca benzersiz alan kabul ettiği için kiracı koşulunu `where`'e almayabilir — bu yüzden yukarıda `findFirst`/`updateMany`/`deleteMany` tercih edilmiştir; bunlar rastgele bir koşul kabul eder ve kiracıya ait olmayan bir kayıt için sıfır satır döndürür. Genel olarak: **bu katman bir kolaylıktır, bir garanti değildir.** Garanti veren tek katman 2a'daki RLS'tir; 2b yalnızca RLS'in mümkün olmadığı yerde ikinci en iyi seçenektir.
+This pattern has two known gaps and both must be closed: **raw SQL** (`$queryRaw`, `$executeRaw` or direct driver calls) does not go through this helper and must carry the condition itself; **single-record queries** (`findUnique`, `update`/`delete` by primary key) accept only unique fields in most ORMs and therefore may not take the tenant condition into `where` — which is why `findFirst`/`updateMany`/`deleteMany` are preferred above; those accept an arbitrary condition and return zero rows for a record that does not belong to the tenant. In general: **this layer is a convenience, not a guarantee.** The only layer that gives a guarantee is the RLS in 2a; 2b is merely the second-best option where RLS is not possible.
 
-**3. Önbellek anahtarları ve arka plan işleri kiracıyı taşır.** Paylaşılan her anahtar alanı kiracıyla parçalanır; oturumu olmayan her yürütme bağlamına kiracı kimliği açık bir argüman olarak geçirilir.
+**3. Cache keys and background jobs carry the tenant.** Every shared key space is partitioned by tenant; every execution context without a session receives the tenant id as an explicit argument.
 
 ```ts
-// Önbellek anahtarı: kiracı öneki, isteğe bağlı bir ayrıntı değil.
+// Cache key: the tenant prefix is not an optional detail.
 const key = `tenant:${tenantId}:report:monthly:${month}`;
 
-// Kuyruk görevi: kiracı iş yüküne yazılır ve işleyicide oturum yerine
-// ondan okunur. Görev kaydedilirken doğrulanan kiracı, çalışırken
-// yeniden doğrulanır — kiracı bu arada askıya alınmış olabilir.
+// Queue task: the tenant is written into the job payload and read from there
+// in the handler instead of from a session. The tenant validated when the job
+// was enqueued is validated again when it runs — the tenant may have been
+// suspended in the meantime.
 await queue.add('monthly-report', { tenantId, month });
 ```
 
-Kiracıya özel hiçbir HTTP yanıtı paylaşılan bir önbelleğe girmemelidir:
+No tenant-specific HTTP response may enter a shared cache:
 
 ```http
 Cache-Control: private, no-store
 Vary: Cookie
 ```
 
-**4. İzolasyonun kanıtı bir testtir.** Her kaynak türü için, A kiracısının oturumuyla B kiracısının kaydına erişmeyi deneyen bir test yazılır. Bu test, bu bölümdeki her şeyin tek somut güvencesidir.
+**4. The proof of isolation is a test.** For every resource type, write a test that tries to reach tenant B's record with tenant A's session. That test is the only concrete guarantee behind everything in this section.
 
 ```ts
-it('A kiracısı B kiracısının faturasını göremez', async () => {
+it("tenant A cannot see tenant B's invoice", async () => {
   const response = await request(app)
-    .get(`/api/invoices/${bKiracisininFaturaId}`)
-    .set('Cookie', aKiracisininOturumu);
+    .get(`/api/invoices/${tenantBInvoiceId}`)
+    .set('Cookie', tenantASession);
   expect(response.status).toBe(404);
 });
 ```
 
-## Sık yapılan hatalar
+## Common mistakes
 
-- **Kiracı kimliğini istekten okumak.** Sorgu dizesi, yol parametresi, istek gövdesi, özel bir başlık ya da imzası doğrulanmamış bir token talebi — hepsi saldırganın yazdığı metindir. Alt alan adı da (`musteri-a.uygulama.example`) tek başına bir kimlik değildir; oturumdaki değere karşı doğrulanmalıdır.
-- **İzolasyonu yalnızca uygulama katmanında kurmak.** Servis katmanına güvenmek, o katmandan geçmeyen her kod yolunu (migration'lar, yönetim betikleri, analitik işleri, ham SQL, destek sorguları) izolasyonun dışında bırakır.
-- **RLS'i açıp `FORCE ROW LEVEL SECURITY` yazmamak.** Uygulama tablonun sahibi olan rolle bağlanıyorsa politikalar hiç uygulanmaz. Kurulum doğru görünür, testler geçer, izolasyon yoktur.
-- **Kiracı bağlamını işlem dışında ayarlamak.** Bağlantı havuzunda `SET app.tenant_id` bağlantı ömrü boyunca kalır; bağlantı bir sonraki isteğe verildiğinde önceki kiracının bağlamı hâlâ oradadır. Bu, izolasyon hatalarının en zor teşhis edilen türüdür: yalnızca yük altında ve rastgele görünür.
-- **Önbellek anahtarında kiracıyı unutmak.** Redis, bellek içi bir `Map`, bir CDN ya da bir HTTP önbelleği — paylaşılan her anahtar alanı kiracıyla parçalanmalıdır. Bu sızıntı hiçbir sorgu log'unda görünmez.
-- **Arka plan işlerini kapsam dışı saymak.** Zamanlanmış raporlar, webhook işleyicileri, dışa aktarma işleri ve yeniden deneme kuyrukları HTTP oturumu olmadan çalışır; kiracı bağlamı elle taşınmazsa bu kod yolları tüm kiracıları görür.
-- **Toplam ve sayaç sorgularını unutmak.** `count`, `sum` ve gösterge paneli toplamları çoğu zaman ayrı yazılır ve kiracı koşulunu almaz. Sonuç tek tek kayıtları sızdırmaz ama başka kiracıların hacmini, cirosunu ve büyümesini sızdırır.
-- **Dosya depolamayı ayrı düşünmek.** S3 nesne yolları, yüklenen dosya adları ve imzalı URL'ler de kiracıyla ayrılmalıdır; veritabanı izolasyonu nesne deposunu kapsamaz.
+- **Reading the tenant id from the request.** The query string, a path parameter, the request body, a custom header or a claim from a token whose signature was not verified — all of these are text the attacker wrote. A subdomain (`customer-a.app.example`) is not an identity on its own either; it must be validated against the session value.
+- **Building isolation only in the application layer.** Trusting the service layer leaves every code path that does not go through it (migrations, admin scripts, analytics jobs, raw SQL, support queries) outside isolation.
+- **Enabling RLS without writing `FORCE ROW LEVEL SECURITY`.** If the application connects with the role that owns the table, the policies are never applied. The setup looks right, the tests pass, and there is no isolation.
+- **Setting tenant context outside the transaction.** In a connection pool, `SET app.tenant_id` persists for the lifetime of the connection; when the connection is handed to the next request, the previous tenant's context is still there. This is the hardest kind of isolation bug to diagnose: it appears only under load, and at random.
+- **Forgetting the tenant in a cache key.** Redis, an in-memory `Map`, a CDN or an HTTP cache — every shared key space must be partitioned by tenant. This leak shows up in no query log.
+- **Treating background jobs as out of scope.** Scheduled reports, webhook handlers, export jobs and retry queues run without an HTTP session; unless tenant context is carried by hand, those code paths see every tenant.
+- **Forgetting aggregate and counter queries.** `count`, `sum` and dashboard totals are often written separately and do not pick up the tenant condition. The result does not leak individual records, but it does leak other tenants' volume, revenue and growth.
+- **Treating file storage as separate.** S3 object paths, uploaded file names and signed URLs must also be separated by tenant; database isolation does not cover the object store.
 
-## Sınırlar
+## Limits
 
-**Tek kiracılı bir uygulamada bu bölüm geçerli değildir.** Bir kurulumun tek bir müşteriye hizmet ettiği, her müşteriye ayrı bir veritabanı ve ayrı bir dağıtım verildiği mimarilerde burada anlatılan hiçbir denetim gerekmez; `tenantId` kolonu aramak ve bulamamak bir bulgu değildir. Bu bölümü bir uygulamaya uygulamadan önce sorulacak soru şudur: aynı veritabanı, aynı önbellek ya da aynı nesne deposu birden fazla müşterinin verisini taşıyor mu? Cevap hayırsa bölüm kapsam dışıdır ve öyle söylenmelidir.
+**In a single-tenant application this section does not apply.** In architectures where an installation serves one customer and every customer gets a separate database and a separate deployment, none of the controls described here are needed; looking for a `tenantId` column and not finding one is not a finding. The question to ask before applying this section to an application is: does the same database, the same cache or the same object store hold more than one customer's data? If the answer is no, the section is out of scope and that should be said.
 
-**İkinci ve daha önemli sınır: izolasyonun doğruluğu ancak kiracılar arası bir testle gösterilir — kod okumakla değil.** Bir insan ya da bir araç, sorguların doğru göründüğünü okuyabilir; okuyamayacağı şey, o okumayı yapmadığı yüzüncü kod yoludur. Kanıt, A kiracısının oturumuyla B kiracısının kaynağına erişmeyi deneyen ve reddedildiğini gören bir testtir. Bu test yazılmadıysa izolasyon **bilinmiyor** demektir; "muhtemelen doğru" demek değil.
+**The second and more important limit: the correctness of isolation is shown only by a cross-tenant test — not by reading the code.** A human or a tool can read that the queries look right; what they cannot read is the hundredth code path they did not read. The proof is a test that tries to reach tenant B's resource with tenant A's session and observes the refusal. If that test has not been written, isolation is **unknown** — which is not the same as "probably fine".
 
-Üçüncü sınır SaglitzSecure'un kendisiyle ilgilidir: bu bölüm statik olarak denetlenemez. Aracın hiçbir kuralı eksik bir kiracı koşulunu bulamaz ve bulmayı denemesi de doğru olmaz — hangi kolonun kiracıyı temsil ettiği (`tenantId`, `org_id`, `workspace`, `account_id`) ve hangi tabloların kiracıya ait olduğu tamamen uygulamaya özgüdür. Bir kolon adı desenine bakan bir kural, kiracıya ait olmayan paylaşılan sözlük tablolarında yanlış alarm üretir ve adı beklenene benzemeyen gerçek kiracı tablolarını kaçırır. `deep_review_protocol` burada bir kural değil, bir soru listesi sunar.
+The third limit concerns SaglitzSecure itself: this section cannot be checked statically. No rule in the tool can find a missing tenant condition, and it would not be right for it to try — which column represents the tenant (`tenantId`, `org_id`, `workspace`, `account_id`) and which tables belong to a tenant is entirely application-specific. A rule that matches on column-name patterns produces false alarms on shared lookup tables that belong to no tenant, and misses real tenant tables whose names do not look like what it expects. Here `deep_review_protocol` offers a list of questions, not a rule.
 
-Dördüncü sınır kapsamdır: bu bölüm mantıksal izolasyonu anlatır. Fiziksel/kiracı başına altyapı izolasyonu, şifreleme anahtarlarının kiracı başına ayrılması, kaynak kotaları ve gürültülü komşu (noisy neighbour) sorunları burada kapsanmaz; bunlar mimari kararlardır ve ayrı bir değerlendirme gerektirir.
+The fourth limit is scope: this section describes logical isolation. Physical / per-tenant infrastructure isolation, per-tenant separation of encryption keys, resource quotas and noisy-neighbour problems are not covered here; those are architectural decisions and require a separate assessment.
 
-## Kaynaklar
+## Sources
 
-- **OWASP ASVS 5.0.0 — V8 Authorization, 8.4.1 (kiracılar arası denetimler)** — 8.4.1: çok kiracılı uygulamaların, tüketici işlemlerinin etkileşim izni olmayan kiracıları **asla** etkilememesini sağlayan kiracılar arası denetimler kullanması. Ayrıca 8.2.2 (veri düzeyi erişimin açık izne bağlanması) ve 8.3.1 (kuralların güvenilen bir servis katmanında zorlanması) bu bölümün veri katmanı iddiasını destekler. Sürüm etiketine sabitlenmiş kalıcı bağlantı. <https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x17-V8-Authorization.md> (kontrol: 2026-08-15)
-- **CWE-566: Authorization Bypass Through User-Controlled SQL Primary Key** — CWE-639'un veri katmanına özgü varyantı: ürün, bir aktörün erişmemesi gereken kayıtları içeren bir tabloyu kullanır ama SQL ifadesini o aktörün denetleyebildiği bir birincil anahtarla çalıştırır. Kiracı koşulu eksik bir tekil kayıt sorgusunun kanonik tanımıdır. <https://cwe.mitre.org/data/definitions/566.html> (kontrol: 2026-08-15)
-- **PostgreSQL Belgeleri — 5.9. Row Security Policies** — `ALTER TABLE … ENABLE ROW LEVEL SECURITY` sonrası satır seçen ya da değiştiren her normal erişimin bir politikayla izinli kılınması gerektiği; politika yoksa varsayılan-reddet davranışı (hiçbir satır görünmez ve değiştirilemez); tablo sahibinin RLS'i normalde atladığı ve `FORCE ROW LEVEL SECURITY` ile kendini politikalara tabi kılabildiği; süper kullanıcıların ve `BYPASSRLS` özniteliği taşıyan rollerin satır güvenliğini her zaman atladığı. <https://www.postgresql.org/docs/current/ddl-rowsecurity.html> (kontrol: 2026-08-15)
+- **OWASP ASVS 5.0.0 — V8 Authorization, 8.4.1 (cross-tenant controls)** — 8.4.1: multi-tenant applications must use cross-tenant controls ensuring that consumer operations can **never** affect tenants they have no permission to interact with. In addition, 8.2.2 (tying data-level access to explicit permission) and 8.3.1 (enforcing rules in a trusted service layer) support this section's data-layer claim. Permalink pinned to the release tag. <https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x17-V8-Authorization.md> (checked: 2026-08-15)
+- **CWE-566: Authorization Bypass Through User-Controlled SQL Primary Key** — the data-layer-specific variant of CWE-639: the product uses a table containing records an actor must not reach, but runs the SQL statement with a primary key that actor controls. It is the canonical definition of a single-record query missing its tenant condition. <https://cwe.mitre.org/data/definitions/566.html> (checked: 2026-08-15)
+- **PostgreSQL Documentation — 5.9. Row Security Policies** — that after `ALTER TABLE … ENABLE ROW LEVEL SECURITY` every normal access selecting or modifying rows must be permitted by a policy; the default-deny behaviour when no policy exists (no rows are visible or modifiable); that the table owner normally bypasses RLS and can subject itself to policies with `FORCE ROW LEVEL SECURITY`; and that superusers and roles carrying the `BYPASSRLS` attribute always bypass row security. <https://www.postgresql.org/docs/current/ddl-rowsecurity.html> (checked: 2026-08-15)

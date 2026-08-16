@@ -1,6 +1,6 @@
 ---
 id: doctrine/authorization
-title: Yetkilendirme
+title: Authorization
 updated: 2026-08-15
 confidence: stable
 sources:
@@ -18,66 +18,66 @@ sources:
     checked: 2026-08-15
 ---
 
-## Kısa cevap
+## Short answer
 
-Yetkilendirme **her istekte**, **sunucuda** ve **kaynağın kendisi üzerinde** yapılır. Kimlik doğrulama "kimsin" sorusunu yanıtlar; yetkilendirme "sen bu kayda erişebilir misin" sorusunu yanıtlar. İkincisi atlanırsa birincisi hiçbir şeyi korumaz — oturumu doğrulanmış bir kullanıcı, kimliği doğrulanmış bir saldırgandan başka bir şey değildir.
+Authorization happens **on every request**, **on the server**, and **on the resource itself**. Authentication answers "who are you"; authorization answers "may you reach this record". Skip the second and the first protects nothing — a user with a verified session is just an authenticated attacker.
 
-Bu üç sıfatın hiçbiri süs değildir. **Her istekte**: bir kez, giriş anında verilen karar sonraki isteklerde geçerli sayılamaz; yetki arada değişmiş olabilir. **Sunucuda**: istemcinin gönderdiği hiçbir alan (rol, kiracı, sahip kimliği) yetkilendirme girdisi olamaz. **Kaynağın kendisi üzerinde**: "bu kullanıcı faturaları görebilir" ile "bu kullanıcı **bu** faturayı görebilir" farklı iki sorudur ve ikincisi çoğu uygulamada hiç sorulmaz.
+None of those three qualifiers is decoration. **On every request**: a decision made once, at login, cannot be treated as valid for later requests; the user's rights may have changed in between. **On the server**: no field the client sends (role, tenant, owner id) can be an authorization input. **On the resource itself**: "this user can view invoices" and "this user can view **this** invoice" are two different questions, and most applications never ask the second one.
 
-## Neden önemli
+## Why it matters
 
-Somut senaryo. `/api/invoices/1042` uç noktası oturumu doğruluyor: giriş yapmamış biri 401 alıyor, kod doğru görünüyor, test yeşil. Fakat sorgu şöyle:
+A concrete scenario. The `/api/invoices/1042` endpoint verifies the session: someone who is not logged in gets a 401, the code looks right, the tests are green. But the query is this:
 
 ```ts
 const invoice = await db.invoice.findUnique({ where: { id: params.id } });
 return Response.json(invoice);
 ```
 
-Kullanıcı adres çubuğundaki `1042`'yi `1041` yapar ve başka bir müşterinin faturasını okur. Adı, adresi, vergi numarası, satın aldığı kalemler — hepsi.
+The user changes `1042` in the address bar to `1041` and reads another customer's invoice. Their name, their address, their tax number, the items they bought — all of it.
 
-Bu senaryonun asıl dersi, saldırının ne kadar sıradan göründüğüdür:
+The real lesson of this scenario is how ordinary the attack looks:
 
-1. İstek **geçerlidir**: doğru yöntem, doğru yol, doğru içerik tipi.
-2. Oturum **geçerlidir**: gerçek bir kullanıcının gerçek çerezi, gerçek bir tarayıcıdan.
-3. Kod **çalışmaktadır**: hiçbir istisna fırlatılmaz, hiçbir hata log'a düşmez, yanıt 200'dür.
-4. Sunucudaki erişim log'unda bu satır, meşru bir fatura görüntülemeden **ayırt edilemez**. Fark yalnızca `1042` ile `1041` arasındadır ve log bu ikisini aynı biçimde yazar.
+1. The request is **valid**: correct method, correct path, correct content type.
+2. The session is **valid**: a real user's real cookie, from a real browser.
+3. The code **works**: nothing throws, nothing is logged as an error, the response is a 200.
+4. In the server's access log this line is **indistinguishable** from a legitimate invoice view. The only difference is `1042` versus `1041`, and the log writes both the same way.
 
-Eksik olan şey bir kütüphane, bir başlık ya da bir yapılandırma değil — **bir karşılaştırmadır**. `invoice.ownerId === session.userId` satırı yazılmamıştır. Bu yüzden hiçbir tarayıcı, hiçbir sözdizimi denetleyicisi ve hiçbir bağımlılık denetimi bunu göremez: eksik olan kod, var olan kodun içinde bir iz bırakmaz.
+What is missing is not a library, a header or a setting — it is **a comparison**. The line `invoice.ownerId === session.userId` was never written. That is why no scanner, no linter and no dependency check can see it: code that is absent leaves no trace inside the code that is present.
 
-Ölçek de bu yüzden büyüktür. Bir SQL enjeksiyonu bir yükü doğru kurmayı gerektirir; buysa bir sayıyı bir artırmayı gerektirir. Saldırgan `for (let i = 1; i < 100000; i++)` yazdığında ve uç nokta bir hız sınırı taşımadığında, ortaya çıkan şey tek bir kaydın sızması değil, **tablonun tamamının** sızmasıdır. OWASP API Security Top 10'un birinci maddesinin (API1:2023 Broken Object Level Authorization) bu madde olması tesadüf değildir; nesne kimliğini istekte alan ve onu yetkilendirmeden kullanan her uç nokta aynı sınıftadır.
+The scale follows from the same fact. A SQL injection requires crafting a payload correctly; this requires incrementing a number. When the attacker writes `for (let i = 1; i < 100000; i++)` and the endpoint carries no rate limit, what comes out is not the leak of one record but the leak of **the entire table**. It is no accident that the first item of the OWASP API Security Top 10 (API1:2023 Broken Object Level Authorization) is this one; every endpoint that takes an object id from the request and uses it without authorizing it belongs to the same class.
 
-İki kardeş hata aynı kökten çıkar ve aynı ölçüde görünmezdir:
+Two sibling defects grow from the same root and are just as invisible:
 
-- **İşlev düzeyi:** `/api/admin/users` uç noktası arayüzde yalnızca yöneticilere gösterilir, ama sunucuda rol kontrolü yoktur. Menüde bağlantı görünmemesi bir erişim denetimi değildir; uç nokta hâlâ oradadır ve `curl` menüye bakmaz.
-- **Alan düzeyi:** Kullanıcı kendi profilini güncelleyebilir, ama `PATCH /api/me` gövdesindeki alanlar süzülmez. `{"name": "…", "role": "admin"}` gönderildiğinde ORM tüm alanları yazar. Kullanıcı kendi kaydına yazma yetkisine sahiptir; o kaydın **hangi alanına** yazabileceği hiç sorulmamıştır.
+- **Function level:** the `/api/admin/users` endpoint is only shown to administrators in the UI, but there is no role check on the server. A link missing from a menu is not an access control; the endpoint is still there, and `curl` does not look at menus.
+- **Field level:** a user may update their own profile, but the fields in the `PATCH /api/me` body are not filtered. Send `{"name": "…", "role": "admin"}` and the ORM writes every field. The user does have permission to write to their own record; **which field** of that record they may write to was never asked.
 
-## Doğru yapılandırma
+## Correct configuration
 
-Yetkilendirmenin doğru yapılandırması üç kurala dayanır: sahiplik **sorgunun kendisinde** zorlanır, rol kontrolü **tek bir merkezî yardımcıda** toplanır, ve varsayılan **reddetmektir**.
+Correct authorization rests on three rules: ownership is enforced **in the query itself**, role checks are gathered **in a single central helper**, and the default is **deny**.
 
-**1. Kaynak sahipliği sorgunun KENDİSİNDE zorlanır.** Kaydı çekip sonra kontrol etmek yerine, sahiplik koşulu `where` yan tümcesinin parçası olur. Böylece "kontrolü yazmayı unutmak" mümkün olmaz; unutulduğunda sorgu kaydı hiç getirmez.
+**1. Resource ownership is enforced IN THE QUERY ITSELF.** Instead of fetching the record and then checking it, the ownership condition becomes part of the `where` clause. That makes "forgetting to write the check" impossible; when it is forgotten, the query returns no record at all.
 
 ```ts
-// Prisma — sahiplik koşulu sorgunun içinde, ayrı bir kontrol değil.
+// Prisma — the ownership condition lives inside the query, not in a separate check.
 const invoice = await db.invoice.findFirst({
   where: { id: params.id, ownerId: session.userId },
 });
-// Kayıt yoksa VEYA başkasınınsa sonuç aynıdır: null.
-// 404 döndürülür, 403 değil — 403 kaydın var olduğunu doğrular ve
-// saldırgana kimlik alanını haritalama imkânı verir.
+// If the record does not exist OR belongs to someone else, the result is the same: null.
+// Return 404, not 403 — a 403 confirms that the record exists and lets the
+// attacker map the id space.
 if (invoice === null) return new Response(null, { status: 404 });
 ```
 
 ```sql
--- Ham SQL karşılığı: sahiplik WHERE'in parçasıdır, uygulamadaki bir `if` değil.
+-- The raw SQL equivalent: ownership is part of the WHERE, not an `if` in the application.
 SELECT * FROM invoices WHERE id = $1 AND owner_id = $2;
 ```
 
-Aynı koşul **yazma** işlemlerinde de zorunludur; okuma korunup yazmanın açık bırakılması sık görülen bir asimetridir:
+The same condition is mandatory on **writes**; protecting reads while leaving writes open is a common asymmetry:
 
 ```ts
-// `updateMany`/`deleteMany` koşullu çalışır ve etkilenen satır sayısını döndürür;
-// `update({ where: { id } })` ise sahibi kontrol etmeden yazar.
+// `updateMany`/`deleteMany` run conditionally and return the number of affected rows;
+// `update({ where: { id } })` writes without checking the owner.
 const { count } = await db.invoice.updateMany({
   where: { id: params.id, ownerId: session.userId },
   data: { note: body.note },
@@ -85,10 +85,10 @@ const { count } = await db.invoice.updateMany({
 if (count === 0) return new Response(null, { status: 404 });
 ```
 
-**2. Rol ve izin kontrolü tek bir merkezî yardımcıda toplanır.** Her uç noktaya elle yazılan bir `if` dizisi, kaçınılmaz olarak bir uç noktada eksik kalır. Karar tek yerde verilir, çağrı yeri yalnızca niyeti bildirir.
+**2. Role and permission checks are gathered in a single central helper.** A chain of `if`s written by hand at every endpoint will inevitably be missing at one of them. The decision is made in one place; the call site only states its intent.
 
 ```ts
-// lib/authz.ts — tüm yetkilendirme kararlarının tek adresi.
+// lib/authz.ts — the single address for every authorization decision.
 const PERMISSIONS = {
   admin: ['invoice:read', 'invoice:write', 'user:manage'],
   member: ['invoice:read', 'invoice:write'],
@@ -98,16 +98,17 @@ const PERMISSIONS = {
 type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS][number];
 
 export function requirePermission(session: Session, permission: Permission): void {
-  // Rol OTURUMDAN okunur; istek gövdesinden, sorgu dizesinden ya da bir
-  // başlıktan değil. Oturumdaki rol de her istekte kaynağından tazelenir —
-  // yetkisi alınmış bir kullanıcı, elindeki eski oturumla çalışmaya devam
-  // edemez (ASVS 8.3.2: yetki kararına giren değerler ANINDA yansır).
+  // The role is read FROM THE SESSION; not from the request body, the query
+  // string or a header. The role in the session is itself refreshed from its
+  // source on every request — a user whose rights were revoked must not be able
+  // to keep working with the old session in hand (ASVS 8.3.2: changes to values
+  // that feed an authorization decision take effect IMMEDIATELY).
   //
-  // Tip açıklaması ZORUNLUDUR, süs değil: `PERMISSIONS[session.role]` üç
-  // ayrı `as const` demetinin birleşimidir ve `.includes()` o birleşimde
-  // parametresini demetlerin KESİŞİMİNE daraltır — yani yalnızca her üç
-  // rolde de bulunan izne. `readonly string[]` demeden bu satır derlenmez
-  // (TS2345) ve bir kullanıcıya "güvenli kod" olarak verilemez.
+  // The type annotation is MANDATORY, not decoration: `PERMISSIONS[session.role]`
+  // is the union of three separate `as const` tuples, and `.includes()` narrows
+  // its parameter over that union to the INTERSECTION of the tuples — that is,
+  // to permissions present in all three roles. Without `readonly string[]` this
+  // line does not compile (TS2345) and cannot be handed to a user as "safe code".
   const granted: readonly string[] = PERMISSIONS[session.role] ?? [];
   if (!granted.includes(permission)) {
     throw new ForbiddenError();
@@ -115,12 +116,12 @@ export function requirePermission(session: Session, permission: Permission): voi
 }
 ```
 
-**3. Varsayılan "reddet"tir.** Yeni eklenen bir uç nokta, kimse ona bir kural yazmayı hatırlamadığı için açık olmamalıdır. Kapıyı açık bırakan şey kötü bir kural değil, hiç kural olmamasıdır.
+**3. The default is "deny".** A newly added endpoint must not be open just because nobody remembered to write a rule for it. What leaves the door open is not a bad rule but the absence of any rule.
 
 ```ts
-// middleware.ts — açık liste (allow-list) mantığı: burada adı geçmeyen
-// her yol kimlik doğrulaması ister. Kara liste (deny-list) tersini yapar
-// ve listeye eklenmeyi unutan her yeni yol açık kalır.
+// middleware.ts — allow-list logic: every path not named here requires
+// authentication. A deny-list does the opposite, and every new path someone
+// forgets to add to the list stays open.
 const PUBLIC_PATHS = ['/', '/login', '/api/health'];
 
 export function middleware(request: Request): Response | undefined {
@@ -131,42 +132,42 @@ export function middleware(request: Request): Response | undefined {
 }
 ```
 
-**Middleware tek başına bir yetkilendirme katmanı değildir ve öyle kullanılmamalıdır.** Next.js middleware'i kaba bir ilk süzgeçtir: yalnızca kimliğin var olup olmadığına bakar, `matcher` yapılandırmasının kapsamadığı yolları hiç görmez ve kaynağın sahibini bilmez. Yetkilendirme kararı, veriye gerçekten dokunan yerde — route handler'da, sunucu eyleminde ya da veri erişim katmanında — **ayrıca** verilmelidir; yukarıdaki 1. ve 2. maddeler bu yüzden middleware'in yerine değil, ona **ek olarak** vardır.
+**Middleware is not an authorization layer on its own and must not be used as one.** Next.js middleware is a coarse first filter: it only looks at whether an identity exists, it never sees paths outside its `matcher` configuration, and it does not know who owns the resource. The authorization decision must be made **again** where the data is actually touched — in the route handler, the server action or the data access layer; that is why rules 1 and 2 above exist **in addition to** middleware, not instead of it.
 
-Bu üç kural, ASVS 5.0.0'ın V8 bölümündeki üç iddianın kod karşılığıdır: veri düzeyi erişimin açık izinle sınırlanması (8.2.2), yetkilendirme kurallarının **güvenilen bir servis katmanında** zorlanması (8.3.1) ve yetki kararına giren değerlerin değişiminin anında yansıması (8.3.2).
+These three rules are the code form of three claims in section V8 of ASVS 5.0.0: restricting data-level access to explicit permission (8.2.2), enforcing authorization rules **in a trusted service layer** (8.3.1), and applying changes to authorization-relevant values immediately (8.3.2).
 
-Son olarak: yetkilendirme, testi yazılabilen bir davranıştır ve yazılmalıdır. Her kaynak türü için "başkasının kaydı 404 döner" testi, bu bölümdeki her şeyin tek somut güvencesidir.
+Finally: authorization is a behaviour you can write a test for, and you should. For every resource type, a "someone else's record returns 404" test is the only concrete guarantee behind everything in this section.
 
 ```ts
-it('başka kullanıcının faturasını döndürmez', async () => {
+it("does not return another user's invoice", async () => {
   const response = await request(app)
-    .get(`/api/invoices/${baskaKullanicininFaturaId}`)
-    .set('Cookie', ayseninOturumu);
+    .get(`/api/invoices/${otherUsersInvoiceId}`)
+    .set('Cookie', alicesSession);
   expect(response.status).toBe(404);
 });
 ```
 
-## Sık yapılan hatalar
+## Common mistakes
 
-- **Yetkilendirmeyi yalnızca arayüzde yapmak.** Bir düğmeyi gizlemek, bir menü öğesini kaldırmak ya da bir yolu React tarafında korumak erişimi kısıtlamaz; uç nokta hâlâ oradadır. Tarayıcı istemcinin tamamı saldırganın denetimindedir — arayüz kodu bir tavsiyedir, bir sınır değil.
-- **Nesne kimliğini tahmin edilemez sanmak.** UUID bir yetkilendirme değildir. Kimlikler URL'lerde, `Referer` başlıklarında, paylaşılan bağlantılarda, e-posta bildirimlerinde, tarayıcı geçmişinde, sunucu log'larında ve çoğu zaman uygulamanın kendi listeleme uç noktasında görünür. Tahmin edilemezlik derinlemesine savunmanın bir katmanıdır; kontrolün yerine geçmez.
-- **Rolü istemciden gelen bir alandan okumak.** `body.role`, `?admin=true`, `X-User-Role` başlığı ya da JWT'nin imzası doğrulanmadan okunmuş bir talebi (claim) — hepsi saldırganın yazdığı metindir. Rol sunucudaki oturum kaydından ya da imzası doğrulanmış bir token'dan gelir.
-- **Yalnızca `GET` uçlarını korumak.** Okuma korunurken `PATCH`, `PUT` ve `DELETE`'in aynı kontrolü taşımaması sık rastlanan bir asimetridir; üstelik yazma tarafındaki bir IDOR okuma tarafındakinden daha pahalıdır — veri sızmaz, **değişir**.
-- **Kaydı çekip sonra kontrol etmek, ama kontrol etmeden döndürmek.** `findUnique` ile kaydı alıp `if (invoice.ownerId !== userId)` yazmak doğrudur; ancak bu kontrolün bir kod yolunda (bir erken `return`, bir `catch`, bir önbellek isabeti) atlanması mümkündür. Koşul sorgunun içindeyse atlanamaz.
-- **Toplu uç noktaları unutmak.** Tek kayıt uç noktası korunurken `/api/invoices?ids=1,2,3`, bir GraphQL sorgusu, bir dışa aktarma (export) işlevi ya da bir arama uç noktası aynı filtreyi taşımayabilir. Yetkilendirme, kaynağa açılan **her** kapıda tekrarlanmalıdır.
-- **403 ile 404'ü karıştırmak.** Var olan ama erişilemeyen bir kayda 403 dönmek, kaydın varlığını doğrular. Saldırgan bunu bir varlık kâşifi olarak kullanır: hangi kimliklerin gerçek olduğunu 403/404 farkından okur.
+- **Doing authorization only in the UI.** Hiding a button, removing a menu item or guarding a route on the React side does not restrict access; the endpoint is still there. The entire browser client is under the attacker's control — UI code is advice, not a boundary.
+- **Assuming object ids are unguessable.** A UUID is not an authorization. Ids show up in URLs, in `Referer` headers, in shared links, in email notifications, in browser history, in server logs and, very often, in the application's own listing endpoint. Unguessability is a layer of defence in depth; it does not replace the check.
+- **Reading the role from a client-supplied field.** `body.role`, `?admin=true`, an `X-User-Role` header, or a claim read from a JWT whose signature was never verified — all of these are text the attacker wrote. The role comes from the server-side session record or from a token whose signature has been verified.
+- **Protecting only `GET` endpoints.** Reads being protected while `PATCH`, `PUT` and `DELETE` do not carry the same check is a common asymmetry — and an IDOR on the write side is more expensive than one on the read side: data does not leak, it **changes**.
+- **Fetching the record and then checking it, but returning it without checking.** Fetching with `findUnique` and writing `if (invoice.ownerId !== userId)` is correct; but that check can be skipped on some code path (an early `return`, a `catch`, a cache hit). A condition inside the query cannot be skipped.
+- **Forgetting bulk endpoints.** The single-record endpoint may be protected while `/api/invoices?ids=1,2,3`, a GraphQL query, an export function or a search endpoint does not carry the same filter. Authorization must be repeated at **every** door that opens onto the resource.
+- **Confusing 403 with 404.** Returning 403 for a record that exists but is not accessible confirms that the record exists. An attacker uses that as an existence oracle: they read which ids are real from the 403/404 difference.
 
-## Sınırlar
+## Limits
 
-**Bu bölüm statik olarak denetlenemez ve SaglitzSecure'un hiçbir kuralı yetkilendirme eksikliğini bulamaz.** Bu bir eksiklik değil, bir sınıf farkıdır: statik bir kural bir metnin **varlığını** arar, yetkilendirme hatasıysa bir karşılaştırmanın **yokluğudur**. Yokluk bir desene benzemez. Faz 3'ün planlanan taint motoru da bunu bulamayacaktır; taint analizi kirli verinin tehlikeli bir çıkışa ulaşmasını izler, oysa burada veri kirli değildir — kullanıcının kendi oturumundan gelen tamamen geçerli bir kimliktir ve gittiği yer tamamen meşru bir sorgudur. Aradaki fark yalnızca **kime ait olduğudur** ve "ait olma" ilişkisi kodda değil, uygulamanın veri modelinde yaşar. Bir araç `ownerId` alanının hangi tabloda hangi anlama geldiğini bilmeden bu ilişkiyi kuramaz.
+**This area cannot be checked statically, and no SaglitzSecure rule can find missing authorization.** This is not a gap but a difference in kind: a static rule looks for the **presence** of some text, whereas an authorization defect is the **absence** of a comparison. Absence does not look like a pattern. The taint engine planned for Phase 3 will not find it either; taint analysis tracks tainted data reaching a dangerous sink, and here the data is not tainted — it is a perfectly valid id from the user's own session, and it flows into a perfectly legitimate query. The only difference is **who it belongs to**, and the "belongs to" relation lives in the application's data model, not in its code. A tool cannot reconstruct that relation without knowing which table an `ownerId` field refers to and what it means there.
 
-İkinci sınır, doğrulanabilirlikle ilgilidir: yetkilendirmenin doğru olduğu **ancak bir testle** gösterilir — iki farklı kullanıcıyla, birinin kaynağına diğerinin oturumuyla erişmeyi deneyerek. Kod okumak bunu göstermez, çünkü doğru görünen kod yanlış olabilir (yanlış alan karşılaştırılmıştır) ve yanlış görünen kod doğru olabilir (kontrol bir katman yukarıda yapılmıştır). `deep_review_protocol` bu bölüme dayanarak bir **yöntem** verir: hangi soruların sorulacağını, hangi uç noktaların listeleneceğini, hangi karşılaştırmanın aranacağını. Verdiği şey bir garanti değildir ve öyle sunulmamalıdır.
+The second limit is about verifiability: authorization is shown to be correct **only by a test** — with two different users, trying to reach one user's resource with the other's session. Reading the code does not show it, because code that looks right can be wrong (the wrong field is being compared) and code that looks wrong can be right (the check is done one layer up). `deep_review_protocol` offers a **method** based on this section: which questions to ask, which endpoints to enumerate, which comparison to look for. What it gives is not a guarantee and must not be presented as one.
 
-Üçüncü sınır kapsamdır: bu bölüm uygulama içi yetkilendirmeyi anlatır. Altyapı düzeyindeki yetkilendirme (bulut IAM politikaları, veritabanı kullanıcı hakları, servisler arası mTLS) ve yetki devri protokolleri (OAuth kapsamları, OIDC) ayrı alanlardır ve burada kapsanmaz. Çok kiracılı uygulamalarda kiracı sınırı bu bölümün özel bir hâlidir ve `doctrine/tenant-isolation` bölümünde ayrıca ele alınır.
+The third limit is scope: this section covers in-application authorization. Infrastructure-level authorization (cloud IAM policies, database user grants, service-to-service mTLS) and delegation protocols (OAuth scopes, OIDC) are separate areas and are not covered here. In multi-tenant applications the tenant boundary is a special case of this section and is handled separately in `doctrine/tenant-isolation`.
 
-## Kaynaklar
+## Sources
 
-- **OWASP ASVS 5.0.0 — V8 Authorization** — 8.2.2 (veri düzeyi erişimin açık izne bağlanması; IDOR ve BOLA'nın azaltılması), 8.2.3 (alan düzeyi erişim, BOPLA), 8.3.1 (kuralların güvenilen bir servis katmanında zorlanması, istemcinin oynayabileceği denetimlere dayanılmaması), 8.3.2 (yetki kararına giren değer değişikliklerinin anında uygulanması), 8.3.3 (erişimin araya giren servisin değil, asıl öznenin izinlerine dayanması). Sürüm etiketine sabitlenmiş kalıcı bağlantı. <https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x17-V8-Authorization.md> (kontrol: 2026-08-15)
-- **CWE-285: Improper Authorization** — alanın üst düzey tanımı: ürün, bir aktör bir kaynağa erişmeye ya da bir eylemi gerçekleştirmeye çalıştığında yetkilendirme kontrolünü yapmaz ya da yanlış yapar. **Eşleme durumu DISCOURAGED'dır**: MITRE bunu bir Pillar'ın çocuğu olan 1. seviye Class sayar ("CWE-285 is high-level and lower-level CWEs can frequently be used instead") ve yerine daha alt seviye kimliklerin kullanılmasını önerir — **CWE-862 (Missing Authorization)**, **CWE-863 (Incorrect Authorization)**, CWE-732. Belirli bir bulguya kimlik verilecekse 285 değil, bu alt kimliklerden biri (ya da bu bölümdeki IDOR senaryosu için CWE-639) kullanılmalıdır. <https://cwe.mitre.org/data/definitions/285.html> (kontrol: 2026-08-15)
-- **CWE-639: Authorization Bypass Through User-Controlled Key** — IDOR'un kanonik tanımı (Base seviyesi, ebeveyni CWE-863): kaydı tanımlayan anahtar değeri değiştirilerek bir kullanıcının başka bir kullanıcının verisine erişmesi. Saldırganın kimliği doğrulanmış bir kullanıcı olması gerektiğini ve eksik olanın veri erişim işlemindeki yetki kontrolü olduğunu açıkça belirtir. <https://cwe.mitre.org/data/definitions/639.html> (kontrol: 2026-08-15)
-- **OWASP API Security Top 10 (2023) — API1:2023 Broken Object Level Authorization** — istekte gönderilen nesne kimliğinin oynanmasıyla sömürü; önleme olarak istemci girdisiyle kayda erişen **her** işlevde yetki doğrulaması, tahmin edilemez kimlikler ve yetkilendirme mekanizmasını sınayan testlerin sürdürülmesi. <https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/> (kontrol: 2026-08-15)
+- **OWASP ASVS 5.0.0 — V8 Authorization** — 8.2.2 (tying data-level access to explicit permission; mitigating IDOR and BOLA), 8.2.3 (field-level access, BOPLA), 8.3.1 (enforcing rules in a trusted service layer, not relying on controls the client can manipulate), 8.3.2 (applying changes to authorization-relevant values immediately), 8.3.3 (basing access on the permissions of the actual subject rather than of the intermediating service). Permalink pinned to the release tag. <https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x17-V8-Authorization.md> (checked: 2026-08-15)
+- **CWE-285: Improper Authorization** — the high-level definition of the area: the product does not perform, or performs incorrectly, an authorization check when an actor attempts to access a resource or perform an action. **Its mapping status is DISCOURAGED**: MITRE treats it as a level-1 Class beneath a Pillar ("CWE-285 is high-level and lower-level CWEs can frequently be used instead") and recommends using lower-level ids instead — **CWE-862 (Missing Authorization)**, **CWE-863 (Incorrect Authorization)**, CWE-732. If a specific finding is to be given an id, use one of those lower-level ids (or CWE-639 for the IDOR scenario in this section) rather than 285. <https://cwe.mitre.org/data/definitions/285.html> (checked: 2026-08-15)
+- **CWE-639: Authorization Bypass Through User-Controlled Key** — the canonical definition of IDOR (Base level, parent CWE-863): a user reaching another user's data by altering the key value that identifies the record. It states explicitly that the attacker must be an authenticated user and that what is missing is the authorization check in the data access operation. <https://cwe.mitre.org/data/definitions/639.html> (checked: 2026-08-15)
+- **OWASP API Security Top 10 (2023) — API1:2023 Broken Object Level Authorization** — exploitation by manipulating the object id sent in the request; as prevention, authorization checks in **every** function that reaches a record using client input, unpredictable ids, and maintaining tests that exercise the authorization mechanism. <https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/> (checked: 2026-08-15)

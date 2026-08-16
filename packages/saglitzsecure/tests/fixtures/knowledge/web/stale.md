@@ -1,12 +1,12 @@
 ---
 id: web/stale
-title: Eskimiş bölüm
+title: Stale section
 updated: 2026-01-01
 confidence: volatile
 sources:
-  - title: Hızlı değişen kaynak
+  - title: Fast-moving source
     url: https://example.org/advisories
     checked: 2026-01-01
 ---
 
-Gövde metni.
+Body text.

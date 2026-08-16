@@ -69,7 +69,7 @@ describe('explain_finding', () => {
     expect(result.knowledgeId).toBe('apple/ats-and-networking');
     expect(result.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(result.sources.length).toBeGreaterThan(0);
-    expect(result.body).toContain('## Kısa cevap');
+    expect(result.body).toContain('## Short answer');
   });
 
   it('refuses an unknown rule instead of inventing an explanation', async () => {
@@ -118,9 +118,13 @@ describe('security_guide', () => {
     expect(result.message).not.toContain('kapsamda değil');
   });
 
+  // The corpus is English, but the QUERY can still come from a Turkish keyboard.
+  // `'İ'` (U+0130) lower-cases locale-independently to `i` + a combining dot
+  // (U+0069 U+0307), not to a plain `i`; without `safeLowerCase`'s pre-mapping
+  // this query matches nothing.
   it('resolves a Turkish uppercase İ the same as its lowercase counterpart', async () => {
-    const lower = await handlers.security_guide({ topic: 'izolasyon' });
-    const upper = await handlers.security_guide({ topic: 'İZOLASYON' });
+    const lower = await handlers.security_guide({ topic: 'isolation' });
+    const upper = await handlers.security_guide({ topic: 'İSOLATİON' });
     expect(upper.matches.length).toBeGreaterThan(0);
     expect(upper.matches.map((m) => m.id)).toEqual(lower.matches.map((m) => m.id));
   });
@@ -151,14 +155,17 @@ describe('security_guide', () => {
     }
   });
 
-  // Aynı hatanın somut örnekleri: dördü de dotless `ı` taşıyan Türkçe kelimeler
-  // içeriyor, üzerinde `safeLowerCase` tek başına yanlış tarafa yanılıyordu.
-  it('resolves caps-lock Turkish queries containing a dotless ı to their section', async () => {
+  // Concrete cases for the dotless `ı`, the half of the ambiguity that
+  // `safeLowerCase` alone gets wrong in whichever direction it leans. A Turkish
+  // keyboard produces `ı` where an English one produces `i`; the corpus is now
+  // English, so the fold has to happen on the NEEDLE side for these to land.
+  // Without `foldTurkishDiacritics` every one of these matches nothing.
+  it('resolves a Turkish-keyboard query containing a dotless ı to its section', async () => {
     const cases: Array<{ topic: string; id: string }> = [
-      { topic: 'SIR YÖNETİMİ', id: 'doctrine/secrets-management' },
-      { topic: 'İŞ MANTIĞI', id: 'doctrine/business-logic-abuse' },
-      { topic: 'KİRACI', id: 'doctrine/tenant-isolation' },
-      { topic: 'TAŞIMA KATMANI', id: 'doctrine/transport-security' },
+      { topic: 'sessıon', id: 'doctrine/session-and-cookies' },
+      { topic: 'ısolation', id: 'doctrine/tenant-isolation' },
+      { topic: 'busıness logıc', id: 'doctrine/business-logic-abuse' },
+      { topic: 'supply chaın', id: 'doctrine/supply-chain' },
     ];
     for (const { topic, id } of cases) {
       const result = await handlers.security_guide({ topic });
@@ -166,22 +173,23 @@ describe('security_guide', () => {
     }
   });
 
-  // Unaccented queries (bir İngilizce klavyede yazan bir Türkçe kullanıcının
-  // gerçekte yazacağı biçim) da artık çalışıyor — `foldTurkishDiacritics`in
-  // `security_guide`'a getirdiği bedava kazanım.
-  //
-  // fix round 2: `'kiraci'` ARTIK kullanılmaz — o konu, `foldTurkishDiacritics`
-  // OLMADAN bile `tenant-isolation.md`'deki bir kod örneğindeki camelCase
-  // tanımlayıcı (`bKiracisininFaturaId` → küçültülünce `...kiracisin...`,
-  // `'kiraci'`yi tesadüfen İÇERİR) yüzünden yanlışlıkla geçiyordu — testin
-  // ölçtüğü şey değil, gövdedeki alakasız bir değişken adıydı. `'cerez'`
-  // (ve genel olarak `çerez` kelimesinin geçtiği hiçbir dosyada aksansız
-  // hâli tesadüfen yoktur — bkz. `grep -rli cerez knowledge/`) hem katlamayı
-  // GERÇEKTEN sınar hem de gövdedeki bir kod örneğine kırılgan biçimde bağlı
-  // değildir.
-  it('resolves an unaccented Turkish query to the accented section', async () => {
-    const result = await handlers.security_guide({ topic: 'cerez' });
-    expect(result.matches.some((m) => m.id === 'doctrine/session-and-cookies')).toBe(true);
+  // The dotless `ı` above is one of six letters `foldTurkishDiacritics` maps;
+  // these are the other five (`ğ ş ç ö ü`). Each case matches on the section ID,
+  // never on a body substring — an assertion bound to prose or to an identifier
+  // inside a code example breaks the moment that example is edited, and would be
+  // measuring the corpus rather than the fold.
+  it('folds the remaining Turkish diacritics in a query onto the ASCII corpus', async () => {
+    const cases: Array<{ topic: string; id: string }> = [
+      { topic: 'şession', id: 'doctrine/session-and-cookies' },     // ş → s
+      { topic: 'çors', id: 'web/cors-and-cross-origin' },           // ç → c
+      { topic: 'cörs', id: 'web/cors-and-cross-origin' },           // ö → o
+      { topic: 'süpply chain', id: 'doctrine/supply-chain' },       // ü → u
+      { topic: 'business loğic', id: 'doctrine/business-logic-abuse' }, // ğ → g
+    ];
+    for (const { topic, id } of cases) {
+      const result = await handlers.security_guide({ topic });
+      expect(result.matches.some((m) => m.id === id), `'${topic}' → ${id}`).toBe(true);
+    }
   });
 
   // Kimlikler `-` ile ayrılır (`tenant-isolation`), sorgu boşlukla gelebilir.

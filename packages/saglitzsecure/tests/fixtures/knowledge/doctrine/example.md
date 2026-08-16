@@ -1,12 +1,12 @@
 ---
 id: doctrine/example
-title: Örnek doktrin
+title: Example doctrine
 updated: 2026-08-01
 confidence: stable
 sources:
-  - title: Örnek birincil kaynak
+  - title: Example primary source
     url: https://example.org/spec
     checked: 2026-08-01
 ---
 
-Gövde metni.
+Body text.

@@ -193,7 +193,7 @@ describe('runCli explain', () => {
     expect(await runCli(['explain', 'secret/hardcoded-api-key'], sink.write)).toBe(0);
     const text = sink.out.join('\n');
     expect(text).toContain('CWE-798');
-    expect(text).toContain('## Kısa cevap');
+    expect(text).toContain('## Short answer');
   });
 
   it('exits 2 for an unknown rule id', async () => {

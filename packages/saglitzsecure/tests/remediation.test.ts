@@ -143,41 +143,41 @@ describe('remediationPlan', () => {
     expect(applyTailoredInvariant(false, ['framework: next'])).toBe(false);
   });
 
-  // ── Fix round 1 — I1: sectionOf satır başına demirlenir, çitleri atlar ──
+  // ── Fix round 1 — I1: sectionOf is anchored to the line start and skips fences ──
   it('sectionOf ignores a heading-shaped line that only appears inside an earlier code fence', () => {
     const body = [
-      '## Kısa cevap',
+      '## Short answer',
       'a',
       '```md',
-      '## Doğru yapılandırma',
-      'BU BİR ÖRNEKTİR, gerçek bölüm değil',
+      '## Correct configuration',
+      'THIS IS AN EXAMPLE, not the real section',
       '```',
-      '## Doğru yapılandırma',
-      'gerçek içerik burada',
-      '## Sınırlar',
-      'sınır metni',
+      '## Correct configuration',
+      'the real content is here',
+      '## Limits',
+      'limits text',
     ].join('\n');
 
-    expect(sectionOf(body, '## Doğru yapılandırma')).toBe('gerçek içerik burada');
+    expect(sectionOf(body, '## Correct configuration')).toBe('the real content is here');
   });
 
   it('sectionOf does not truncate a section at a heading-shaped line inside its own code fence', () => {
     const body = [
-      '## Doğru yapılandırma',
+      '## Correct configuration',
       '```ts',
       'const x = 1;',
-      '## bu satır çit içinde, başlık değildir',
+      '## this line is inside a fence, it is not a heading',
       'const y = 2;',
       '```',
-      'çitten sonraki düz metin',
-      '## Sınırlar',
-      'sınır metni',
+      'plain text after the fence',
+      '## Limits',
+      'limits text',
     ].join('\n');
 
-    const section = sectionOf(body, '## Doğru yapılandırma');
+    const section = sectionOf(body, '## Correct configuration');
     expect(section).toContain('const y = 2;');
-    expect(section).toContain('çitten sonraki düz metin');
-    expect(section).not.toContain('sınır metni');
+    expect(section).toContain('plain text after the fence');
+    expect(section).not.toContain('limits text');
   });
 
   // ── Fix round 1 — M2: yinelenen parmak izleri tekilleştirilir ──

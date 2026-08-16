@@ -97,16 +97,16 @@ Her bölüm için, sırayla:
     (`doctrine/session-and-cookies.md`'deki RFC 6265bis gibi) → `volatile`
     kalmalı; 90 günü aşınca `knowledge_freshness` bunu otomatik işaretler.
 - [ ] **Gövdedeki altı zorunlu başlığı koru, sırayı bozma**
-  (`## Kısa cevap`, `## Neden önemli`, `## Doğru yapılandırma`,
-  `## Sık yapılan hatalar`, `## Sınırlar`, `## Kaynaklar`) — bu sıra
+  (`## Short answer`, `## Why it matters`, `## Correct configuration`,
+  `## Common mistakes`, `## Limits`, `## Sources`) — bu sıra
   `packages/saglitzsecure/tests/knowledge.test.ts`'te `headingsOf()` ile
   denetlenir; bir başlık eksik ya da sırası bozuksa `npm test` bunu
   kendiliğinden yakalar.
-- [ ] **`## Kaynaklar` bölümünün frontmatter'daki her `url`'i hâlâ içerdiğini
+- [ ] **`## Sources` bölümünün frontmatter'daki her `url`'i hâlâ içerdiğini
   doğrula** — bu da testle denetlenir (`names every frontmatter source inside
-  the Kaynaklar section`), ama elle gözden geçirirken metnin URL'i doğru
+  the Sources section`), ama elle gözden geçirirken metnin URL'i doğru
   bağlamda andığından emin ol.
-- [ ] **`## Sınırlar` bölümünün hâlâ somut olduğunu doğrula** — "bu tavsiye
+- [ ] **`## Limits` bölümünün hâlâ somut olduğunu doğrula** — "bu tavsiye
   bazı durumlarda geçerli olmayabilir" gibi kaçamak bir cümleye
   daralmadığından emin ol (test 400 karakter + 2 cümle tabanı zorunlu kılar,
   ama bu bir alt sınır, üslup denetimi değildir).

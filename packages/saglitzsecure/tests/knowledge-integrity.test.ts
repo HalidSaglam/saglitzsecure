@@ -11,12 +11,12 @@ import { ADVISORY_SECTIONS } from './advisory-sections.js';
  * servis edilirken altı test de yemyeşil kalırdı.
  */
 const REQUIRED_HEADINGS = [
-  '## Kısa cevap',
-  '## Neden önemli',
-  '## Doğru yapılandırma',
-  '## Sık yapılan hatalar',
-  '## Sınırlar',
-  '## Kaynaklar',
+  '## Short answer',
+  '## Why it matters',
+  '## Correct configuration',
+  '## Common mistakes',
+  '## Limits',
+  '## Sources',
 ];
 
 /**
@@ -78,16 +78,16 @@ describe('knowledge base', () => {
 
   it('does not count a heading-shaped line inside a code fence', () => {
     const body = [
-      '## Kısa cevap', 'a',
-      '## Neden önemli', 'b',
-      '## Doğru yapılandırma',
+      '## Short answer', 'a',
+      '## Why it matters', 'b',
+      '## Correct configuration',
       '```md',
-      '## Sık yapılan hatalar',
+      '## Common mistakes',
       '```',
-      '## Sınırlar', 'c',
-      '## Kaynaklar', 'd',
+      '## Limits', 'c',
+      '## Sources', 'd',
     ].join('\n');
-    expect(headingsOf(body)).not.toContain('## Sık yapılan hatalar');
+    expect(headingsOf(body)).not.toContain('## Common mistakes');
     // Sahte başlık, eksik gerçek başlığın yerini dolduramaz: doğru konumdaki
     // bir çit içi satır belgeyi tam listeye eşit GÖSTERMEMELİDİR.
     expect(headingsOf(body)).not.toEqual(REQUIRED_HEADINGS);
@@ -96,7 +96,7 @@ describe('knowledge base', () => {
   it('states a limit in every section, because unconditional advice misleads', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     for (const doc of docs.values()) {
-      const limits = sectionFromLast(doc.body, '## Sınırlar').split('## Kaynaklar')[0] ?? '';
+      const limits = sectionFromLast(doc.body, '## Limits').split('## Sources')[0] ?? '';
       // 40 karakterlik bir taban "Bu tavsiye bazı durumlarda geçerli
       // olmayabilir." cümlesini geçirir — yani bu bölümün yasakladığı şeyi.
       // Gerçek bölümler 150–195 kelime; taban buna göre kurulur.
@@ -105,10 +105,10 @@ describe('knowledge base', () => {
     }
   });
 
-  it('names every frontmatter source inside the Kaynaklar section', async () => {
+  it('names every frontmatter source inside the Sources section', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     for (const doc of docs.values()) {
-      const section = sectionFromLast(doc.body, '## Kaynaklar');
+      const section = sectionFromLast(doc.body, '## Sources');
       for (const source of doc.sources) {
         expect(section, `${doc.id} → ${source.title}`).toContain(source.url);
       }
