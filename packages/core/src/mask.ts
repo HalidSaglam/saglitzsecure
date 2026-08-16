@@ -1,9 +1,9 @@
 /**
- * Bilinen sır biçimlerini maskeler. Bir güvenlik aracının raporu, sırların
- * ikinci kopyası olmamalıdır (spec §5.2).
+ * Masks known secret formats. A security tool's report must not become a second
+ * copy of the secrets (spec §5.2).
  *
- * Okunabilir bir önek bırakılır: kullanıcı hangi anahtarın kastedildiğini
- * anlamalı, ama değeri raporu okuyan herkes öğrenmemeli.
+ * A readable prefix is left behind: the user should be able to tell which key is
+ * meant, without everyone who reads the report learning its value.
  */
 const KEEP = 10;
 

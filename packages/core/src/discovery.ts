@@ -7,9 +7,9 @@ export interface DiscoveryResult {
   files: ScannedFile[];
   skipped: SkippedFile[];
   /**
-   * Kullanıcının `.saglitzsecureignore` veya `--exclude` ile bilinçli olarak
-   * dışladığı, taranmaya uygun dosyalar. `skipped`'dan ayrıdır: biri
-   * kullanıcının kararı, diğeri aracın kendi sınırıdır.
+   * Scannable files the user deliberately excluded via `.saglitzsecureignore`
+   * or `--exclude`. Kept separate from `skipped`: one is the user's decision,
+   * the other is a limit of the tool itself.
    */
   excluded: { count: number; patterns: string[] };
 }
@@ -29,15 +29,15 @@ const SCANNED_FILENAMES = new Set([
 ]);
 
 /**
- * Bu keşif katmanının bilinçli sınırları. Rapordaki kapsama beyanına
- * doğrudan yazılırlar (spec §9): aracın neyi göremediğini kullanıcı
- * raporu okurken bilmelidir, kaynak koda bakarak keşfetmemelidir.
+ * The deliberate limits of this discovery layer. They are written straight into
+ * the coverage statement in the report (spec §9): the user should learn what the
+ * tool cannot see while reading the report, not by going and reading the source.
  */
 export const DISCOVERY_LIMITATIONS: readonly string[] = [
-  'Sembolik bağlantılar izlenmez.',
-  '`.gitignore` desteği yaklaşıktır: yorumlar, olumsuzlama (`!`), dizin eki (`/`) ve `*`/`**` joker karakterleri işlenir; iç içe `.gitignore` dosyaları ve `.git/info/exclude` okunmaz.',
-  'İkili dosyalar okunmaz.',
-  `Yalnızca şu uzantılar okunur: ${[...SCANNED_EXTENSIONS].sort().join(', ')}. Python, Go, Ruby, PHP, Java gibi diğer dillerdeki kaynaklar bu sürümde hiç incelenmez — bulgu çıkmaması o dosyaların temiz olduğu anlamına gelmez.`,
+  'Symbolic links are not followed.',
+  '`.gitignore` support is approximate: comments, negation (`!`), the trailing directory slash (`/`) and the `*`/`**` wildcards are handled; nested `.gitignore` files and `.git/info/exclude` are not read.',
+  'Binary files are not read.',
+  `Only these extensions are read: ${[...SCANNED_EXTENSIONS].sort().join(', ')}. Sources in other languages such as Python, Go, Ruby, PHP or Java are not examined at all in this release — the absence of findings does not mean those files are clean.`,
 ];
 
 const DEFAULT_MAX_FILE_BYTES = 512_000;
@@ -61,8 +61,8 @@ export function parseGitignore(content: string): IgnoreRule[] {
     const dirOnly = pattern.endsWith('/');
     if (dirOnly) pattern = pattern.slice(0, -1);
 
-    // Bir eğik çizgi içeren desen köke sabitlenir; içermeyen desen her
-    // derinlikte eşleşir. git'in kuralı budur.
+    // A pattern containing a slash is anchored to the root; one without a
+    // slash matches at any depth. That is git's rule.
     const anchored = pattern.includes('/');
     if (pattern.startsWith('/')) pattern = pattern.slice(1);
 
@@ -79,13 +79,13 @@ function globToRegExp(pattern: string, anchored: boolean): RegExp {
       if (pattern[i + 1] === '*') {
         i += 1;
         if (pattern[i + 1] === '/') {
-          // `**/` sıfır veya daha fazla TAM yol parçası demektir. Sınırsız bir
-          // `.*` yazmak `**/foo` desenini `xfoo` ile de eşleştirir — dosya
-          // sessizce dışlanır ve `skipped`'a bile düşmez.
+          // `**/` means zero or more WHOLE path segments. Writing an
+          // unbounded `.*` would make the pattern `**/foo` match `xfoo` too —
+          // the file would be excluded silently, not even landing in `skipped`.
           i += 1;
           out += '(?:.*/)?';
         } else {
-          // Desen sonundaki `**` (ör. `a/**`): geri kalan her şey.
+          // A trailing `**` (e.g. `a/**`): everything that remains.
           out += '.*';
         }
       } else {
@@ -102,7 +102,7 @@ function globToRegExp(pattern: string, anchored: boolean): RegExp {
   return new RegExp(anchored ? `^${out}$` : `(^|/)${out}$`);
 }
 
-/** git ile aynı sıra: son eşleşen kural kazanır, olumsuzlama dahil. */
+/** Same order as git: the last matching rule wins, negation included. */
 export function isIgnored(relPath: string, isDir: boolean, rules: readonly IgnoreRule[]): boolean {
   let ignored = false;
   for (const rule of rules) {
@@ -156,10 +156,11 @@ function isScannedFile(name: string): boolean {
 const IGNORE_FILENAME = '.saglitzsecureignore';
 
 /**
- * `parseGitignore`'ın yorum/boş satır ayıklama kuralını tekrar eder, ama
- * eşleştirme mantığına (glob → regex) dokunmaz — o tek yerde, `globToRegExp`
- * içinde kalır. Burada amaç yalnızca kullanıcıya geri gösterilecek ham desen
- * metnini çıkarmaktır (spec: "eşleşmeyen bir desen bile `patterns`'ta kalır").
+ * Repeats `parseGitignore`'s comment/blank-line stripping, but does not touch
+ * the matching logic (glob → regex) — that stays in one place, inside
+ * `globToRegExp`. The point here is only to recover the raw pattern text to show
+ * back to the user (spec: "a pattern that matches nothing still stays in
+ * `patterns`").
  */
 function rawPatterns(content: string): string[] {
   const patterns: string[] = [];
@@ -183,13 +184,13 @@ async function readExcludeRules(
     rules = rules.concat(parseGitignore(content));
     patterns.push(...rawPatterns(content));
   } catch (error) {
-    // Dosyanın olmaması beklenen durumdur. Başka her okuma hatası, kullanıcının
-    // istediği kapsamın BİLİNMEDİĞİ anlamına gelir — o kapsamı varsaymak yerine
-    // yüksek sesle başarısız olunur; sessizce farklı bir kapsam taramak, bu
-    // özelliğin önlemek için var olduğu şeyin ta kendisidir.
+    // The file being absent is the expected case. Any other read error means
+    // the scope the user asked for is UNKNOWN — rather than assume a scope, fail
+    // loudly; silently scanning a different scope is precisely what this feature
+    // exists to prevent.
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       throw new Error(
-        `\`${IGNORE_FILENAME}\` okunamadı: ${error instanceof Error ? error.message : String(error)}`,
+        `Could not read \`${IGNORE_FILENAME}\`: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
@@ -201,8 +202,8 @@ async function readExcludeRules(
     patterns.push(trimmed);
   }
 
-  // Aynı desen her iki kaynaktan da gelmiş olabilir; kullanıcıya kapsama
-  // beyanında tekrar tekrar göstermek yerine bir kez sayılır.
+  // The same pattern may have come from both sources; count it once rather
+  // than repeating it in the coverage statement.
   return { rules, patterns: [...new Set(patterns)] };
 }
 
@@ -216,7 +217,7 @@ export async function discover(
   try {
     ignoreRules = parseGitignore(await readFile(join(root, '.gitignore'), 'utf8'));
   } catch {
-    // .gitignore yoksa varsayılan dışlamalar yeterlidir.
+    // With no .gitignore, the default exclusions are enough.
   }
 
   const { rules: excludeRules, patterns: excludedPatterns } =
@@ -235,34 +236,35 @@ export async function discover(
       allPaths.push(rel);
 
       const isDir = entry.isDirectory();
-      // Kullanıcının kendi tercihiyle dışladığı bir yol — üst dizini zaten
-      // dışlanmışsa (parentExcluded) veya kendisi bir --exclude/.saglitzsecureignore
-      // desenine uyuyorsa. `.gitignore`'dan tamamen ayrı tutulur: biri
-      // kullanıcının bilinçli kararı, diğeri aracın sessiz varsayılanı.
+      // A path the user excluded by their own choice — either its parent was
+      // already excluded (parentExcluded) or it matches an
+      // --exclude/.saglitzsecureignore pattern. Kept entirely separate from
+      // `.gitignore`: one is the user's deliberate decision, the other is the
+      // tool's silent default.
       const excludedHere = parentExcluded || isIgnored(rel, isDir, excludeRules);
 
       if (entry.isSymbolicLink()) {
-        if (!excludedHere) skipped.push({ path: rel, reason: 'Sembolik bağlantı — izlenmez.' });
+        if (!excludedHere) skipped.push({ path: rel, reason: 'Symbolic link — not followed.' });
         continue;
       }
 
       if (ALWAYS_EXCLUDED.has(entry.name) || isIgnored(rel, isDir, ignoreRules)) continue;
 
       if (isDir) {
-        // .xcodeproj bir dizindir ama içeriği kaynak değildir; varlığı
-        // proje tespiti için allPaths'e zaten yazıldı.
+        // .xcodeproj is a directory, but its contents are not source; its
+        // presence was already recorded in allPaths for project detection.
         if (entry.name.endsWith('.xcodeproj') || entry.name.endsWith('.xcworkspace')) continue;
         try {
           await walk(full, excludedHere);
         } catch (error) {
-          // Tek bir okunamayan dizin (EACCES, ELOOP, ...) taramanın
-          // tamamını düşürmemeli — "sessiz kayıp yok" burada da geçerlidir.
-          // Dışlanmış bir dizin zaten kapsam dışıdır; okunamaması ayrıca
-          // raporlanacak bir şey değildir.
+          // A single unreadable directory (EACCES, ELOOP, ...) must not bring
+          // the whole scan down — "no silent loss" applies here too. An excluded
+          // directory is already out of scope, so failing to read it is not
+          // something to report separately.
           if (!excludedHere) {
             skipped.push({
               path: rel,
-              reason: `Dizin okunamadı: ${error instanceof Error ? error.message : String(error)}`,
+              reason: `Could not read directory: ${error instanceof Error ? error.message : String(error)}`,
             });
           }
         }
@@ -273,7 +275,7 @@ export async function discover(
         if (!excludedHere) {
           skipped.push({
             path: rel,
-            reason: 'Normal dosya değil (soket, FIFO veya aygıt düğümü) — okunmadı.',
+            reason: 'Not a regular file (socket, FIFO or device node) — not read.',
           });
         }
         continue;
@@ -282,8 +284,8 @@ export async function discover(
       if (!isScannedFile(entry.name)) continue;
 
       if (excludedHere) {
-        // Taranmaya uygun bir dosya, ama kullanıcı onu bilinçli olarak
-        // dışladı. `skipped`'a asla düşmez — bu ikisi farklı kategorilerdir.
+        // A scannable file, but the user deliberately excluded it. It never
+        // lands in `skipped` — these are two different categories.
         excludedCount += 1;
         continue;
       }
@@ -293,24 +295,24 @@ export async function discover(
         if (info.size > maxFileBytes) {
           skipped.push({
             path: rel,
-            reason: `Dosya boyut sınırını aşıyor (${info.size} > ${maxFileBytes} bayt).`,
+            reason: `File exceeds the size limit (${info.size} > ${maxFileBytes} bytes).`,
           });
           continue;
         }
 
         const buffer = await readFile(full);
         if (buffer.includes(0)) {
-          skipped.push({ path: rel, reason: 'İkili dosya — okunmadı.' });
+          skipped.push({ path: rel, reason: 'Binary file — not read.' });
           continue;
         }
 
         files.push({ path: rel, source: buffer.toString('utf8') });
       } catch (error) {
-        // stat/readFile EACCES gibi bir sebeple başarısız olabilir; dosya
-        // yine de skipped'a düşer, sessizce kaybolmaz.
+        // stat/readFile can fail for reasons such as EACCES; the file still
+        // lands in skipped rather than disappearing silently.
         skipped.push({
           path: rel,
-          reason: `Okunamadı: ${error instanceof Error ? error.message : String(error)}`,
+          reason: `Could not read: ${error instanceof Error ? error.message : String(error)}`,
         });
       }
     }
@@ -320,7 +322,7 @@ export async function discover(
     await walk(root, false);
   } catch (error) {
     throw new Error(
-      `Keşif başarısız oldu: ${root} taranamadı — ${error instanceof Error ? error.message : String(error)}`,
+      `Discovery failed: could not scan ${root} — ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 

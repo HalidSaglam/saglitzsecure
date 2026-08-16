@@ -36,7 +36,7 @@ describe('loadKnowledge', () => {
     await mkdir(join(dir, 'web'), { recursive: true });
     await writeFile(join(dir, 'web/a.md'),
       '---\nid: web/a\ntitle: T\nupdated: 2026-08-01\nconfidence: stable\nsources: []\n---\nb\n', 'utf8');
-    await expect(loadKnowledge(dir)).rejects.toThrow(/kaynak/i);
+    await expect(loadKnowledge(dir)).rejects.toThrow(/primary source/i);
   });
 
   it('rejects a document with no frontmatter at all', async () => {
@@ -52,7 +52,7 @@ describe('loadKnowledge', () => {
     await writeFile(join(dir, 'web/a.md'),
       '---\nid: web/a\ntitle: T\nupdated: 2026-13-45\nconfidence: volatile\n' +
       'sources:\n  - title: S\n    url: https://x.example\n    checked: 2026-08-01\n---\nb\n', 'utf8');
-    await expect(loadKnowledge(dir)).rejects.toThrow(/ISO tarihi/);
+    await expect(loadKnowledge(dir)).rejects.toThrow(/valid ISO date/);
   });
 
   it('rejects a calendar-invalid date such as 31 February', async () => {
@@ -61,7 +61,7 @@ describe('loadKnowledge', () => {
     await writeFile(join(dir, 'web/a.md'),
       '---\nid: web/a\ntitle: T\nupdated: 2026-02-31\nconfidence: stable\n' +
       'sources:\n  - title: S\n    url: https://x.example\n    checked: 2026-08-01\n---\nb\n', 'utf8');
-    await expect(loadKnowledge(dir)).rejects.toThrow(/ISO tarihi/);
+    await expect(loadKnowledge(dir)).rejects.toThrow(/valid ISO date/);
   });
 
   it('reports a missing required field in Turkish', async () => {
@@ -76,7 +76,7 @@ describe('loadKnowledge', () => {
         .filter(([key]) => key !== omit)
         .map(([key, value]) => (key === 'sources' ? `sources:${value}` : `${key}: ${value}`));
       await writeFile(join(dir, 'web/a.md'), `---\n${lines.join('\n')}\n---\nb\n`, 'utf8');
-      await expect(loadKnowledge(dir), omit).rejects.toThrow(/zorunludur|boş olamaz/);
+      await expect(loadKnowledge(dir), omit).rejects.toThrow(/is required|cannot be empty/);
     }
   });
 });

@@ -17,67 +17,67 @@ function severityLine(counts: Record<Severity, number>): string {
 export function toMarkdown(report: ScanReport): string {
   const lines: string[] = [];
 
-  lines.push(`# Güvenlik raporu — ${report.root}`, '');
-  lines.push(`Tarama: \`${report.scanId}\` · ${report.startedAt}`);
-  lines.push(`Proje: ${report.project.kinds.join(', ') || 'tespit edilemedi'}` +
+  lines.push(`# Security report — ${report.root}`, '');
+  lines.push(`Scan: \`${report.scanId}\` · ${report.startedAt}`);
+  lines.push(`Project: ${report.project.kinds.join(', ') || 'not detected'}` +
     (report.project.framework.length > 0 ? ` (${report.project.framework.join(', ')})` : ''));
   lines.push('', severityLine(report.counts), '');
 
   if (report.coverage.scannedFileCount === 0) {
     lines.push(
-      '> **Hiçbir dosya okunmadı.** Bu tarama hiçbir kaynak dosyayı incelemedi; aşağıdaki',
-      '> sonuç bir güvenlik değerlendirmesi değildir. Kapsama beyanındaki uzantı listesine',
-      '> bakın — projeniz bu sürümün okuduğu dillerden birini kullanmıyor olabilir.',
+      '> **No files were read.** This scan examined no source file at all; the result',
+      '> below is not a security assessment. Check the extension list in the coverage',
+      '> statement — your project may not use any of the languages this release reads.',
       '',
     );
   }
 
   if (report.findings.length === 0) {
-    lines.push('**Bulgu yok.** Bu, çalıştırılan kuralların hiçbirinin tetiklenmediği');
-    lines.push('anlamına gelir — kapsanmayan alanlar için aşağıdaki beyanı okuyun.', '');
+    lines.push('**No findings.** This means none of the rules that ran was triggered —');
+    lines.push('read the coverage statement below for the areas that were not covered.', '');
   } else {
-    lines.push('## Bulgular', '');
+    lines.push('## Findings', '');
     for (const f of [...report.findings].sort(bySeverityDescending)) {
       lines.push(`### ${f.title}`, '');
-      lines.push(`\`${f.ruleId}\` · **${f.severity}** · güven: **${f.confidence}** · ` +
+      lines.push(`\`${f.ruleId}\` · **${f.severity}** · confidence: **${f.confidence}** · ` +
         `${f.cwe.join(', ')} · ASVS ${ASVS_VERSION} ${f.asvs.join(', ')}`, '');
       for (const e of f.evidence) {
         lines.push(`- \`${e.file}:${e.line}\` — \`${e.excerpt.trim()}\``);
         if (e.note !== undefined) lines.push(`  - ${e.note}`);
       }
-      lines.push('', `**Düzeltme:** ${f.remediationHint}`, '');
+      lines.push('', `**Fix:** ${f.remediationHint}`, '');
       if (f.limitations !== undefined && f.limitations.length > 0) {
-        lines.push('**Bu bulgunun sınırları:**');
+        lines.push('**Limits of this finding:**');
         for (const l of f.limitations) lines.push(`- ${l}`);
         lines.push('');
       }
     }
   }
 
-  lines.push('## Kapsama beyanı', '');
-  lines.push(`Okunan dosya sayısı: ${report.coverage.scannedFileCount}`, '');
+  lines.push('## Coverage statement', '');
+  lines.push(`Files read: ${report.coverage.scannedFileCount}`, '');
   lines.push(
-    `Çalıştırılan kural sayısı: ${report.coverage.ranRuleIds.length} / ${allRules.length}`,
+    `Rules run: ${report.coverage.ranRuleIds.length} / ${allRules.length}`,
     '',
   );
 
   if (report.coverage.excluded.count > 0) {
     const patterns = report.coverage.excluded.patterns.map((p) => `\`${p}\``).join(', ');
     lines.push(
-      `Kullanıcı yapılandırmasıyla dışlanan dosya: ${report.coverage.excluded.count} ` +
-      `(desenler: ${patterns})`,
+      `Files excluded by user configuration: ${report.coverage.excluded.count} ` +
+      `(patterns: ${patterns})`,
       '',
     );
   }
 
   if (report.coverage.skipped.length > 0) {
-    lines.push('**Atlanan dosyalar:**');
+    lines.push('**Skipped files:**');
     for (const s of report.coverage.skipped) lines.push(`- \`${s.path}\` — ${s.reason}`);
     lines.push('');
   }
 
   if (report.coverage.rulesNotRun.length > 0) {
-    lines.push('**Çalıştırılamayan kurallar** (bu alanlar denetlenmemiştir, temiz değildir):');
+    lines.push('**Rules that could not run** (these areas were not audited; they are not clean):');
     for (const d of report.coverage.rulesNotRun) {
       lines.push(`- \`${d.ruleId}\` — ${d.message}`);
     }

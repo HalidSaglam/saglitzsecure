@@ -68,7 +68,7 @@ describe('runCli scan', () => {
   it('exits 2 — not 0 — when the target directory does not exist', async () => {
     const sink = capture();
     expect(await runCli(['scan', '/definitely/not/a/real/path'], sink.write)).toBe(2);
-    expect(sink.out.join('\n')).toContain('Hata');
+    expect(sink.out.join('\n')).toContain('Error');
   });
 
   it('exits 2 on an unknown command rather than doing nothing quietly', async () => {
@@ -85,7 +85,7 @@ describe('runCli scan', () => {
     expect(await runCli(
       ['scan', root, '--fail-on', 'high', '--exclude', 'tests/**', '--no-cache'], sink.write,
     )).toBe(0);
-    expect(sink.out.join('\n')).toContain('dışlanan');
+    expect(sink.out.join('\n')).toContain('Files excluded by user configuration');
   });
 
   // ── a scan that examined nothing is not a pass, same class of defect as a
@@ -97,7 +97,7 @@ describe('runCli scan', () => {
       ['scan', root, '--fail-on', 'info', '--exclude', '**', '--no-cache'], sink.write,
     );
     expect(code).toBe(2);
-    expect(sink.out.join('\n')).toMatch(/dışlama desenleriniz/);
+    expect(sink.out.join('\n')).toMatch(/your exclusion patterns emptied the scan/);
   });
 
   it('exits 2 for a project containing only unsupported-language files', async () => {
@@ -105,7 +105,7 @@ describe('runCli scan', () => {
     const sink = capture();
     const code = await runCli(['scan', root, '--fail-on', 'info', '--no-cache'], sink.write);
     expect(code).toBe(2);
-    expect(sink.out.join('\n')).toMatch(/desteklenen türde hiçbir dosya bulunamadı/);
+    expect(sink.out.join('\n')).toMatch(/no files of a supported kind were found/);
   });
 
   it('still exits 0 for a normal clean project with files in scope', async () => {

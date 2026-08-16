@@ -1,16 +1,18 @@
 import type { ProjectProfile, ScannedFile } from '@saglitz/security-core';
 
 /**
- * Projenin kendi yazım biçimi. `remediation_plan` bunu üreteceği KODU projeye uydurmak için
- * KULLANMAZ — bugün öyle bir uyarlama yok. Kullandığı yer: `change.tailored`i belirlemek
- * (`isTailored`) ve okunan gerçekleri `change.idiom`da listelemek (`idiomFor`,
- * `remediation.ts`). `res.cookie` kullanan bir projeye `cookies().set` örneği vermenin
- * teknik olarak doğru ama uygulanamaz bir plan olacağı doğrudur — ama bunu önleyen şey bu
- * sürümde henüz YOK; `change.snippet` bugün her projede aynıdır (bkz. `RemediationStep.
- * change.snippet`in doc yorumu, spec §5.1). Bu tip burada kalıcı bir kapasite VAAT etmez,
- * yalnızca ne tespit edildiğini taşır.
+ * The project's own idiom. `remediation_plan` does NOT use this to fit the CODE
+ * it produces to the project — no such adaptation exists today. Where it is
+ * used: to decide `change.tailored` (`isTailored`) and to list the facts that
+ * were read in `change.idiom` (`idiomFor`, `remediation.ts`). It is true that
+ * handing a `cookies().set` example to a project that uses `res.cookie` is a
+ * technically correct but inapplicable plan — but the thing that would prevent
+ * that does NOT exist yet in this release; `change.snippet` is the same in every
+ * project today (see the doc comment on `RemediationStep.change.snippet`, spec
+ * §5.1). This type PROMISES no lasting capability here; it only carries what was
+ * detected.
  *
- * Burası yalnızca TESPİT eder. Kararı `remediation.ts` verir.
+ * This module only DETECTS. `remediation.ts` makes the decision.
  */
 export interface ProjectIdiom {
   framework: string[];
@@ -29,7 +31,7 @@ const COOKIE_APIS = [
   'response.cookies.set',
 ] as const;
 
-/** Framework'e özgü olan, jenerik olana tercih edilir: kullanıcı orada yönetiyordur. */
+/** The framework-specific file beats the generic one: that is where the user manages this. */
 const HEADER_CONFIG_PREFERENCE = [
   'next.config.ts', 'next.config.mjs', 'next.config.js', 'next.config.cjs',
   'middleware.ts', 'proxy.ts', 'middleware.js',
@@ -46,19 +48,19 @@ export function detectIdiom(
   files: readonly ScannedFile[],
   project: ProjectProfile,
 ): ProjectIdiom {
-  // Uzundan kısaya sıralanır: `res.cookie`, `res.cookies.set`in bir alt
-  // dizesidir (`res.cookie` + `s.set`). Kısa deseni önce saymak, daha
-  // özgül olan uzun deseni asla göremeyen bir sayaç üretirdi.
+  // Sorted longest to shortest: `res.cookie` is a substring of
+  // `res.cookies.set` (`res.cookie` + `s.set`). Counting the short pattern first
+  // would produce a counter that never sees the more specific long one.
   const byLengthDesc = [...COOKIE_APIS].sort((a, b) => b.length - a.length);
 
   const counts = new Map<string, number>();
   for (const file of files) {
-    // Uzun bir desenin kapladığı aralık, içindeki kısa bir deseni bir daha
-    // saymaz — aksi hâlde tek bir `res.cookies.set` çağrısı hem kendisi hem
-    // de içindeki `res.cookie` için ayrı ayrı sayılırdı.
+    // The range a long pattern occupies does not count a short pattern inside
+    // it a second time — otherwise a single `res.cookies.set` call would be
+    // counted both as itself and as the `res.cookie` within it.
     const claimed: Array<[number, number]> = [];
     for (const api of byLengthDesc) {
-      // Nokta ve parantez regex metakarakteri; kaçırmak yerine düz metin sayılır.
+      // Dots and parentheses are regex metacharacters; rather than escaping them, this counts plain text.
       let index = 0;
       let n = 0;
       for (;;) {
@@ -74,7 +76,7 @@ export function detectIdiom(
     }
   }
 
-  // Bir proje birden fazla biçim karıştırabilir; baskın olan onun kalıbıdır.
+  // A project may mix several forms; the dominant one is its idiom.
   const cookieApi = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
 
   const headerConfigFile = HEADER_CONFIG_PREFERENCE.find((name) =>

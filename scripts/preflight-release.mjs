@@ -1,35 +1,36 @@
 #!/usr/bin/env node
 //
-// Yayınlamadan önce hatalı bir şeyi reddeder.
+// Refuses to publish anything that is wrong.
 //
-// SaglitzDesign'ın tek paketlik sürümünden farkı: burada iki paket var ve
-// aralarında npm/MCP Registry'nin kendiliğinden fark edemeyeceği bir sıralama
-// bağımlılığı var. `saglitzsecure`, `@saglitz/security-core`'u TAM sürüm
-// eşleşmesiyle (aralık değil) bağımlılık olarak taşır — `packages/saglitzsecure/
-// package.json`'daki `dependencies["@saglitz/security-core"]` alanı. `core`
-// yayınlanmadan `saglitzsecure` yayınlanırsa, `npm install saglitzsecure` o
-// tam sürümü registry'de bulamaz ve kurulum başarısız olur; ya da daha kötüsü,
-// sürüm numaraları kayarsa (core 0.2.0'a çıktı ama saglitzsecure hâlâ 0.1.0'ı
-// istiyor) kurulum YANLIŞ ama VAR OLAN bir sürümü sessizce çeker.
+// What differs from SaglitzDesign's single-package version: there are two
+// packages here, with an ordering dependency between them that neither npm nor
+// the MCP Registry can notice on its own. `saglitzsecure` depends on
+// `@saglitz/security-core` at an EXACT version (not a range) — the
+// `dependencies["@saglitz/security-core"]` field in
+// `packages/saglitzsecure/package.json`. If `saglitzsecure` is published before
+// `core`, `npm install saglitzsecure` cannot find that exact version in the
+// registry and the install fails; or, worse, if the version numbers drift (core
+// went to 0.2.0 but saglitzsecure still asks for 0.1.0) the install silently
+// pulls a WRONG but EXISTING version.
 //
-// Bu yüzden bu betik hem "her şey tutarlı mı" (sürüm kilit adımı, `files`
-// dizileri, bilgi tabanı bölüm sayısı) hem de "yayınlanabilir mi" (temiz
-// çalışma ağacı, tam test paketi, `tsc --build`) sorularını TEK yerde
-// sorar — npm ve MCP Registry'nin ikisi de bir sürümü yeniden yayınlamayı
-// reddeder, yani geç fark edilen bir hata geri alınamaz, yalnızca bir sonraki
-// patch ile üzeri örtülebilir.
+// So this script asks both "is everything consistent" (the version lock step,
+// the `files` arrays, the knowledge base section count) and "is this
+// publishable" (clean working tree, full test suite, `tsc --build`) in ONE
+// place — npm and the MCP Registry both refuse to republish a version, so a
+// mistake noticed late cannot be undone, only papered over with another patch
+// release.
 //
-// Kullanım:
-//   node scripts/preflight-release.mjs             # depo kökünden
-//   node scripts/preflight-release.mjs --skip-build # sürüm/dosya kontrolleri, `tsc`/test'siz —
-//     yalnızca betiğin KENDİSİ üzerinde elle, yayın DIŞI hızlı yinelemede kullanılır. Bir
-//     yayın sırasında (`npm_lifecycle_event=prepublishOnly`) bu bayrak REDDEDİLİR — atlanmaz,
-//     hata olur — çünkü aksi hâlde build/test hiç çalışmadan yayın yeşil görünebilirdi.
+// Usage:
+//   node scripts/preflight-release.mjs             # from the repository root
+//   node scripts/preflight-release.mjs --skip-build # version/file checks, without `tsc`/tests —
+//     for manual, NON-release iteration on the script ITSELF only. During a release
+//     (`npm_lifecycle_event=prepublishOnly`) this flag is REJECTED — not ignored, it is an
+//     error — because otherwise a release could look green with the build and tests never run.
 //
-// Her iki paketin de `prepublishOnly`'sinde çalışır (bkz. RELEASING.md); ikisi de betiği
-// argümansız çağırır, yani `--skip-build`'in bir yayına ulaşmasının TEK yolu, birinin onu
-// elle `npm publish -- --skip-build` gibi bir şeyle geçirmeye çalışmasıdır — yukarıdaki
-// `npm_lifecycle_event` kontrolü tam olarak bunu durdurur.
+// It runs in both packages' `prepublishOnly` (see RELEASING.md); both call the script with
+// no arguments, so the ONLY way `--skip-build` can reach a release is someone trying to slip
+// it through by hand with something like `npm publish -- --skip-build` — which is exactly
+// what the `npm_lifecycle_event` check above stops.
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -39,33 +40,34 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (relPath) => JSON.parse(readFileSync(join(root, relPath), "utf8"));
 
-// `npm audit --omit=dev`'in JSON gövdesini yorumlayan mantık; başarı ve `catch` dallarında
-// AYNI şekilde uygulanmalı, aksi hâlde ikisi zamanla farklı varsayılanlara sürüklenebilir
-// (nitekim önceki hâlde ikisi de "okunamayan sayı = 0 açık" varsayımında birleşmişti). Modül
-// olarak import edildiğinde (aşağıdaki `main()` çalıştırılmadan) testten doğrudan çağrılabilsin
-// diye `export` edilir.
+// The logic that interprets `npm audit --omit=dev`'s JSON body; it must be applied the SAME
+// way in the success and the `catch` branch, or the two would drift towards different defaults
+// over time (indeed, the previous version had both settling on "an unreadable count = 0
+// vulnerabilities"). It is `export`ed so a test can call it directly when the module is
+// imported without running `main()` below.
 export function auditVerdict(report) {
   const total = report?.metadata?.vulnerabilities?.total;
   if (typeof total !== "number") {
     return {
       ok: false,
       message:
-        "`npm audit --omit=dev` çıktısı okunamadı: `metadata.vulnerabilities.total` sayı değil. " +
-        "Açık olmadığını doğrulayamadığımız için yayın durduruldu.",
+        "Could not read the output of `npm audit --omit=dev`: `metadata.vulnerabilities.total` " +
+        "is not a number. The release was stopped because we cannot confirm there are no " +
+        "vulnerabilities.",
     };
   }
   if (total > 0) {
     return {
       ok: false,
-      message: `npm audit --omit=dev, ${total} açık bildiriyor — yayınlanan paketler bunlarla gider. \`npm audit --omit=dev\` çalıştırıp düzeltin.`,
+      message: `npm audit --omit=dev reports ${total} vulnerabilities — the published packages ship with them. Run \`npm audit --omit=dev\` and fix them.`,
     };
   }
-  return { ok: true, message: "npm audit --omit=dev — 0 açık" };
+  return { ok: true, message: "npm audit --omit=dev — 0 vulnerabilities" };
 }
 
-// Asıl denetim yalnızca betik doğrudan çalıştırıldığında yürür — `import`la (yukarıdaki
-// `auditVerdict` gibi saf fonksiyonları test etmek için) yüklendiğinde `git`/`npm`/ağ
-// yan etkisi TETİKLENMEZ.
+// The actual check runs only when the script is executed directly — loading it with `import`
+// (to test pure functions such as `auditVerdict` above) TRIGGERS no `git`/`npm`/network side
+// effect.
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
 if (isMain) await main();
 
@@ -79,57 +81,59 @@ async function main() {
 
   const skipBuild = process.argv.includes("--skip-build");
 
-  // ── 1. Çalışma ağacı temiz mi ─────────────────────────────────────────────
-  // Yayınlanan tarbal, commit edilmemiş bir değişiklik taşırsa, `git tag`'in
-  // işaret ettiği ağaç ile npm'e giden ağaç birbirinden FARKLI olur — kimse bu
-  // farkı fark etmez, çünkü ikisi de "başarılı" görünür.
+  // ── 1. Is the working tree clean ──────────────────────────────────────────
+  // If the published tarball carries an uncommitted change, the tree `git tag`
+  // points at and the tree that goes to npm are DIFFERENT — and nobody notices,
+  // because both look "successful".
   {
     const status = execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" });
     if (status.trim()) {
-      fail(`çalışma ağacı temiz değil:\n${status.trim().split("\n").map((l) => `      ${l}`).join("\n")}`);
+      fail(`working tree is not clean:\n${status.trim().split("\n").map((l) => `      ${l}`).join("\n")}`);
     } else {
-      pass("çalışma ağacı temiz");
+      pass("working tree is clean");
     }
   }
 
-  // ── 2. `tsc --build` ve tam test paketi ───────────────────────────────────
-  // `npm test`, workspace kökünden İKİ paketin testlerini birden çalıştırır
-  // (vitest.config.ts kökte tek konfigürasyon). Tek paket yayınlanıyor olsa
-  // bile ikisi birden doğrulanır — `core`'daki bir kırılma `saglitzsecure`'un
-  // testlerinde yakalanabilir ve tam tersi.
+  // ── 2. `tsc --build` and the full test suite ─────────────────────────────
+  // `npm test` runs BOTH packages' tests from the workspace root (a single
+  // vitest.config.ts at the root). Even when only one package is being
+  // published, both are verified — a breakage in `core` can show up in
+  // `saglitzsecure`'s tests and vice versa.
   if (skipBuild) {
     if (process.env.npm_lifecycle_event === "prepublishOnly") {
-      // Bu, betiğin argümansız çağrıldığı `prepublishOnly`'ye normal şartlarda
-      // ulaşamaz (bkz. dosya başındaki not) — ama biri elle `npm publish --
-      // --skip-build` gibi bir şey deneseydi, build/test HİÇ ÇALIŞMADAN bir
-      // yayın yeşile çıkabilirdi. Yayın bağlamında bu bayrak bir hatadır.
+      // Under normal conditions this cannot reach `prepublishOnly`, which calls
+      // the script with no arguments (see the note at the top of the file) — but
+      // if someone tried something like `npm publish -- --skip-build` by hand, a
+      // release could go green with the build and tests NEVER RUN. In a release
+      // context this flag is an error.
       fail(
-        "--skip-build, bir yayın bağlamında (`npm_lifecycle_event=prepublishOnly`) reddedildi: " +
-        "`tsc --build` ve test paketi bir yayından ÖNCE atlanamaz. Bu bayrak yalnızca betiği " +
-        "elle, yayın DIŞI hızlı yinelemede kullanmak içindir.",
+        "--skip-build was rejected in a release context (`npm_lifecycle_event=prepublishOnly`): " +
+        "`tsc --build` and the test suite cannot be skipped BEFORE a release. This flag is only " +
+        "for manual, NON-release iteration on the script.",
       );
     } else {
-      // `pass` DEĞİL: bu bir doğrulama değil, doğrulamanın atlandığının kaydı.
-      // Ayrı bir işaretle (`!`) basılır ki çıktıdaki kesintisiz ✓ sütununa
-      // karışıp "her şey doğrulandı" izlenimi vermesin.
-      warn("`tsc --build` ve test paketi ATLANDI (--skip-build) — bu bir ✓ DEĞİL, sadece atlandığının kaydı.");
+      // NOT `pass`: this is not a verification, it is a record that the
+      // verification was skipped. It prints with its own marker (`!`) so it does
+      // not blend into the unbroken ✓ column and suggest "everything was
+      // verified".
+      warn("`tsc --build` and the test suite were SKIPPED (--skip-build) — this is NOT a ✓, only a record that they were skipped.");
     }
   } else {
     try {
       execFileSync("npm", ["run", "build"], { cwd: root, stdio: "pipe" });
       pass("`tsc --build` — 0");
     } catch (e) {
-      fail(`\`tsc --build\` başarısız:\n${(e.stdout ?? "").toString()}${(e.stderr ?? "").toString()}`);
+      fail(`\`tsc --build\` failed:\n${(e.stdout ?? "").toString()}${(e.stderr ?? "").toString()}`);
     }
     try {
       execFileSync("npx", ["vitest", "run"], { cwd: root, stdio: "pipe" });
-      pass("test paketi (`npx vitest run`) — yeşil");
+      pass("test suite (`npx vitest run`) — green");
     } catch (e) {
-      fail(`test paketi başarısız:\n${(e.stdout ?? "").toString()}${(e.stderr ?? "").toString()}`);
+      fail(`test suite failed:\n${(e.stdout ?? "").toString()}${(e.stderr ?? "").toString()}`);
     }
   }
 
-  // ── 3. Sürüm kilidi ────────────────────────────────────────────────────────
+  // ── 3. Version lock ───────────────────────────────────────────────────────
   const corePkg = readJson("packages/core/package.json");
   const securePkg = readJson("packages/saglitzsecure/package.json");
   const coreVersion = corePkg.version;
@@ -137,52 +141,54 @@ async function main() {
   const pinnedCoreVersion = securePkg.dependencies?.["@saglitz/security-core"];
 
   if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(coreVersion ?? "")) {
-    fail(`packages/core/package.json sürümü "${coreVersion}" geçerli bir semver değil`);
+    fail(`packages/core/package.json version "${coreVersion}" is not valid semver`);
   }
   if (coreVersion !== secureVersion) {
     fail(
-      `iki paketin sürümü uyuşmuyor: @saglitz/security-core@${coreVersion}, saglitzsecure@${secureVersion}. ` +
-      "İkisi de birlikte, aynı sürümle yayınlanır.",
+      `the two packages' versions disagree: @saglitz/security-core@${coreVersion}, saglitzsecure@${secureVersion}. ` +
+      "They are published together, at the same version.",
     );
   } else {
-    pass(`paket sürümleri eşleşiyor — ${coreVersion}`);
+    pass(`package versions match — ${coreVersion}`);
   }
 
   if (pinnedCoreVersion !== coreVersion) {
     fail(
-      `saglitzsecure'un @saglitz/security-core bağımlılığı "${pinnedCoreVersion}" diyor, ` +
-      `ama core'un kendi sürümü ${coreVersion}. Bu alan bir ARALIK değil TAM sürüm olmalı ` +
-      "(\"^\" veya \"~\" YOK) — aksi hâlde `core`'un yayınlanmamış bir sürümü sessizce çekilebilir.",
+      `saglitzsecure's @saglitz/security-core dependency says "${pinnedCoreVersion}", ` +
+      `but core's own version is ${coreVersion}. This field must be an EXACT version, not a ` +
+      "RANGE (NO \"^\" or \"~\") — otherwise an unpublished version of `core` can be pulled in " +
+      "silently.",
     );
   } else if (/^[\^~]/.test(pinnedCoreVersion ?? "")) {
     fail(
-      `saglitzsecure'un @saglitz/security-core bağımlılığı bir ARALIK taşıyor ("${pinnedCoreVersion}"). ` +
-      "Bu depoda core, saglitzsecure ile aynı anda ve aynı sürümle yayınlanan dahili bir paket; " +
-      "aralık kullanmak, henüz yayınlanmamış bir sürümün sessizce çekilmesine izin verir.",
+      `saglitzsecure's @saglitz/security-core dependency carries a RANGE ("${pinnedCoreVersion}"). ` +
+      "In this repository core is an internal package published at the same time and at the same " +
+      "version as saglitzsecure; using a range would allow an as-yet-unpublished version to be " +
+      "pulled in silently.",
     );
   } else {
-    pass(`saglitzsecure → @saglitz/security-core bağımlılığı tam sürüme sabit — ${pinnedCoreVersion}`);
+    pass(`saglitzsecure → @saglitz/security-core dependency pinned to an exact version — ${pinnedCoreVersion}`);
   }
 
-  // ── 3b. Sürüm sabitleri: scan.ts'in VERSION'ı ve mcp.ts'in McpServer'a ────
-  // verdiği sürüm, package.json ile eşleşmeli. `scan.ts`, VERSION'ı artık
-  // package.json'dan OKUYARAK türetir (ikinci bir sabit yazılmaz) ve `mcp.ts`
-  // aynı VERSION'ı import edip kullanır — yani ikisi zaten TEK kaynaktan
-  // besleniyor. Yine de bu kontrol burada durur: biri gelecekte bunu tekrar
-  // bir dize sabitine çevirirse (`version: '0.1.0'` gibi), derleme ve testler
-  // bunu YAKALAMAZ — yalnızca gerçekten çalıştırıp sunucunun istemcilere ne
-  // söylediğini ve raporun neyi damgaladığını okumak yakalar. `--skip-build`
-  // ile atlanır: o modda `dist/` güncel olmayabilir.
+  // ── 3b. Version constants: `scan.ts`'s VERSION and the version `mcp.ts` ───
+  // gives McpServer must match package.json. `scan.ts` now derives VERSION by
+  // READING package.json (no second constant is written) and `mcp.ts` imports
+  // and uses that same VERSION — so both are already fed from ONE source. This
+  // check stays here all the same: if someone turns it back into a string
+  // literal one day (`version: '0.1.0'`), neither the build nor the tests would
+  // CATCH it — only actually running it and reading what the server tells
+  // clients and what the report stamps would. Skipped with `--skip-build`: in
+  // that mode `dist/` may be out of date.
   if (!skipBuild) {
     try {
       const scanModule = await import(join(root, "packages/saglitzsecure/dist/scan.js"));
       if (scanModule.VERSION !== secureVersion) {
         fail(
-          `packages/saglitzsecure/dist/scan.js → VERSION "${scanModule.VERSION}" package.json ` +
-          `sürümüyle ("${secureVersion}") eşleşmiyor — her tarama raporuna YANLIŞ bir sürüm damgalanır.`,
+          `packages/saglitzsecure/dist/scan.js → VERSION "${scanModule.VERSION}" does not match ` +
+          `the package.json version ("${secureVersion}") — every scan report would be stamped with a WRONG version.`,
         );
       } else {
-        pass(`scan.ts VERSION — ${secureVersion} ile eşleşiyor`);
+        pass(`scan.ts VERSION — matches ${secureVersion}`);
       }
 
       const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
@@ -196,89 +202,89 @@ async function main() {
         const serverInfo = client.getServerVersion();
         if (serverInfo?.version !== secureVersion) {
           fail(
-            `MCP sunucusu istemcilere sürüm "${serverInfo?.version}" bildiriyor, ` +
-            `package.json ise "${secureVersion}" diyor — bir istemci sunucunun kendisi ` +
-            "hakkında yanlış bilgi alır.",
+            `the MCP server reports version "${serverInfo?.version}" to clients while ` +
+            `package.json says "${secureVersion}" — a client would be told something false ` +
+            "about the server itself.",
           );
         } else {
-          pass(`MCP sunucusunun bildirdiği sürüm — ${secureVersion} ile eşleşiyor`);
+          pass(`version reported by the MCP server — matches ${secureVersion}`);
         }
 
-        // ── 3c. Araç sayısı: sekiz ──────────────────────────────────────────
-        // Bilgi tabanı ve skill sayıları neden pinlendiyse (adım 6-7) aynı
-        // gerekçe: yeni bir araç kasıtlı bir eylem olmalı, sessizce büyümemeli.
+        // ── 3c. Tool count: eight ───────────────────────────────────────────
+        // The same reason the knowledge and skill counts are pinned (steps 6-7):
+        // adding a tool should be a deliberate act, not silent growth.
         const { tools } = await client.listTools();
         if (tools.length !== 8) {
-          fail(`MCP sunucusu 8 araç bekleniyor, ${tools.length} kayıtlı: ${tools.map((t) => t.name).join(", ")}`);
+          fail(`expected 8 tools on the MCP server, ${tools.length} are registered: ${tools.map((t) => t.name).join(", ")}`);
         } else {
-          pass(`MCP sunucusu — 8 araç`);
+          pass(`MCP server — 8 tools`);
         }
       } finally {
         await client.close();
         await server.close();
       }
     } catch (e) {
-      fail(`sürüm sabiti / araç sayısı kontrolü çalıştırılamadı:\n${e?.stack ?? String(e)}`);
+      fail(`could not run the version-constant / tool-count check:\n${e?.stack ?? String(e)}`);
     }
   } else {
-    warn("sürüm sabiti / araç sayısı kontrolü ATLANDI (--skip-build) — bu bir ✓ DEĞİL.");
+    warn("version-constant / tool-count check SKIPPED (--skip-build) — this is NOT a ✓.");
   }
 
-  // ── 4. core'un tek çalışma zamanı bağımlılığı zod olmalı ──────────────────
-  // core'un XML/YAML/ağ isteği gibi ek bir bağımlılık taşımaması bir tasarım
-  // kararı (bkz. packages/core/README.md): kurallar ayrıştırıcı gerektirmez ve
-  // bunu koruyan tek şey bu kontrol.
+  // ── 4. core's only runtime dependency must be zod ────────────────────────
+  // That core carries no extra dependency for XML/YAML/network requests is a
+  // design decision (see packages/core/README.md): the rules need no parser, and
+  // this check is the only thing protecting that.
   {
     const deps = Object.keys(corePkg.dependencies ?? {});
     if (deps.length !== 1 || deps[0] !== "zod") {
       fail(
-        `@saglitz/security-core'un çalışma zamanı bağımlılıkları tam olarak { zod } olmalı, ` +
-        `şu an: ${JSON.stringify(corePkg.dependencies ?? {})}`,
+        "@saglitz/security-core's runtime dependencies must be exactly { zod }, " +
+        `currently: ${JSON.stringify(corePkg.dependencies ?? {})}`,
       );
     } else {
-      pass("@saglitz/security-core'un tek çalışma zamanı bağımlılığı — zod");
+      pass("@saglitz/security-core's only runtime dependency — zod");
     }
   }
 
-  // ── 5. `files` dizilerindeki her yol var mı ────────────────────────────────
-  // `dist` yalnızca build sonrası vardır (adım 2 bunu garanti eder). `knowledge`
-  // ve `skills`, saglitzsecure'un KENDİ dizininde `prepack` çalışana kadar
-  // mevcut değildir (bkz. .gitignore) — o yüzden onlar için kökteki gerçek
-  // kaynak denetlenir, `prepack`'in kopyalayacağı şeyin ta kendisi.
+  // ── 5. Does every path in the `files` arrays exist ───────────────────────
+  // `dist` exists only after a build (step 2 guarantees that). `knowledge` and
+  // `skills` do not exist inside saglitzsecure's OWN directory until `prepack`
+  // runs (see .gitignore) — so for those the real source at the root is checked,
+  // which is exactly what `prepack` will copy.
   function checkFiles(pkgDir, files, { knownRootCopies = [] } = {}) {
-    // `files` yoksa ya da boşsa bu "kontrol edilecek bir şey yok" DEĞİL — npm
-    // varsayılan olarak `.npmignore`/`.gitignore`'a uymayan HER ŞEYİ paketler,
-    // yani bu alanın eksikliği tam olarak bu kontrolün önlemeye çalıştığı şeyi
-    // (paketin tüm dizininin sessizce yayınlanmasını) doğrudan üretir.
+    // A missing or empty `files` is NOT "nothing to check" — by default npm
+    // packs EVERYTHING not excluded by `.npmignore`/`.gitignore`, so the absence
+    // of this field directly produces precisely what this check exists to
+    // prevent: silently publishing the package's entire directory.
     if (!Array.isArray(files) || files.length === 0) {
       fail(
-        `${pkgDir}/package.json → "files" dizisi yok ya da boş. Bu durumda npm, ".npmignore" ` +
-        "olmadıkça dizindeki HER ŞEYİ (node_modules, kaynak, test fikstürleri dahil) tarbala " +
-        "koyar — bu kontrolün var olma sebebi tam olarak bunu önlemek.",
+        `${pkgDir}/package.json → the "files" array is missing or empty. In that case npm puts ` +
+        "EVERYTHING in the directory (node_modules, sources and test fixtures included) into the " +
+        "tarball unless there is a \".npmignore\" — preventing exactly that is why this check " +
+        "exists.",
       );
       return;
     }
     for (const entry of files) {
-      if (entry.startsWith("!")) continue; // negatif desen, varlık kontrolü gerektirmez
+      if (entry.startsWith("!")) continue; // a negative pattern needs no existence check
       if (knownRootCopies.includes(entry)) {
         const rootPath = join(root, entry);
-        if (!existsSync(rootPath)) fail(`${pkgDir}/package.json → files: "${entry}" kökte yok (${rootPath})`);
-        else pass(`${pkgDir} → "${entry}" kökten kopyalanacak, kaynak mevcut`);
+        if (!existsSync(rootPath)) fail(`${pkgDir}/package.json → files: "${entry}" is not at the root (${rootPath})`);
+        else pass(`${pkgDir} → "${entry}" will be copied from the root, the source exists`);
         continue;
       }
       const p = join(root, pkgDir, entry);
-      if (!existsSync(p)) fail(`${pkgDir}/package.json → files: "${entry}" mevcut değil (${p})`);
-      else pass(`${pkgDir} → "${entry}" mevcut`);
+      if (!existsSync(p)) fail(`${pkgDir}/package.json → files: "${entry}" does not exist (${p})`);
+      else pass(`${pkgDir} → "${entry}" exists`);
     }
   }
   checkFiles("packages/core", corePkg.files);
   checkFiles("packages/saglitzsecure", securePkg.files, { knownRootCopies: ["knowledge", "skills"] });
 
-  // ── 6. Bilgi tabanı: on bir bölüm ──────────────────────────────────────────
-  // Faz 0'da 8, Faz 1a üç yeni bölüm ekledi (threat model + deep review
-  // protokolünün dayandığı bölümler). Bu sayı kasıtlı olarak sabittir — yeni
-  // bir bölüm eklemek bu kontrolü kırar, yani eklemenin bilinçli bir eylem
-  // olmasını sağlar.
+  // ── 6. Knowledge base: eleven sections ───────────────────────────────────
+  // 8 in phase 0; phase 1a added three (the sections the threat model and the
+  // deep review protocol rest on). The number is deliberately fixed — adding a
+  // section breaks this check, which makes the addition a deliberate act.
   function countMarkdownFiles(dir) {
     let count = 0;
     for (const entry of readdirSync(dir)) {
@@ -291,78 +297,79 @@ async function main() {
   {
     const knowledgeDir = join(root, "knowledge");
     const n = existsSync(knowledgeDir) ? countMarkdownFiles(knowledgeDir) : 0;
-    if (n !== 11) fail(`knowledge/ altında 11 bölüm bekleniyor, ${n} bulundu`);
-    else pass("knowledge/ — 11 bölüm");
+    if (n !== 11) fail(`expected 11 sections under knowledge/, found ${n}`);
+    else pass("knowledge/ — 11 sections");
   }
 
-  // ── 7. skills/: dört skill ──────────────────────────────────────────────────
-  // Faz 0'da 2 (security-audit, secure-by-default), Faz 1a iki yeni skill
-  // ekledi (threat-modeling, remediation). Aynı gerekçe: sabit sayı, kasıtlı kırılma.
+  // ── 7. skills/: four skills ──────────────────────────────────────────────
+  // 2 in phase 0 (security-audit, secure-by-default); phase 1a added two more
+  // (threat-modeling, remediation). Same reasoning: a fixed number, a deliberate
+  // break.
   {
     const skillsDir = join(root, "skills");
     const n = existsSync(skillsDir)
       ? readdirSync(skillsDir).filter((e) => statSync(join(skillsDir, e)).isDirectory()).length
       : 0;
-    if (n !== 4) fail(`skills/ altında 4 skill dizini bekleniyor, ${n} bulundu`);
-    else pass("skills/ — 4 skill");
+    if (n !== 4) fail(`expected 4 skill directories under skills/, found ${n}`);
+    else pass("skills/ — 4 skills");
   }
 
-  // ── 8. server.json sürümü ──────────────────────────────────────────────────
+  // ── 8. server.json version ───────────────────────────────────────────────
   {
     const manifest = readJson("server.json");
     const manifestVersions = [manifest.version, ...(manifest.packages ?? []).map((p) => p.version)];
     const stale = manifestVersions.filter((v) => v !== secureVersion);
     if (stale.length) {
       fail(
-        `server.json ${[...new Set(stale)].join(", ")} diyor, paketler ${secureVersion}. ` +
-        "server.json'ı elle güncelleyip commit edin.",
+        `server.json says ${[...new Set(stale)].join(", ")}, the packages are ${secureVersion}. ` +
+        "Update server.json by hand and commit it.",
       );
     } else {
-      pass(`server.json — ${manifestVersions.length} sürüm alanı ${secureVersion} ile eşleşiyor`);
+      pass(`server.json — ${manifestVersions.length} version field(s) match ${secureVersion}`);
     }
 
     const expectedMcpName = manifest.name;
     if (securePkg.mcpName !== expectedMcpName) {
       fail(
-        `packages/saglitzsecure/package.json'daki mcpName ("${securePkg.mcpName}") ` +
-        `server.json'ın name'iyle ("${expectedMcpName}") uyuşmuyor.`,
+        `the mcpName in packages/saglitzsecure/package.json ("${securePkg.mcpName}") ` +
+        `does not match server.json's name ("${expectedMcpName}").`,
       );
     } else {
-      pass(`mcpName — server.json ile eşleşiyor (${expectedMcpName})`);
+      pass(`mcpName — matches server.json (${expectedMcpName})`);
     }
 
     const npmPkg = (manifest.packages ?? []).find((p) => p.registryType === "npm");
     if (npmPkg?.identifier !== securePkg.name) {
       fail(
-        `server.json'daki npm paket kimliği ("${npmPkg?.identifier}") ` +
-        `saglitzsecure'un package.json adıyla ("${securePkg.name}") uyuşmuyor.`,
+        `the npm package identifier in server.json ("${npmPkg?.identifier}") ` +
+        `does not match saglitzsecure's package.json name ("${securePkg.name}").`,
       );
     } else {
-      pass(`server.json npm paket kimliği — ${npmPkg.identifier}`);
+      pass(`server.json npm package identifier — ${npmPkg.identifier}`);
     }
   }
 
-  // ── 9. `npm audit --omit=dev` sıfır olmalı ─────────────────────────────────
-  // Yalnızca kullanıcının GERÇEKTEN kurduğu şey sayılır. Tam ağaçtaki
-  // (dev dahil) açıklar bilgilendirme amaçlıdır ve burada yayını DURDURMAZ —
-  // bkz. RELEASING.md'deki "npm audit kararı": ilk yayında bunların tamamı
-  // dev-only `vitest` zincirindeydi (düzeltmesi majör bir sürüm atlaması) ve
-  // kullanıcıya giden tarbalın içinde `vitest` hiç yok.
+  // ── 9. `npm audit --omit=dev` must be zero ───────────────────────────────
+  // Only what the user ACTUALLY installs counts. Vulnerabilities in the full
+  // tree (dev included) are informational and do NOT stop the release here — see
+  // "the npm audit decision" in RELEASING.md: at the first release all of them
+  // were in the dev-only `vitest` chain (fixing them meant a major version jump)
+  // and `vitest` is nowhere in the tarball that reaches the user.
   {
-    // `report` sözlüğe İKİ yoldan da (başarı ya da `catch`) ulaşabilir; hangi
-    // yoldan geldiğine bakılmaksızın `auditVerdict` ile AYNI mantıkla
-    // yorumlanır — bkz. fonksiyonun tanımındaki not.
+    // `report` can arrive by EITHER path (success or `catch`); whichever it came
+    // by, it is interpreted with the SAME logic via `auditVerdict` — see the note
+    // at the function's definition.
     let report;
     try {
       const out = execFileSync("npm", ["audit", "--omit=dev", "--json"], { cwd: root, encoding: "utf8" });
       report = JSON.parse(out);
     } catch (e) {
-      // npm audit, açık bulunduğunda sıfırdan farklı bir çıkış koduyla döner;
-      // stdout'taki JSON yine de okunabilir olduğu için oradan sayıyı al.
+      // npm audit exits non-zero when it finds vulnerabilities; the JSON on
+      // stdout is still readable, so take the count from there.
       try {
         report = JSON.parse((e.stdout ?? "").toString());
       } catch {
-        fail(`npm audit --omit=dev çalıştırılamadı:\n${(e.stdout ?? "").toString()}${(e.stderr ?? "").toString()}`);
+        fail(`could not run npm audit --omit=dev:\n${(e.stdout ?? "").toString()}${(e.stderr ?? "").toString()}`);
       }
     }
     if (report !== undefined) {
@@ -372,15 +379,15 @@ async function main() {
     }
   }
 
-  // ── Sonuç ───────────────────────────────────────────────────────────────
+  // ── Result ───────────────────────────────────────────────────────────────
   console.log("preflight-release");
   for (const line of ok) console.log(`  ✓ ${line}`);
   for (const line of warnings) console.log(`  ! ${line}`);
   for (const line of errors) console.log(`  ✗ ${line}`);
 
   if (errors.length) {
-    console.error(`\npreflight-release — ${errors.length} sorun. Hiçbir şey yayınlanmadı.`);
+    console.error(`\npreflight-release — ${errors.length} problem(s). Nothing was published.`);
     process.exit(1);
   }
-  console.log(`\npreflight-release — tamam. @saglitz/security-core@${coreVersion} ve saglitzsecure@${secureVersion} tutarlı.`);
+  console.log(`\npreflight-release — ok. @saglitz/security-core@${coreVersion} and saglitzsecure@${secureVersion} are consistent.`);
 }

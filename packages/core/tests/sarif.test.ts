@@ -15,14 +15,14 @@ const schema = JSON.parse(
 function finding(over: Partial<Finding> = {}): Finding {
   return {
     ruleId: 'secret/hardcoded-api-key',
-    title: 'Kaynakta gömülü API anahtarı',
+    title: 'API key embedded in source',
     severity: 'critical',
     confidence: 'certain',
     evidence: [{ file: 'src/a.ts', line: 3, column: 11, excerpt: "const k = 'sk_live_51***'" }],
     cwe: ['CWE-798'],
     asvs: ['V6.4.1'],
     knowledgeId: 'doctrine/secrets-management',
-    remediationHint: 'Anahtarı ortam değişkenine taşıyın.',
+    remediationHint: 'Move the key to an environment variable.',
     scope: 'shared',
     fingerprint: '0000000000000000',
     ...over,
@@ -56,15 +56,16 @@ describe('sarifLevelFor', () => {
 });
 
 function compileSarifSchema(): ValidateFunction {
-  // Resmî SARIF 2.1.0 şeması draft-04 döneminden iki kök anahtar taşır: `id`
-  // (draft-06'da `$id` oldu) ve draft-04 meta-şemasına işaret eden `$schema`.
+  // The official SARIF 2.1.0 schema carries two root keys from the draft-04 era: `id`
+  // (which became `$id` in draft-06) and a `$schema` pointing at the draft-04 meta-schema.
   // Ajv v8 ikisini de derleyemez.
   //
-  // Bunlar yalnızca BELLEKTEKİ kopyadan çıkarılır; diskteki fixture resmî
-  // dosyanın birebir kopyası olarak kalır. `validateSchema: false` ile Ajv'nin
-  // şema öz-denetimini tümden kapatmak yerine bu yol seçildi: öz-denetim açık
-  // kaldığı için fixture bir gün bozuk bir sürümle değiştirilirse Ajv yüksek
-  // sesle hata verir, sessizce hiçbir şey doğrulamayan bir fonksiyon üretmez.
+  // They are stripped from the IN-MEMORY copy only; the fixture on disk stays a
+  // byte-for-byte copy of the official file. This was chosen over switching Ajv's
+  // schema self-validation off entirely with `validateSchema: false`: because the
+  // self-check stays on, if the fixture is one day replaced with a broken version
+  // Ajv errors loudly rather than producing a validator that silently checks
+  // nothing.
   const { id: _id, $schema: _metaSchema, ...schemaBody } = schema as Record<string, unknown>;
   return new Ajv({ strict: false, allErrors: true }).compile(schemaBody);
 }
@@ -93,13 +94,13 @@ describe('toSarif', () => {
     const doc = JSON.parse(toSarif(report([
       finding(),
       finding({ severity: 'high' }),
-      finding({ ruleId: 'header/csp-missing', title: 'CSP yok', severity: 'medium' }),
+      finding({ ruleId: 'header/csp-missing', title: 'No CSP', severity: 'medium' }),
     ])));
     expect(doc.runs[0].tool.driver.rules).toHaveLength(2);
     expect(doc.runs[0].results).toHaveLength(3);
     const ids = doc.runs[0].results.map((r: { ruleId: string }) => r.ruleId);
     expect(new Set(ids).size).toBe(2);
-    // Her sonucun `ruleIndex`i gerçekten var olan bir tanımlayıcıyı göstermeli.
+    // Every result's `ruleIndex` must point at a descriptor that actually exists.
     for (const result of doc.runs[0].results) {
       expect(doc.runs[0].tool.driver.rules[result.ruleIndex].id).toBe(result.ruleId);
     }

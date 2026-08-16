@@ -5,40 +5,41 @@ import type { Finding, ScanReport } from '@saglitz/security-core';
 const DIR = '.saglitzsecure';
 
 /**
- * `scanId` dosya yoluna girer. Bu tarayıcı taradığı depodan kod çalıştırmayı
- * reddediyor; çağıranın verdiği bir dizeyle rastgele dosya okuması da aynı
- * ölçüde kabul edilemez. Yalnızca deponun kendi ürettiği biçim kabul edilir.
+ * `scanId` becomes part of a file path. This scanner refuses to execute code
+ * from the repository it scans; reading an arbitrary file because of a string
+ * the caller supplied is equally unacceptable. Only the format the tool itself
+ * produces is accepted.
  */
 const SCAN_ID = /^scan_[0-9a-f]{16}$/;
 
 function assertScanId(scanId: string): void {
   if (!SCAN_ID.test(scanId)) {
-    throw new Error(`Geçersiz tarama kimliği: ${scanId}`);
+    throw new Error(`Invalid scan id: ${scanId}`);
   }
 }
 
 /**
- * `Finding.fingerprint` bu dalda ZORUNLU hale geldi (saglitzsecure 0.2.0,
- * `CHANGELOG.md`). Ondan ÖNCE yazılmış bir tarama dosyasında (0.1.0 ve
- * öncesi) her bulgunun `fingerprint`i yoktur — `JSON.parse` bunu sessizce
- * kabul eder, tip sistemi diskten okunanı doğrulamaz. Sorun `undefined`ın
- * kendisi değil, onu KULLANAN kod: `verifyFixes` `new Map(findings.map(f =>
- * [f.fingerprint, f]))` kurar; tüm bulgular `fingerprint`siz olduğunda
- * hepsi TEK bir `undefined` anahtarına çöker, on bir bulgudan onu sessizce
- * kaybolur ve hayatta kalan tek anahtar hem `closed` hem `introduced`
- * kümesinde aynı anda görünür — "düzeltildi" diyebileceğimiz TEK kümenin
- * içine yanlış bir bulgu sızar, hem de hatasız.
+ * `Finding.fingerprint` became MANDATORY on this branch (saglitzsecure 0.2.0,
+ * `CHANGELOG.md`). A scan file written BEFORE that (0.1.0 and earlier) does not
+ * carry a `fingerprint` on every finding — `JSON.parse` accepts that silently,
+ * and the type system does not validate what comes off disk. The problem is not
+ * `undefined` itself but the code that USES it: `verifyFixes` builds
+ * `new Map(findings.map(f => [f.fingerprint, f]))`; when every finding lacks a
+ * fingerprint they all collapse onto ONE `undefined` key, ten out of eleven
+ * findings vanish silently, and the one surviving key appears in the `closed`
+ * and `introduced` sets at once — a wrong finding leaks into the ONE set we can
+ * call "fixed", and without an error.
  *
- * Bu fonksiyon o raporun karşılaştırmaya hiç ULAŞMAMASINI sağlar: hangi
- * çağıran (`verifyFixes`, `remediation_plan`, `scan_project`'in `scanId` ile
- * sayfalama yolu) `loadScan`'a uğrarsa uğrasın, aynı kapıdan geçer.
- * `tool.version` burada ayrıca KARŞILAŞTIRILMAZ — asıl garanti alanın
- * kendisinin var olup olmadığıdır, bir sürüm numarasının sözü değil; hangi
- * sürümün fingerprint algoritmasını nasıl değiştirdiğini izleyen ikinci bir
- * uyumluluk tablosu tutmadan sürümü karşılaştırmak ya gereksiz yere katı
- * (her yama sürümünü reddeder) ya da yanlışlıkla gevşek (algoritma
- * değişikliğini kaçırır) olurdu. `tool.version`, hatayı OKUNUR kılmak için
- * mesaja eklenir; kapıyı `fingerprint` alanının kendisi kapatır.
+ * This function makes sure such a report NEVER REACHES the comparison: whichever
+ * caller goes through `loadScan` (`verifyFixes`, `remediation_plan`,
+ * `scan_project`'s `scanId` pagination path) passes through the same gate.
+ * `tool.version` is deliberately NOT compared here — the real guarantee is
+ * whether the field itself is present, not the promise of a version number;
+ * without a second compatibility table tracking which version changed the
+ * fingerprint algorithm how, comparing versions would be either needlessly
+ * strict (rejecting every patch release) or accidentally loose (missing an
+ * algorithm change). `tool.version` is put in the message to make the error
+ * READABLE; the gate is closed by the `fingerprint` field itself.
  */
 function assertFingerprinted(report: ScanReport, scanId: string): void {
   const findings = Array.isArray(report.findings) ? report.findings : [];
@@ -48,30 +49,31 @@ function assertFingerprinted(report: ScanReport, scanId: string): void {
   );
   if (unfingerprinted.length === 0) return;
 
-  const version = report.tool?.version ?? 'bilinmiyor';
+  const version = report.tool?.version ?? 'unknown';
   throw new Error(
-    `Tarama okunamadı: ${scanId} (araç sürümü: ${version}). ${unfingerprinted.length} bulguda ` +
-      '`fingerprint` alanı yok. Bu alan saglitzsecure 0.2.0\'da ZORUNLU hale geldi; bu tarama ' +
-      'muhtemelen ondan ÖNCEKİ bir sürümle yazıldı. Böyle bir rapor karşılaştırmaya ASLA ' +
-      'sokulmaz — eksik parmak izleri tek bir `undefined` anahtarına çöker ve bulguların çoğu ' +
-      'hem "kapandı" hem "yeni ortaya çıkan" kümesinden sessizce kaybolur; hayatta kalan tek ' +
-      'kayıt ise yanlışlıkla "düzeltildi" sayılır. `scan_project`i yeniden çağırıp bu projeden ' +
-      'yeni bir temel tarama alın.',
+    `Could not read scan: ${scanId} (tool version: ${version}). ${unfingerprinted.length} ` +
+      'finding(s) have no `fingerprint` field. That field became MANDATORY in saglitzsecure ' +
+      '0.2.0; this scan was probably written by a version BEFORE that. Such a report is NEVER ' +
+      'admitted to a comparison — missing fingerprints collapse onto a single `undefined` key, ' +
+      'most findings vanish silently from both the "closed" and the "introduced" set, and the ' +
+      'one surviving record is wrongly counted as "fixed". Call `scan_project` again to take a ' +
+      'fresh baseline scan of this project.',
   );
 }
 
 /**
- * `.saglitzsecure/scans/`'te kalıcı olarak tutulan en yeni tarama sayısı.
- * `verifyFixes` HER çağrıda tam bir anlık görüntü yazar ve bir düzeltme
- * döngüsü onu tekrar tekrar çağırabilir (ör. iki peş peşe no-op doğrulama iki
- * yeni dosya demektir) — bu dizin sınırsız büyümesin diye `saveScan` her
- * yazımdan sonra budamayı kendisi tetikler.
+ * How many of the most recent scans are kept in `.saglitzsecure/scans/`.
+ * `verifyFixes` writes a full snapshot on EVERY call, and a fix loop may call it
+ * repeatedly (two consecutive no-op verifications mean two new files) — so that
+ * this directory does not grow without bound, `saveScan` triggers the pruning
+ * itself after every write.
  */
 const MAX_SCANS = 20;
 
 /**
- * Tam sonuç her zaman diske yazılır. MCP yanıtı sayfalandığı için (spec §10.2)
- * kalan bulguların kaybolmadığı tek yer burasıdır.
+ * The full result is always written to disk. Because the MCP response is
+ * paginated (spec §10.2), this is the only place the remaining findings are not
+ * lost.
  */
 export async function saveScan(root: string, report: ScanReport): Promise<string> {
   const dir = join(root, DIR, 'scans');
@@ -93,10 +95,10 @@ export async function loadScan(root: string, scanId: string): Promise<ScanReport
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       throw new Error(
-        `Tarama bulunamadı: ${scanId}. Bu kimlik hiç var olmamış olabilir ya da saklama ` +
-          `sınırının (en son ${MAX_SCANS} tarama, artı \`last-scan.json\`'ın işaret ettiği) ` +
-          'dışında kalıp silinmiş olabilir. `scan_project`i yeniden çağırıp yeni bir taramadan ' +
-          'devam edin.',
+        `Scan not found: ${scanId}. This id may never have existed, or it may have fallen ` +
+          `outside the retention limit (the most recent ${MAX_SCANS} scans, plus whichever one ` +
+          '`last-scan.json` points at) and been deleted. Call `scan_project` again and continue ' +
+          'from a fresh scan.',
       );
     }
     throw error;
@@ -107,10 +109,10 @@ export async function loadScan(root: string, scanId: string): Promise<ScanReport
 }
 
 /**
- * `last-scan.json`'ın o an işaret ettiği `scanId`yi döner — okunamıyorsa
- * (dosya yok, bozuk JSON, `scanId` alanı yok) `undefined`. Bu bir hata değil:
- * budama bu durumda yalnızca hiçbir şeyi ayrıca sabitlemeden en yeni
- * `MAX_SCANS` taramayı tutar.
+ * Returns the `scanId` `last-scan.json` currently points at — `undefined` when it
+ * cannot be read (no file, broken JSON, no `scanId` field). That is not an
+ * error: pruning then simply keeps the most recent `MAX_SCANS` scans without
+ * pinning anything additional.
  */
 async function pinnedScanId(root: string): Promise<string | undefined> {
   try {
@@ -123,16 +125,15 @@ async function pinnedScanId(root: string): Promise<string | undefined> {
 }
 
 /**
- * Bir tarama dosyasının `startedAt`ını (epoch ms) döner — okunamıyorsa,
- * ayrıştırılamıyorsa ya da alan yoksa `undefined`. `mtime` DEĞİL bunun
- * kullanılma sebebi: `mtime` dosya sisteminin bir özelliğidir, verinin değil.
- * Bir arşivden çıkarma, bulut senkronu ya da yedekten geri yükleme — hiçbiri
- * egzotik değil, bir kullanıcının `.saglitzsecure/`i yedekleyebileceği sıradan
- * yollar — dosyaların `mtime`lerini yazılma sırasından bağımsız bir sıraya
- * sokabilir; eşit `mtime`ler ise sıralamayı `readdir`in (yazar sırası
- * OLMAYAN) sırasına düşürür. `startedAt` `scan.ts`te üretilir, `ScanReport`un
- * bir alanıdır ve `saveScan` onu olduğu gibi diske yazar — dosya sisteminden
- * değil, verinin kendisinden gelir.
+ * Returns a scan file's `startedAt` (epoch ms) — `undefined` when the file cannot
+ * be read or parsed, or the field is absent. Why this and NOT `mtime`: `mtime` is
+ * a property of the file system, not of the data. Extracting an archive, a cloud
+ * sync or restoring from a backup — none exotic, all ordinary ways a user might
+ * back up `.saglitzsecure/` — can put the files' `mtime`s into an order
+ * unrelated to the order they were written in; and equal `mtime`s drop the
+ * ordering down to `readdir`'s order, which is NOT write order. `startedAt` is
+ * produced in `scan.ts`, is a field of `ScanReport`, and `saveScan` writes it to
+ * disk as is — it comes from the data itself, not from the file system.
  */
 async function scanStartedAt(dir: string, file: string): Promise<number | undefined> {
   try {
@@ -147,20 +148,20 @@ async function scanStartedAt(dir: string, file: string): Promise<number | undefi
 }
 
 /**
- * `.saglitzsecure/scans/`'i en yeni `MAX_SCANS` dosyaya (`startedAt`a göre)
- * budar. `last-scan.json`'ın işaret ettiği tarama bu sayının DIŞINDA kalsa
- * bile ASLA silinmez — bir çağıranın (ör. bir düzeltme döngüsünün ortasındaki
- * Claude) hâlâ elinde tuttuğu bir `scanId`yi sessizce silmek, `loadScan`'ı
- * ona özel, açıklanamaz bir şekilde başarısız kılardı.
+ * Prunes `.saglitzsecure/scans/` down to the most recent `MAX_SCANS` files (by
+ * `startedAt`). The scan `last-scan.json` points at is NEVER deleted, even when
+ * it falls OUTSIDE that count — silently deleting a `scanId` a caller still
+ * holds (Claude in the middle of a fix loop, say) would make `loadScan` fail for
+ * that caller alone, inexplicably.
  *
- * `startedAt`ı okunamayan ya da ayrıştırılamayan bir dosya da ASLA silinmez:
- * hangi sırada olduğunu bilmediğimiz bir dosyayı budamak, o bilinmeyeni
- * "önemsiz" sayıp silmek demektir — bu faz boyunca bilinmeyeni "sorun yok"
- * sayan yerleri kapatmakla geçti, budama koduna yeni bir tane eklenmez.
- * Okunamayan bir dosyayı tutmanın bedeli disktir; silmenin bedeli veridir.
+ * A file whose `startedAt` cannot be read or parsed is NEVER deleted either:
+ * pruning a file whose position we do not know means treating that unknown as
+ * "unimportant" and deleting it — this phase was spent closing the places that
+ * read an unknown as "nothing wrong", and the pruning code does not get a new
+ * one. Keeping an unreadable file costs disk; deleting it costs data.
  *
- * Dizin zaten sınırın altındaysa (çoğunlukla böyledir) yalnızca bir `readdir`
- * maliyeti vardır, hiçbir dosya içeriği okunmaz.
+ * When the directory is already under the limit (usually) the only cost is one
+ * `readdir`; no file contents are read.
  */
 export async function pruneScans(root: string): Promise<void> {
   const dir = join(root, DIR, 'scans');
@@ -216,17 +217,17 @@ export function paginate(
   cursor: string | undefined,
   limit: number,
 ): Page {
-  // Bir çağıranın geçersiz `limit` değeri kırpılıp geçerliymiş gibi
-  // yanıtlanmaz: 0 ilerlemeyen bir imleç üretir, negatif bir değer ise
-  // `Array.slice`in ikinci ucu geriye saydığı için neredeyse tüm listeyi
-  // döndürür — ikisi de "hata" yerine "makul bir sayfa" gibi görünür.
+  // An invalid `limit` from a caller is not clamped and answered as if it were
+  // valid: 0 produces a cursor that never advances, and a negative value returns
+  // almost the whole list because `Array.slice`'s second end counts backwards —
+  // both look like "a reasonable page" rather than "an error".
   if (!Number.isInteger(limit) || limit < 1) {
-    throw new Error(`Sayfa boyutu en az 1 olmalıdır: ${limit}`);
+    throw new Error(`Page size must be at least 1: ${limit}`);
   }
 
   const parsed = cursor === undefined ? 0 : Number.parseInt(cursor, 10);
-  // Bozuk bir imleci hata yapmak yerine baştan başlatmak, MCP istemcisinin
-  // bir yazım hatası yüzünden tüm sonuca erişimini kaybetmesini önler.
+  // Restarting from the beginning on a broken cursor, rather than erroring,
+  // stops an MCP client from losing access to the whole result over a typo.
   const start = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   const slice = findings.slice(start, start + limit);
   const end = start + slice.length;

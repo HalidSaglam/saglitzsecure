@@ -16,9 +16,9 @@ function ruleDescriptor(f: Finding): Record<string, unknown> {
     fullDescription: { text: f.remediationHint },
     defaultConfiguration: { level: sarifLevelFor(f.severity) },
     properties: {
-      // SARIF taksonomi alanları tüketiciye göre değişir; CWE'yi hem etiket
-      // hem ayrı alan olarak yazmak GitHub Code Scanning ve Azure DevOps'un
-      // ikisinde de görünür olmasını sağlar.
+      // SARIF taxonomy fields vary by consumer; writing the CWE both as a tag
+      // and as its own field keeps it visible in GitHub Code Scanning and Azure
+      // DevOps alike.
       tags: [...f.cwe, ...f.asvs.map((a) => `ASVS-${ASVS_VERSION}-${a}`), f.scope],
       cwe: f.cwe,
       asvs: f.asvs,
@@ -62,8 +62,8 @@ export function toSarif(report: ScanReport): string {
         },
       },
     })),
-    // SARIF tüketicileri (GitHub Code Scanning dahil) bulguları commit'ler
-    // arasında bu alanla izler. Aynı hesaplama iki işe birden yarar.
+    // SARIF consumers (GitHub Code Scanning included) track findings across
+    // commits through this field. One computation serves both purposes.
     partialFingerprints: { saglitzsecureFingerprint: f.fingerprint },
     properties: {
       confidence: f.confidence,
@@ -88,8 +88,9 @@ export function toSarif(report: ScanReport): string {
         results,
         properties: {
           scanId: report.scanId,
-          // Kapsama beyanı makine okunur formatta da kaybolmamalıdır: SARIF'i
-          // tüketen bir CI panosu da neyin denetlenmediğini görebilmelidir.
+          // The coverage statement must not be lost in the machine-readable
+          // format either: a CI dashboard consuming the SARIF should also be
+          // able to see what was not audited.
           coverage: report.coverage,
         },
       },

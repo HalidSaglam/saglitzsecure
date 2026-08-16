@@ -46,10 +46,10 @@ describe('threatModel', () => {
     const root = await project({ 'notes.txt': 'hello' });
     const model = await threatModel(root);
     expect(model.kinds).toHaveLength(0);
-    expect(model.notes.join(' ')).toContain('tespit edilemedi');
+    expect(model.notes.join(' ')).toContain('Project type could not be detected');
   });
 
-  // ── boşluk 2: "tespit edilemedi" notu teslim etmediği bir model vaat etmemeli ──
+  // ── gap 2: the "could not be detected" note must not promise a model it does not deliver ──
   it('gives a genuine generic model when the project type cannot be detected, matching what the note promises', async () => {
     const root = await project({ 'notes.txt': 'hello' });
     const model = await threatModel(root);
@@ -70,16 +70,16 @@ describe('deepReviewProtocol', () => {
       expect(protocol.covered).toBe(true);
       expect(protocol.knowledgeId).toMatch(/^[a-z]+\/[a-z0-9-]+$/);
       expect(protocol.steps.length).toBeGreaterThan(2);
-      expect(protocol.evidenceRule).toMatch(/kanıt/i);
+      expect(protocol.evidenceRule).toMatch(/evidence/i);
     }
   });
 
-  // ── uydurma yasağı ──
+  // ── no invention ──
   it('refuses an area it does not cover, and lists the ones it does', async () => {
-    const protocol = await deepReviewProtocol('kuantum-kriptografi');
+    const protocol = await deepReviewProtocol('quantum-cryptography');
     expect(protocol.covered).toBe(false);
     expect(protocol.steps).toHaveLength(0);
-    expect(protocol.message).toContain('kapsamda değil');
+    expect(protocol.message).toContain('is not in scope in this release');
     expect(protocol.availableAreas).toEqual([...REVIEW_AREAS]);
   });
 
@@ -91,19 +91,19 @@ describe('deepReviewProtocol', () => {
   it('always forbids writing a finding without evidence', async () => {
     for (const area of REVIEW_AREAS) {
       const protocol = await deepReviewProtocol(area);
-      expect(protocol.evidenceRule).toMatch(/dosya.*satır|satır.*dosya/i);
+      expect(protocol.evidenceRule).toMatch(/file.*line|line.*file/i);
     }
   });
 });
 
 /**
- * Fix round 1: eski alt-dizi sezgisi ('authz' harfleri sırayla geçiyor mu?)
- * gerçek dünya cümlelerinde rastgele ateşleniyordu — bkz. inceleme notu.
- * Yerine, yalnızca ELLE DERLENMİŞ bir eşanlamlı tablosunda tam eşleşme
- * olduğunda ipucu veren `AREA_ALIASES` geldi. Bu blok iki yönü de kilitler:
- * tablodaki HER girdi kendi alanına çözülür (pozitif) ve gerçekçi düz yazı,
- * kısaltmasız ilgisiz güvenlik terimleri ile kenar durumlar asla ipucu
- * üretmez (negatif) — sessizlik, kapsam dışı metnin doğru cevabıdır.
+ * Fix round 1: the old subsequence heuristic (do the letters of 'authz' occur in
+ * order?) fired at random on real-world sentences — see the review note. It was
+ * replaced by `AREA_ALIASES`, which offers a hint only on an exact match in a
+ * HAND-WRITTEN synonym table. This block locks both directions: EVERY entry in
+ * the table resolves to its own area (positive), and realistic prose, unrelated
+ * security terms without abbreviations, and edge cases never produce a hint
+ * (negative) — silence is the right answer to out-of-scope text.
  */
 describe('deepReviewProtocol area resolution (fix round 1)', () => {
   it('resolves every alias in the table to its own area, without softening the refusal', async () => {
@@ -112,8 +112,8 @@ describe('deepReviewProtocol area resolution (fix round 1)', () => {
         const protocol = await deepReviewProtocol(alias);
         expect(protocol.covered, `${alias} → ${area}`).toBe(false);
         expect(protocol.steps, alias).toHaveLength(0);
-        expect(protocol.message, alias).toContain('kapsamda değil');
-        expect(protocol.message, alias).toContain(`\`${area}\` mi demek istediniz?`);
+        expect(protocol.message, alias).toContain('is not in scope in this release');
+        expect(protocol.message, alias).toContain(`Did you mean \`${area}\`?`);
         expect(protocol.availableAreas).toEqual([...REVIEW_AREAS]);
       }
     }
@@ -130,9 +130,9 @@ describe('deepReviewProtocol area resolution (fix round 1)', () => {
     }
   });
 
-  // Bu cümleler, eski alt-dizi kuralı altında 'tenant' ya da 'authz' için
-  // yanlış pozitif üretiyordu; hiçbiri tablodaki eşanlamlılardan birini
-  // TAM olarak içermez, o yüzden şimdi sessiz kalmalıdır.
+  // These sentences produced false positives for 'tenant' or 'authz' under the
+  // old subsequence rule; none of them contains an entry from the table EXACTLY,
+  // so they must now stay silent.
   const REALISTIC_SENTENCES = [
     'please review my authentication flow for issues',
     'can you check if this endpoint has proper permission checks in place',
@@ -177,33 +177,35 @@ describe('deepReviewProtocol area resolution (fix round 1)', () => {
 });
 
 /**
- * Fix round 2: `toLowerCase()` (yerel ayardan bağımsız) Türkçe büyük noktalı
- * I'yı (`İ`, U+0130) TEK bir `i` (U+0069) değil, AYRIŞMIŞ `i` + birleştirici
- * nokta (U+0069 U+0307) üretir. Bu yüzden `'YETKİLENDİRME'` hiçbir kayıtla
- * eşleşmiyordu — round 1'in ASCII `I` düzeltmesinin AYNASI olan bir hata.
+ * Fix round 2: locale-independent `toLowerCase()` turns the Turkish capital
+ * dotted I (`İ`, U+0130) not into a single `i` (U+0069) but into a DECOMPOSED
+ * `i` plus a combining dot (U+0069 U+0307). That is why `'YETKİLENDİRME'`
+ * matched no entry — a bug that MIRRORS round 1's ASCII `I` fix.
  *
- * Test girdileri `String.fromCodePoint` ile KOD NOKTASINDAN üretilir, harfin
- * kendisi bu dosyaya hiç yazılmaz: `İ` ile görsel olarak ayırt edilemeyecek
- * yanlış bir karakterin (ör. sıradan ASCII `I`) yanlışlıkla teste girmesi bu
- * sayede yapısal olarak imkânsızdır — "gözle" doğrulamaya güvenilmez, bir
- * sonraki test bunu kod noktası düzeyinde ayrıca kanıtlar.
+ * The test inputs are built FROM CODE POINTS via `String.fromCodePoint`; the
+ * letter itself is never written into this file. That makes it structurally
+ * impossible for a wrong character visually indistinguishable from `İ` (an
+ * ordinary ASCII `I`, say) to slip into the test — verification "by eye" is not
+ * trusted, and the next test proves it again at the code-point level.
  */
 describe('deepReviewProtocol area resolution (fix round 2)', () => {
   const DOTTED_CAPITAL_I = String.fromCodePoint(0x0130); // İ
 
   const YETKILENDIRME_TR = `YETK${DOTTED_CAPITAL_I}LEND${DOTTED_CAPITAL_I}RME`;
   const BUSINESS_LOGIC_TR = `BUS${DOTTED_CAPITAL_I}NESS-LOG${DOTTED_CAPITAL_I}C`;
-  // İkinci harf Türkçe büyük noktalı İ (U+0130), sonuncusu sıradan ASCII
-  // büyük I (U+0049) — gerçek 'KİRACI' yazımı tam olarak böyledir, çünkü
-  // Türkçede noktasız küçük ı'nın büyüğü sıradan ASCII I'dır.
+  // The second letter is the Turkish capital dotted İ (U+0130), the last an
+  // ordinary ASCII capital I (U+0049) — that is exactly how 'KİRACI' is really
+  // spelled, because in Turkish the capital of the dotless lower-case ı is the
+  // ordinary ASCII I.
   const KIRACI_TR = `K${DOTTED_CAPITAL_I}RACI`;
 
   it('proves its fixtures actually contain U+0130, by codepoint rather than by eye', () => {
     for (const text of [YETKILENDIRME_TR, BUSINESS_LOGIC_TR, KIRACI_TR]) {
       const codePoints = [...text].map((ch) => ch.codePointAt(0));
       expect(codePoints, text).toContain(0x0130);
-      // Ayrışık biçimin (i + U+0307) YANLIŞLIKLA teste girmediğini de kanıtla:
-      // `String.fromCodePoint(0x0130)` her zaman TEK bir kod noktası üretir.
+      // Also prove the decomposed form (i + U+0307) did not slip into the test
+      // BY ACCIDENT: `String.fromCodePoint(0x0130)` always produces ONE code
+      // point.
       expect(codePoints, text).not.toContain(0x0307);
     }
   });
@@ -212,8 +214,8 @@ describe('deepReviewProtocol area resolution (fix round 2)', () => {
     const protocol = await deepReviewProtocol(YETKILENDIRME_TR);
     expect(protocol.covered).toBe(false);
     expect(protocol.steps).toHaveLength(0);
-    expect(protocol.message).toContain('kapsamda değil');
-    expect(protocol.message).toContain('`authz` mi demek istediniz?');
+    expect(protocol.message).toContain('is not in scope in this release');
+    expect(protocol.message).toContain('Did you mean `authz`?');
   });
 
   it('resolves BUSİNESS-LOGİC (caps-lock Turkish spelling of the canonical name) as fully covered', async () => {
@@ -226,11 +228,11 @@ describe('deepReviewProtocol area resolution (fix round 2)', () => {
   it('hints tenant for KİRACI (mixed Turkish dotted capital I and ASCII capital I)', async () => {
     const protocol = await deepReviewProtocol(KIRACI_TR);
     expect(protocol.covered).toBe(false);
-    expect(protocol.message).toContain('`tenant` mi demek istediniz?');
+    expect(protocol.message).toContain('Did you mean `tenant`?');
   });
 
-  // Regresyon kilidi: round 1'in ASCII büyük harf düzeltmesi bu düzeltmeyle
-  // BOZULMAMALI — `toLocaleLowerCase('tr')`'e geri dönülmedi.
+  // Regression lock: round 1's ASCII upper-case fix must NOT be broken by this
+  // one — there was no reverting to `toLocaleLowerCase('tr')`.
   it('still resolves plain ASCII-uppercase area names as fully covered', async () => {
     for (const area of REVIEW_AREAS) {
       const protocol = await deepReviewProtocol(area.toUpperCase());
@@ -240,15 +242,15 @@ describe('deepReviewProtocol area resolution (fix round 2)', () => {
   });
 
   /**
-   * Doğrudan ve açık bir çakışma denetimi (varsayım değil): ne iki farklı
-   * takma ad aynı normalize anahtara düşer, ne de bir takma ad BAŞKA bir
-   * alanın kanonik adıyla çakışır. Dört alan ve az sayıda takma ad olduğu
-   * için bu tam olarak sayılabilir — `normalizeAreaName`'in kendisi
-   * çağrılarak doğrudan denetlenir.
+   * A direct, explicit collision check (not an assumption): no two different
+   * aliases fall onto the same normalised key, and no alias collides with the
+   * canonical name of ANOTHER area. With four areas and few aliases this is
+   * exactly enumerable — and it is checked directly, by calling
+   * `normalizeAreaName` itself.
    */
   it('has no normalization collisions among canonical area names and aliases', () => {
     const canonicalKeys = new Map(REVIEW_AREAS.map((a) => [normalizeAreaName(a), a]));
-    expect(canonicalKeys.size, 'kanonik alan adları kendi aralarında çakıştı').toBe(REVIEW_AREAS.length);
+    expect(canonicalKeys.size, 'canonical area names collided with each other').toBe(REVIEW_AREAS.length);
 
     const seenByKey = new Map<string, string>();
     for (const [area, aliases] of Object.entries(AREA_ALIASES)) {
@@ -258,13 +260,13 @@ describe('deepReviewProtocol area resolution (fix round 2)', () => {
         const canonicalHit = canonicalKeys.get(key);
         expect(
           canonicalHit === undefined || canonicalHit === area,
-          `'${alias}' (${area}) farklı bir alanın kanonik adıyla çakıştı: '${String(canonicalHit)}'`,
+          `'${alias}' (${area}) collides with another area's canonical name: '${String(canonicalHit)}'`,
         ).toBe(true);
 
         const priorArea = seenByKey.get(key);
         expect(
           priorArea === undefined || priorArea === area,
-          `'${alias}' (${area}) daha önce '${String(priorArea)}' alanı için görülen aynı anahtara düşüyor`,
+          `'${alias}' (${area}) falls onto the same key already seen for area '${String(priorArea)}'`,
         ).toBe(true);
         seenByKey.set(key, area);
       }
@@ -272,18 +274,18 @@ describe('deepReviewProtocol area resolution (fix round 2)', () => {
   });
 });
 
-// ── boşluk 1: her yol adımının ve her alanın knowledgeId'si çözülmelidir ──
+// ── gap 1: the knowledgeId of every path step and every area must resolve ──
 describe('knowledge grounding', () => {
   it('resolves every knowledge id the module can cite against the knowledge base', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
 
-    // Dolaylı bir yoldan (threatModel/deepReviewProtocol'ün ürettiği değerler
-    // üzerinden) değil, doğrudan ALL_KNOWLEDGE_IDS'e karşı doğrulanır: aradaki
-    // bir filtreleme adımı, var olmayan bir kimliği dolaylı yoldan görünmez
-    // kılabilir ama ALL_KNOWLEDGE_IDS'ten silemez.
+    // Verified directly against ALL_KNOWLEDGE_IDS, not indirectly (through the
+    // values threatModel/deepReviewProtocol produce): a filtering step in between
+    // could hide a non-existent id from the indirect path, but it cannot delete
+    // it from ALL_KNOWLEDGE_IDS.
     expect(ALL_KNOWLEDGE_IDS.length).toBeGreaterThan(0);
     for (const id of ALL_KNOWLEDGE_IDS) {
-      expect(docs.has(id), `bilinmeyen bilgi bölümüne işaret ediyor: ${id}`).toBe(true);
+      expect(docs.has(id), `points at an unknown knowledge section: ${id}`).toBe(true);
     }
   });
 });

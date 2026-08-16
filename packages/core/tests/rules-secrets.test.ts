@@ -31,7 +31,7 @@ describe('secret/hardcoded-api-key', () => {
     expect(f[0]!.evidence[0].excerpt).not.toContain('8f2c1a9be40d77b3c5');
   });
 
-  // ── negatif fixture'lar: false positive'e karşı tek gerçek savunma ──
+  // ── negative fixtures: the only real defence against false positives ──
   it('does not flag a value read from the environment', () => {
     expect(run([{ path: 'src/a.ts', source: 'const CLIENT_SECRET = process.env.CLIENT_SECRET;' }],
       'secret/hardcoded-api-key')).toHaveLength(0);
@@ -203,7 +203,7 @@ describe('secret/hardcoded-api-key value guards', () => {
   });
 
   it('does not flag a non-ASCII sentence assigned to a password-named variable', () => {
-    expect(run([{ path: 'src/a.ts', source: "const passwordLabel = 'Şifrenizi giriniz';" }],
+    expect(run([{ path: 'src/a.ts', source: "const passwordLabel = 'Введите ваш пароль';" }],
       'secret/hardcoded-api-key')).toHaveLength(0);
   });
 });

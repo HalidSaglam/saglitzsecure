@@ -19,11 +19,11 @@ const SARIF_SCHEMA = JSON.parse(readFileSync(
   fileURLToPath(new URL('../../core/tests/fixtures/sarif-2.1.0.schema.json', import.meta.url)), 'utf8'));
 
 /**
- * Resmî SARIF 2.1.0 şeması draft-04 döneminden iki kök anahtar taşır: `id`
- * (draft-06'da `$id` oldu) ve draft-04 meta-şemasına işaret eden `$schema`.
+ * The official SARIF 2.1.0 schema carries two root keys from the draft-04 era: `id`
+ * (which became `$id` in draft-06) and a `$schema` pointing at the draft-04 meta-schema.
  * Ajv v8 ikisini de derleyemez (bkz. `packages/core/tests/sarif.test.ts`).
- * Bunlar yalnızca BELLEKTEKİ kopyadan çıkarılır; diskteki fixture resmî
- * dosyanın birebir kopyası olarak kalır.
+ * They are stripped from the IN-MEMORY copy only; the fixture on disk stays a
+ * byte-for-byte copy of the official file.
  */
 function sarifSchemaBody(): Record<string, unknown> {
   const { id: _id, $schema: _metaSchema, ...body } = SARIF_SCHEMA as Record<string, unknown>;
@@ -46,13 +46,12 @@ async function project(files: Record<string, string>): Promise<string> {
 }
 
 /**
- * Proje ağacının TAMAMININ bir anlık görüntüsü: her yol + içeriği,
- * `.saglitzsecure/` hariç (araç kendi depolama alanına orada yazar; testin
- * asıl iddiası "kaynak dosyalara hiç dokunulmaz" olduğu için o dizin kasıtlı
- * olarak dışarıda tutulur). Tek bir dosyayı geri okumak (`readFile(...a.ts)`)
- * yalnızca o dosyanın değişmediğini kanıtlar — bu fonksiyon onun yerine
- * araca tanımadığı hiçbir yolun oluşmadığını, silinmediğini ya da başka bir
- * dosyanın sessizce değiştirilmediğini de kanıtlar.
+ * A snapshot of the WHOLE project tree: every path plus its contents, excluding
+ * `.saglitzsecure/` (the tool writes its own storage there; the test's real claim
+ * is "source files are never touched", so that directory is deliberately left
+ * out). Reading one file back (`readFile(...a.ts)`) only proves that one file did
+ * not change — this function instead also proves that no new path appeared, that
+ * nothing was deleted, and that no other file was quietly modified.
  */
 async function snapshotTree(root: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
@@ -86,7 +85,7 @@ describe('acceptance: the remediation loop closes a real finding', () => {
     const plan = await remediationPlan(root, before.scanId, [target.fingerprint]);
     expect(plan.steps[0]!.rationale.knowledgeId).toBe('doctrine/secrets-management');
 
-    // Planı uygulayan Claude'dur; test onun yerine geçer.
+    // Claude is the one who applies the plan; the test stands in for it.
     await writeFile(join(root, 'src/pay.ts'), 'export const KEY = process.env.STRIPE_KEY;', 'utf8');
 
     const result = await verifyFixes(root, before.scanId);
@@ -103,9 +102,9 @@ describe('acceptance: the remediation loop closes a real finding', () => {
     const before = await scanProject({ root });
     await saveScan(root, before);
 
-    // "Üçüncü taraf bağlamda çalışsın" diye sameSite gevşetilir ve secure düşer —
-    // bir bulguyu kapatmaya çalışırken (ya da alakasız bir değişiklikte) yeni bir
-    // açık açılır.
+    // sameSite is loosened "so it works in a third-party context" and secure is
+    // dropped — a new hole is opened while trying to close a finding (or in an
+    // unrelated change).
     await writeFile(
       join(root, 'src/auth.ts'),
       "res.cookie('session', t, { httpOnly: true, sameSite: 'none' });",
@@ -151,11 +150,12 @@ describe('acceptance: a real Next.js project', () => {
     const surfaces = [JSON.stringify(report), toSarif(report), markdown];
     const secret = 'sk_live_51HABCDEFGHIJKLMNOPQR';
     for (const surface of surfaces) {
-      // Tam sır asla görünmemeli — ve maskeleme SINIRI pinlenmeli. Eski iddia
-      // `not.toContain(secret.slice(10))` idi; o bir kuyruk alt dizesidir ve
-      // KEEP 10'dan 28'e çıkarılsa bile (29 karakterin 28'i sızarken) yine
-      // eşleşmez, yani mutasyonu yakalamaz. Doğru kontrol: 10. karakter kalır,
-      // 11. karakter gitmiş olmalı.
+      // The full secret must never appear — and the masking BOUNDARY must be
+      // pinned. The old assertion was `not.toContain(secret.slice(10))`; that is a
+      // tail substring and would still not match even if KEEP were raised from 10
+      // to 28 (with 28 of the 29 characters leaking), so it does not catch the
+      // mutation. The right check: the 10th character stays, the 11th must be
+      // gone.
       expect(surface).not.toContain(secret);
       expect(surface).not.toContain(secret.slice(0, 11));
     }

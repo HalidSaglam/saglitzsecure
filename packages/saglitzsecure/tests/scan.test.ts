@@ -58,13 +58,14 @@ describe('scanProject', () => {
     const root = await project({ 'MyApp/Info.plist': 'bplist00 binary' });
     const report = await scanProject({ root });
 
-    // Task 11'de bilinçli bir karar: okunamayan plist kuralı DÜŞÜRMEZ, `info`
-    // şiddetinde bir bulgu olur. Aksi hâlde aynı taramadaki BAŞKA bir
-    // `Info.plist`te gerçekten bulunmuş bir açık da beraberinde çöpe giderdi.
+    // A deliberate decision in task 11: an unreadable plist does NOT bring the
+    // rule down, it becomes an `info`-severity finding. Otherwise a vulnerability
+    // genuinely found in ANOTHER `Info.plist` in the same scan would be thrown
+    // away with it.
     const unreadable = report.findings.filter((f) => f.severity === 'info');
     expect(unreadable.length).toBeGreaterThan(0);
     expect(unreadable[0]!.evidence[0].file).toBe('MyApp/Info.plist');
-    expect(unreadable[0]!.remediationHint).toContain('temiz');
+    expect(unreadable[0]!.remediationHint).toContain('cannot count as "clean"');
     expect(report.coverage.rulesNotRun).toEqual([]);
   });
 
@@ -83,12 +84,12 @@ describe('scanProject', () => {
   it('carries discovery limitations into the coverage notes', async () => {
     const root = await project({ 'package.json': '{}' });
     const report = await scanProject({ root });
-    expect(report.coverage.notes.join(' ')).toContain('Sembolik bağlantılar');
+    expect(report.coverage.notes.join(' ')).toContain('Symbolic links are not followed');
   });
 
   // ── fix round 2, C2: a project in an unscanned language must not read as
   // "clean" — it must read as "nothing was read". ──
-  it('reads zero files for a Django project and its markdown leads with that fact, not "Bulgu yok"', async () => {
+  it('reads zero files for a Django project and its markdown leads with that fact, not "No findings"', async () => {
     const root = await project({
       'settings.py': [
         "SECRET_KEY = 'django-insecure-abcdefghijklmnopqrstuvwxyz0123456789'",
@@ -103,8 +104,8 @@ describe('scanProject', () => {
     expect(report.findings).toHaveLength(0);
 
     const md = toMarkdown(report);
-    expect(md).toContain('Hiçbir dosya okunmadı');
-    // Kapsama beyanındaki uzantı listesi de gerçek uzantı setinden türetilir.
+    expect(md).toContain('No files were read');
+    // The extension list in the coverage statement is derived from the real extension set too.
     expect(report.coverage.notes.join(' ')).toContain('.ts');
   });
 
@@ -113,7 +114,7 @@ describe('scanProject', () => {
     const report = await scanProject({ root });
 
     expect(report.coverage.scannedFileCount).toBeGreaterThan(0);
-    expect(toMarkdown(report)).not.toContain('Hiçbir dosya okunmadı');
+    expect(toMarkdown(report)).not.toContain('No files were read');
   });
 
   it('threads exclude through to the coverage statement and keeps the excluded finding out of results', async () => {
@@ -158,22 +159,22 @@ describe('scanstore', () => {
   it('rejects a scanId that is not the store\'s own format instead of resolving it as a path', async () => {
     const root = await project({ 'package.json': '{}' });
     for (const scanId of ['../../../../../../etc/passwd', 'scan_../../x', 'scan_ZZZ', '']) {
-      await expect(loadScan(root, scanId)).rejects.toThrow('Geçersiz tarama kimliği');
+      await expect(loadScan(root, scanId)).rejects.toThrow('Invalid scan id');
     }
   });
 
-  it('fails with an intelligible Turkish message when a scan id was never written', async () => {
+  it('fails with an intelligible message when a scan id was never written', async () => {
     const root = await project({ 'package.json': '{}' });
     await expect(loadScan(root, 'scan_0000000000000000')).rejects.toThrow(
-      /Tarama bulunamadı: scan_0000000000000000.*saklama/s,
+      /Scan not found: scan_0000000000000000.*retention limit/s,
     );
   });
 
-  // ── review-bulan hata (C1): `Finding.fingerprint` bu dalda ZORUNLU oldu, ama
-  // 0.1.0'da yazılmış bir tarama dosyasında hiçbir bulguda bu alan yok. Böyle
-  // bir raporu `JSON.parse(...) as ScanReport` sessizce kabul eder;
-  // karşılaştırma yapan koda ULAŞMASI, tüm bulguların TEK bir `undefined`
-  // anahtarına çökmesine yol açar. `loadScan` bunu yüklerken reddetmelidir. ──
+  // ── review-found bug (C1): `Finding.fingerprint` became MANDATORY on this
+  // branch, but no finding in a scan file written by 0.1.0 carries it.
+  // `JSON.parse(...) as ScanReport` accepts such a report silently; letting it
+  // REACH the comparison code collapses every finding onto ONE `undefined` key.
+  // `loadScan` must reject it at load time. ──
   it('refuses a scan report shaped like a pre-0.2.0 baseline (findings with no fingerprint) instead of silently letting it through', async () => {
     const root = await project({
       'package.json': '{"dependencies":{"next":"^16.0.0"}}',
@@ -184,7 +185,7 @@ describe('scanstore', () => {
     await saveScan(root, report);
     expect(report.findings.length).toBeGreaterThan(0);
 
-    // 0.1.0'ın yazacağı şekli elle üret: `fingerprint` alanı yok, `tool.version` eski.
+    // Build by hand the shape 0.1.0 would write: no `fingerprint` field, an old `tool.version`.
     const path = join(root, '.saglitzsecure', 'scans', `${report.scanId}.json`);
     const raw = JSON.parse(await readFile(path, 'utf8')) as {
       tool: { version: string };
@@ -245,9 +246,9 @@ describe('scan retention', () => {
     for (const id of ids.slice(-20)) expect(survivingIds.has(id)).toBe(true);
     for (const id of ids.slice(0, 5)) expect(survivingIds.has(id)).toBe(false);
 
-    // A pruned id fails honestly, with an intelligible Turkish message —
-    // not silently, and not with a raw ENOENT from the filesystem.
-    await expect(loadScan(root, ids[0]!)).rejects.toThrow(/Tarama bulunamadı/);
+    // A pruned id fails honestly, with an intelligible message — not silently,
+    // and not with a raw ENOENT from the filesystem.
+    await expect(loadScan(root, ids[0]!)).rejects.toThrow(/Scan not found/);
   });
 
   it('never prunes the scan last-scan.json points at, even when it is oldest by startedAt', async () => {
@@ -396,7 +397,7 @@ describe('paginate', () => {
 
   it('rejects a non-positive or non-integer limit instead of returning a misleading page', () => {
     for (const limit of [0, -5, 1.5, NaN]) {
-      expect(() => paginate(findings, undefined, limit)).toThrow('Sayfa boyutu en az 1 olmalıdır');
+      expect(() => paginate(findings, undefined, limit)).toThrow('Page size must be at least 1');
     }
   });
 

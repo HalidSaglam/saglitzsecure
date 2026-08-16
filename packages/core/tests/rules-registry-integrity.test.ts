@@ -22,11 +22,11 @@ describe('allRules', () => {
     }
   });
 
-  // Faz 0'da her kural yalnızca metin yeteneğine dayanır ve bu iddia onu
-  // korur. Faz 1 IR tabanlı kuralları getirdiğinde bu iddia KIRILACAK —
-  // doğru cevap onu silmek değil, şuna çevirmektir: her kuralın `requires`
-  // dizisi boş olmamalı, her öğesi geçerli bir `Capability` olmalı ve kural
-  // hangi yetenekleri istiyorsa kayıt defteri o koşuda onları sağlamalıdır.
+  // In phase 0 every rule depends on the text capability alone, and this assertion
+  // protects that. It WILL BREAK when phase 1 brings IR-based rules — the right
+  // answer then is not to delete it but to turn it into: every rule's `requires`
+  // array must be non-empty, every element must be a valid `Capability`, and the
+  // registry must supply whatever capabilities a rule asks for in that run.
   it('declares only capabilities that exist in this phase', () => {
     for (const rule of allRules) expect(rule.requires, rule.id).toEqual(['text']);
   });
@@ -44,8 +44,8 @@ describe('allRules', () => {
   });
 
   it('ships exactly the expected fifteen rule ids', () => {
-    // Bir güvenlik aracına kural eklemek bilinçli bir eylem olmalıdır; bu liste
-    // eklemeyi görünür kılar. Yeni kural gelirse burası da güncellenir.
+    // Adding a rule to a security tool should be a deliberate act; this list makes
+    // the addition visible. When a new rule arrives, this is updated too.
     expect(allRules.map((r) => r.id).sort()).toEqual([
       'apple/ats-arbitrary-loads',
       'apple/missing-usage-description',

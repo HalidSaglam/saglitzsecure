@@ -54,8 +54,9 @@ const SEVERITY_RANK: Record<string, number> = {
 export function buildToolHandlers(): ToolHandlers {
   return {
     async scan_project(input) {
-      // Var olan bir taramanın sonraki sayfası isteniyorsa yeniden taranmaz:
-      // aynı `scanId` ile iki farklı sonuç dönmek, sayfalamayı anlamsız kılar.
+      // When a later page of an existing scan is requested, nothing is
+      // rescanned: returning two different results for the same `scanId` would
+      // make pagination meaningless.
       let report;
       if (input.scanId === undefined) {
         report = await scanProject({
@@ -90,10 +91,10 @@ export function buildToolHandlers(): ToolHandlers {
 
     async explain_finding(input) {
       const rule = ruleById.get(input.ruleId);
-      if (rule === undefined) throw new Error(`Bilinmeyen kural: ${input.ruleId}`);
+      if (rule === undefined) throw new Error(`Unknown rule: ${input.ruleId}`);
 
       const doc = (await loadKnowledge(KNOWLEDGE_DIR)).get(rule.knowledgeId);
-      if (doc === undefined) throw new Error(`Bilgi bölümü bulunamadı: ${rule.knowledgeId}`);
+      if (doc === undefined) throw new Error(`Knowledge section not found: ${rule.knowledgeId}`);
 
       return {
         ruleId: rule.id, title: rule.title, cwe: rule.cwe, asvs: rule.asvs,
@@ -104,63 +105,65 @@ export function buildToolHandlers(): ToolHandlers {
 
     async security_guide(input) {
       const docs = await loadKnowledge(KNOWLEDGE_DIR);
-      // `toLocaleLowerCase('tr')` BİLEREK kullanılmaz: Türkçe yerel ayarı ASCII
-      // `I`'yı noktasız `ı`ya katlar, yani 'SESSION'.toLocaleLowerCase('tr')
-      // 'sessıon' olur ve hiçbir belgeyle eşleşmez — kapsanan bir konu
-      // "henüz kapsamda değil" diye reddedilir.
+      // `toLocaleLowerCase('tr')` is DELIBERATELY not used: the Turkish locale
+      // folds ASCII `I` onto dotless `ı`, so 'SESSION'.toLocaleLowerCase('tr')
+      // becomes 'sessıon' and matches no document — a covered topic would be
+      // refused as "not in scope yet".
       //
-      // Ama `safeLowerCase` TEK BAŞINA yeterli değildir (fix round 1'in
-      // bulduğu hata): düz `toLowerCase()` yerel ayardan bağımsızdır ve ASCII
-      // `I`'yı HER ZAMAN noktalı `i`ye çevirir. 'SIR'ı caps-lock ile yazan bir
-      // kullanıcı noktasız `ı`yı kastediyordur (`sır`) — `safeLowerCase` bunu
-      // `sir` yapar; gövdedeki `Sır yönetimi` ise kaynakta zaten noktasız `ı`
-      // ile yazılı olduğundan `sır yönetimi` olarak kalır. İkisi ASCII `I`'yı
-      // FARKLI okur ve asla eşleşmez. `foldTurkishDiacritics` bu belirsizliği
-      // ORTADAN KALDIRIR: noktalı `i` ile noktasız `ı`yı aynı ASCII `i`ye
-      // katlar (bkz. o fonksiyonun belgesi, `advisory.ts`). İkisi de
-      // `normalizeAreaName`in kullandığı PAYLAŞILAN yardımcılardır; üçüncü
-      // bir varyant burada YENİDEN YAZILMAZ. Ayırıcı (boşluk/tire/alt çizgi)
-      // temizliği ise BİLEREK devralınmaz — çok kelimeli bir konu aramasını
-      // kırar (bkz. `normalizeAreaName`'in belgesi).
+      // But `safeLowerCase` is not enough ON ITS OWN. The fold that follows is
+      // there for the NEEDLE: the corpus is English, so nothing on the haystack
+      // side carries Turkish letters any more, but a query typed on a Turkish
+      // keyboard still does — and locale-independent `toLowerCase()` maps ASCII
+      // `I` to dotted `i` while leaving a genuine dotless `ı` alone, so the two
+      // spellings of the same query never meet. `foldTurkishDiacritics` REMOVES
+      // that ambiguity by folding both onto the same ASCII `i` (see its docs in
+      // `advisory.ts`). It is applied to both sides here so the comparison stays
+      // symmetric and a future non-ASCII document does not silently stop
+      // matching. Both helpers are SHARED with `normalizeAreaName`; a third
+      // variant is NOT rewritten here. Separator (space/hyphen/underscore)
+      // stripping is DELIBERATELY not inherited — it breaks a multi-word topic
+      // search (see `normalizeAreaName`'s docs).
       const needle = foldTurkishDiacritics(safeLowerCase(input.topic.trim()));
 
-      // Boş (veya yalnızca boşluktan oluşan) bir konu her belgeyle eşleşir
-      // (`''.includes('')` her zaman true'dur) — bu "her şey kapsamda" gibi
-      // okunur, oysa gerçek anlamı "sorgu boş". LLM çağıranlar için bu sıradan
-      // bir üretim hatasıdır; "her şey eşleşti" yerine "sorgu boş" demek daha
-      // dürüsttür. Kapsanmayan konu yoluyla aynı tutarlı cevabı verir.
+      // An empty (or whitespace-only) topic matches every document
+      // (`''.includes('')` is always true) — which reads as "everything is in
+      // scope" when what it actually means is "the query was empty". For LLM
+      // callers this is an ordinary generation slip; saying "the query is empty"
+      // is more honest than "everything matched". It answers through the same
+      // path as an uncovered topic, so the shape of the reply stays consistent.
       if (needle === '') {
         return {
           matches: [],
           message:
-            'Boş bir konu ile arama yapılamaz. Aşağıdaki başlıklardan birini verin; ' +
-            'kapsanmayan bir konuda bu araç tavsiye üretmez.',
+            'Cannot search with an empty topic. Give one of the titles below; ' +
+            'this tool produces no advice on a topic it does not cover.',
           availableTopics: [...docs.keys()].sort(),
         };
       }
 
-      // Sıralama kasıtlı olarak deterministiktir. Dizin okuma sırası işletim
-      // sistemine göre değişir; sıralamayı ona bırakmak, aynı sorgunun farklı
-      // makinelerde farklı ilk sonucu vermesi demektir.
+      // The ordering is deliberately deterministic. Directory read order varies
+      // by operating system; leaving the ordering to it would mean the same
+      // query returning a different first result on different machines.
       const rank = (doc: { id: string; title: string; body: string }): number => {
-        // Kimlikler (`doctrine/tenant-isolation`) `-` ile ayrılır, kullanıcının
-        // sorgusu (`tenant isolation`) boşlukla. Bu SADECE kimlik eşleşmesinde
-        // ikisini eşdeğer sayar — `security_guide('TENANT ISOLATION')` artık
-        // `availableTopics`te zaten listelenen aynı konuyu bulur. Başlık/gövde
-        // serbest metin aramasına BULAŞMAZ: oradaki ayırıcılar (boşluklar)
-        // aramanın çok kelimeli çalışmasının ta kendisidir, silinmez.
+        // Ids (`doctrine/tenant-isolation`) are separated by `-`, the user's
+        // query (`tenant isolation`) by spaces. This treats the two as
+        // equivalent for ID MATCHING ONLY — `security_guide('TENANT ISOLATION')`
+        // now finds the same topic that is already listed in `availableTopics`.
+        // It does NOT bleed into the title/body free-text search: the separators
+        // there (the spaces) are exactly what makes that search multi-word, and
+        // are not stripped.
         if (doc.id.includes(needle) || doc.id.replace(/-/g, ' ').includes(needle)) return 0;
         if (foldTurkishDiacritics(safeLowerCase(doc.title)).includes(needle)) return 1;
         if (foldTurkishDiacritics(safeLowerCase(doc.body)).includes(needle)) return 2;
         return 3;
       };
 
-      // Sıralamada `a.doc.id.localeCompare(b.doc.id)` DEĞİL düz karşılaştırma
-      // kullanılır: yukarıdaki yorumdaki determinizm sözü ("aynı sorgunun
-      // farklı makinelerde farklı ilk sonucu vermesi") argümansız
-      // `localeCompare`in çalışma ortamının ICU verisine/varsayılan yerel
-      // ayarına bağlı olması yüzünden BOZULURDU — kimlikler ASCII olduğu
-      // için düz dize karşılaştırması hem yeterli hem gerçekten deterministik.
+      // The sort uses plain comparison, NOT `a.doc.id.localeCompare(b.doc.id)`:
+      // the determinism promised in the comment above ("the same query returning
+      // a different first result on different machines") would be BROKEN by an
+      // argument-less `localeCompare`, which depends on the runtime's ICU data
+      // and default locale — and since the ids are ASCII, plain string
+      // comparison is both sufficient and genuinely deterministic.
       const matches = [...docs.values()]
         .map((doc) => ({ doc, score: rank(doc) }))
         .filter((entry) => entry.score < 3)
@@ -169,12 +172,12 @@ export function buildToolHandlers(): ToolHandlers {
 
       return {
         matches,
-        // Boşluğu doldurmak yasaktır (spec §8.2): makul görünen yanlış güvenlik
-        // tavsiyesi, hiç tavsiye vermemekten kesinlikle daha kötüdür.
+        // Filling the gap is forbidden (spec §8.2): plausible-looking wrong
+        // security advice is strictly worse than no advice at all.
         message: matches.length > 0
-          ? `${matches.length} bölüm bulundu.`
-          : 'Bu konu bilgi tabanında henüz kapsamda değil. Aşağıdaki başlıklar mevcuttur; ' +
-            'kapsanmayan bir konuda bu araç tavsiye üretmez.',
+          ? `${matches.length} section(s) found.`
+          : 'This topic is not in scope in the knowledge base yet. The titles below are ' +
+            'available; this tool produces no advice on a topic it does not cover.',
         availableTopics: [...docs.keys()].sort(),
       };
     },
@@ -202,9 +205,9 @@ export function buildToolHandlers(): ToolHandlers {
 }
 
 export function createServer(): McpServer {
-  // `VERSION`, `scan.ts`'te `package.json`dan okunur — burada AYRI bir sabit
-  // yazılmaz; aksi hâlde bu sunucunun istemcilere bildirdiği sürüm ile
-  // raporlara damgalanan sürüm birbirinden sessizce kayabilir.
+  // `VERSION` is read from `package.json` in `scan.ts` — no SEPARATE constant is
+  // written here; otherwise the version this server reports to clients and the
+  // version stamped into reports could drift apart silently.
   const server = new McpServer({ name: 'saglitzsecure', version: VERSION });
   const handlers = buildToolHandlers();
 
@@ -214,94 +217,94 @@ export function createServer(): McpServer {
 
   server.registerTool('scan_project', {
     description:
-      'Bir proje dizinini güvenlik açısından tarar (web/backend kaynağı ve Apple platform ' +
-      'yapılandırması). Bulguları önem sırasına göre sayfalanmış olarak, kapsama beyanıyla ' +
-      'birlikte döner. Sonraki sayfa için aynı `scanId` ve dönen `cursor` ile tekrar çağırın. ' +
-      '`exclude` ile verilen desenler (gitignore söz dizimi) taramadan bilinçli olarak çıkarılır ' +
-      've dönen kapsama beyanındaki `excluded` alanında sayı ve desenlerle birlikte raporlanır — ' +
-      'bu dışlama asla sessiz değildir.',
+      'Scans a project directory for security problems (web/backend source and Apple platform ' +
+      'configuration). Returns findings paginated in severity order, together with a coverage ' +
+      'statement. For the next page, call again with the same `scanId` and the returned ' +
+      '`cursor`. Patterns given in `exclude` (gitignore syntax) are deliberately left out of the ' +
+      'scan and reported, with their count and the patterns themselves, in the `excluded` field ' +
+      'of the returned coverage statement — this exclusion is never silent.',
     inputSchema: {
-      path: z.string().describe('Taranacak proje dizininin mutlak yolu'),
+      path: z.string().describe('Absolute path of the project directory to scan'),
       target: z.enum(['auto', 'web', 'apple']).optional(),
       minSeverity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
-      scanId: z.string().optional().describe('Var olan bir taramadan sayfalamak için'),
+      scanId: z.string().optional().describe('To paginate through an existing scan'),
       cursor: z.string().optional(),
       limit: z.number().int().min(1).max(100).optional(),
       exclude: z.array(z.string()).optional()
-        .describe('Gitignore söz dizimli, bilinçli olarak dışlanacak desenler'),
+        .describe('Patterns to exclude deliberately, in gitignore syntax'),
     },
   }, async (input) => asText(await handlers.scan_project(input)));
 
   server.registerTool('explain_finding', {
     description:
-      'Bir kuralın neden var olduğunu, bağlı olduğu bilgi tabanı bölümünden açıklar: istismar ' +
-      'senaryosu, doğru yapılandırma ve tarihli birincil kaynaklar.',
+      'Explains why a rule exists, from the knowledge base section it is tied to: the ' +
+      'exploitation scenario, the correct configuration, and dated primary sources.',
     inputSchema: { ruleId: z.string() },
   }, async (input) => asText(await handlers.explain_finding(input)));
 
   server.registerTool('security_guide', {
     description:
-      'Bir güvenlik konusunda tarihli, birincil kaynaklı rehber döner. Konu bilgi tabanında ' +
-      'yoksa araç tavsiye üretmez ve kapsanmadığını söyler.',
+      'Returns a dated, primary-sourced guide on a security topic. If the topic is not in the ' +
+      'knowledge base, the tool produces no advice and says it is not covered.',
     inputSchema: { topic: z.string() },
   }, async (input) => asText(await handlers.security_guide(input)));
 
   server.registerTool('knowledge_freshness', {
-    description: 'Bilgi tabanının her bölümünün son güncelleme tarihini ve yaşını listeler.',
+    description: 'Lists the last-updated date and the age of every section of the knowledge base.',
     inputSchema: {},
   }, async () => asText(await handlers.knowledge_freshness({})));
 
   server.registerTool('remediation_plan', {
     description:
-      'Seçilen bulgular için düzeltme planı üretir: dosya+satır hedefi, bilgi tabanından ' +
-      'gelen güvenli yapılandırma, tarihli gerekçe, bilgi bölümünün kendi sınırları ' +
-      '(`knowledgeLimits` — bu DEĞİŞİKLİĞİN neyi bozabileceği DEĞİL, bilgi belgesinin nerede ' +
-      'durduğu) ve uygulama sırası. Planı Claude uygular; araç hiçbir dosyayı değiştirmez. ' +
-      'Uyguladıktan sonra ' +
-      '`verify_fixes` çağrılmadan "düzeltildi" denmez — ve bu ÇAĞRI TEK BAŞINA da yeterli ' +
-      'değildir: dönen `closed` öğesi `notProvenFixed` işaretiyle geldiyse kapanış hâlâ ' +
-      'kanıtlanmamıştır (bkz. `verify_fixes`in kendi açıklaması). Her adımın `change.tailored` alanı ' +
-      'yalnızca "projeye ait en az bir gerçek vakıa okundu" demektir — "snippet bu projeye ' +
-      'tam oturur" demek DEĞİLDİR; hangi vakıanın okunduğu `change.idiom`da yazar ve bu iki ' +
-      'alan her zaman birlikte okunmalıdır. Var olmayan bir bulgu kimliği verilirse araç ' +
-      'kısmi bir plan değil, hata döner.',
+      'Produces a remediation plan for the selected findings: a file+line target, the safe ' +
+      'configuration taken from the knowledge base, a dated rationale, the limits of the ' +
+      'knowledge section itself (`knowledgeLimits` — where the knowledge document stands, NOT ' +
+      'what THIS CHANGE might break) and an order of application. Claude applies the plan; the ' +
+      'tool changes no files. After applying it, nothing is called "fixed" without calling ' +
+      '`verify_fixes` — and THAT CALL ALONE is not sufficient either: if the returned `closed` ' +
+      'entry carries the `notProvenFixed` flag, the close is still not proven (see the ' +
+      'description of `verify_fixes` itself). Each step\'s `change.tailored` field means only ' +
+      '"at least one real fact about this project was read" — it does NOT mean "this snippet ' +
+      'fits this project"; which fact was read is written in `change.idiom`, and these two ' +
+      'fields must always be read together. Given a finding id that does not exist, the tool ' +
+      'returns an error rather than a partial plan.',
     inputSchema: {
-      path: z.string().describe('Proje dizininin mutlak yolu'),
+      path: z.string().describe('Absolute path of the project directory'),
       scanId: z.string(),
-      findingIds: z.array(z.string()).min(1).describe('Bulguların parmak izleri'),
+      findingIds: z.array(z.string()).min(1).describe('The findings\' fingerprints'),
     },
   }, async (input) => asText(await handlers.remediation_plan(input)));
 
   server.registerTool('verify_fixes', {
     description:
-      'Bir düzeltmeden SONRA çağrılır. Verilen taramayı temel alıp AYNI `target`/`exclude`/ ' +
-      '`maxFileBytes` ile yeniden tarar (temel taramanın daraltılmış kapsamı sessizce tam ' +
-      'varsayılana genişletilmez) ve üç kümeyi ayırır: kapanan, kapanmayan, YENİ ORTAYA ÇIKAN. ' +
-      'Üçüncüsü, düzeltmenin kendi açtığı açıkları gösterir. Bir bulgu ancak `closed` ' +
-      'kümesinde görünürse düzeltilmiş sayılır — AMA bu tek başına yeterli değildir: `closed` ' +
-      'öğesi `notProvenFixed` işaretiyle geldiyse ya da dönen `coverage`ta çöken bir kural ' +
-      'varsa (`rulesNotRun`, `reason: "threw"`), kapanış KANITLANMAMIŞTIR, yalnızca tarayıcı ' +
-      'bir an için bakmayı bırakmıştır. Dönen `limitations` bu durumları (ve temel taramadan ' +
-      'sonra `.saglitzsecureignore`nin genişletilmiş olması gibi kapsam kaymalarını) adıyla ' +
-      'anar ve her zaman aktarılmalıdır; dönen `coverage`, bu doğrulama taramasının tam kapsama ' +
-      'beyanıdır.',
+      'Called AFTER a fix. Takes the given scan as its baseline and rescans with the SAME ' +
+      '`target`/`exclude`/`maxFileBytes` (the baseline\'s narrowed scope is not silently ' +
+      'widened back to the full default) and separates three sets: closed, still open, and NEWLY ' +
+      'INTRODUCED. The third shows the holes the fix opened itself. A finding counts as fixed ' +
+      'only if it appears in the `closed` set — BUT that alone is not sufficient: if the ' +
+      '`closed` entry carries the `notProvenFixed` flag, or the returned `coverage` contains a ' +
+      'rule that threw (`rulesNotRun`, `reason: "threw"`), the close is NOT PROVEN; the scanner ' +
+      'merely stopped looking for a moment. The returned `limitations` names these cases (and ' +
+      'scope shifts such as `.saglitzsecureignore` having been extended after the baseline scan) ' +
+      'and must always be passed on; the returned `coverage` is the full coverage statement of ' +
+      'this verification scan.',
     inputSchema: { path: z.string(), scanId: z.string() },
   }, async (input) => asText(await handlers.verify_fixes(input)));
 
   server.registerTool('threat_model', {
     description:
-      'Kod yazılmadan ya da denetim yapılmadan önce: projenin varlıklarını, güven sınırlarını, ' +
-      'saldırgan modelini ve hedeflenmesi gereken ASVS seviyesini çıkarır. Yol adımlarının her ' +
-      'biri bir bilgi bölümüne bağlıdır.',
+      'Before code is written or an audit is run: derives the project\'s assets, trust ' +
+      'boundaries, attacker model and the ASVS level it should target. Every step of the path is ' +
+      'tied to a knowledge section.',
     inputSchema: { path: z.string() },
   }, async (input) => asText(await handlers.threat_model(input)));
 
   server.registerTool('deep_review_protocol', {
     description:
-      'Motorun ulaşamadığı alanlar için (yetkilendirme, tenant izolasyonu, iş mantığı, oturum) ' +
-      'Claude\'a katı bir denetim protokolü verir: hangi dosyalara hangi sırayla bakılacağı ve ' +
-      'kanıtsız bulgu yazma yasağı. Bulguları araç değil Claude üretir. Kapsanmayan bir alan ' +
-      'için yöntem önermez, kapsamda olmadığını söyler.',
+      'For the areas the engine cannot reach (authorization, tenant isolation, business logic, ' +
+      'session), gives Claude a strict review protocol: which files to look at in which order, ' +
+      'and a ban on writing a finding without evidence. Claude produces the findings, not the ' +
+      'tool. For an area it does not cover it proposes no method and says so.',
     inputSchema: { area: z.string().describe('authz | tenant | business-logic | session') },
   }, async (input) => asText(await handlers.deep_review_protocol(input)));
 

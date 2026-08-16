@@ -73,7 +73,7 @@ describe('explain_finding', () => {
   });
 
   it('refuses an unknown rule instead of inventing an explanation', async () => {
-    await expect(handlers.explain_finding({ ruleId: 'made/up' })).rejects.toThrow(/bilinmeyen/i);
+    await expect(handlers.explain_finding({ ruleId: 'made/up' })).rejects.toThrow(/unknown rule/i);
   });
 });
 
@@ -84,9 +84,9 @@ describe('security_guide', () => {
   });
 
   it('says the topic is not covered rather than filling the gap', async () => {
-    const result = await handlers.security_guide({ topic: 'kuantum kriptografi' });
+    const result = await handlers.security_guide({ topic: 'quantum cryptography' });
     expect(result.matches).toHaveLength(0);
-    expect(result.message).toContain('kapsamda değil');
+    expect(result.message).toContain('not in scope in the knowledge base yet');
     expect(result.availableTopics.length).toBeGreaterThan(0);
   });
 
@@ -98,10 +98,10 @@ describe('security_guide', () => {
     }
   });
 
-  // ── review-bulan hata (H2): `toLocaleLowerCase('tr')` ASCII `I`'yı noktasız
-  // `ı`ya katlar — 'SESSION' bu yüzden 'sessıon' olur ve `doctrine/session-
-  // and-cookies` gibi kapsanan bir konuyla ASLA eşleşmez; araç "henüz
-  // kapsamda değil" der, oysa `availableTopics` aynı konuyu listeler. ──
+  // ── review-found bug (H2): `toLocaleLowerCase('tr')` folds ASCII `I` onto the
+  // dotless `ı`, so 'SESSION' becomes 'sessıon' and NEVER matches a covered topic
+  // such as `doctrine/session-and-cookies`; the tool says "not in scope yet"
+  // while `availableTopics` lists that very topic. ──
   it('resolves an uppercase or mixed-case topic the same as its lowercase form (no Turkish dotless-I fold)', async () => {
     const lower = await handlers.security_guide({ topic: 'session' });
     expect(lower.matches.length).toBeGreaterThan(0);
@@ -115,7 +115,7 @@ describe('security_guide', () => {
   it('resolves ISOLATION to the tenant-isolation section instead of claiming it is out of scope', async () => {
     const result = await handlers.security_guide({ topic: 'ISOLATION' });
     expect(result.matches.some((m) => m.id === 'doctrine/tenant-isolation')).toBe(true);
-    expect(result.message).not.toContain('kapsamda değil');
+    expect(result.message).not.toContain('not in scope in the knowledge base yet');
   });
 
   // The corpus is English, but the QUERY can still come from a Turkish keyboard.
@@ -130,16 +130,14 @@ describe('security_guide', () => {
   });
 
   // ── fix round 1: H2 was NOT fixed, it was inverted. `safeLowerCase` used
-  // plain `toLowerCase()`, which always folds ASCII `I` to DOTTED `i` — a
-  // Turkish caps-lock user typing 'SIR' means the DOTLESS `ı` (`sır`), but
-  // `safeLowerCase('SIR')` produces `sir`, while the corpus text `Sır
-  // yönetimi` (written with a real, already-lowercase `ı`) survives
-  // `safeLowerCase` as `sır yönetimi` — the two sides read the same ASCII
-  // `I` differently and never meet. This is why the previous test suite
-  // (only `session`/`ISOLATION`/`izolasyon`/`İZOLASYON` — no dotless `ı`
-  // anywhere) could not see it: 11/11 own-title round-trips passed before
-  // round 1's fix, 2/11 with `safeLowerCase` alone, 11/11 again once needle
-  // AND haystack are both folded through `foldTurkishDiacritics`. ──
+  // plain `toLowerCase()`, which always folds ASCII `I` to a DOTTED `i`, while
+  // leaving a genuine dotless `ı` alone — so the same word typed on an ASCII
+  // keyboard and on a Turkish one never met. The previous test suite (only
+  // `session`/`ISOLATION`/`izolasyon`/`İZOLASYON` — no dotless `ı` anywhere)
+  // could not see it. `foldTurkishDiacritics` removes the ambiguity by folding
+  // both onto the same ASCII `i`. This round-trip stays as the standing guard on
+  // the shared normalisation path: every section must be findable by its own
+  // title in either case. ──
   it('finds every knowledge section by its own title, queried in both lower and upper case', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     expect(docs.size).toBeGreaterThan(0);
@@ -192,32 +190,34 @@ describe('security_guide', () => {
     }
   });
 
-  // Kimlikler `-` ile ayrılır (`tenant-isolation`), sorgu boşlukla gelebilir.
-  // Bu SADECE kimlik eşleşmesinde eşdeğer sayılır (bkz. `mcp.ts`); başlık/
-  // gövde serbest metin araması hâlâ ayırıcıları KORUR (aşağıdaki test).
+  // Ids are separated by `-` (`tenant-isolation`), a query may arrive with
+  // spaces. The two count as equivalent for ID MATCHING ONLY (see `mcp.ts`); the
+  // title/body free-text search still PRESERVES separators (the test below).
   it('treats a space and a hyphen as equivalent when matching against a topic id', async () => {
     const result = await handlers.security_guide({ topic: 'TENANT ISOLATION' });
     expect(result.matches.some((m) => m.id === 'doctrine/tenant-isolation')).toBe(true);
   });
 
-  // Ayırıcı eşdeğerliği kimlik eşleşmesine ÖZGÜDÜR — başlık/gövde serbest
-  // metin araması hâlâ TAM ALT DİZE arar, ayırıcıları (boşluk/tire/alt
-  // çizgi) SİLMEZ.
+  // Separator equivalence is SPECIFIC to id matching — the title/body free-text
+  // search still looks for an EXACT SUBSTRING and does NOT strip separators
+  // (space/hyphen/underscore).
   //
-  // fix round 2: ters kelime sırasıyla test etmek (`'yönetimi oturum'`)
-  // ayırıcı silinmesini SINAMAZ — `normalizeAreaName`'in yaptığı
-  // `.replace(/[\s_-]+/g,'')` kelimeleri BİRBİRİNE YAPIŞTIRIR, kelime
-  // SIRASINI değiştirmez; bu mutasyon uygulanınca bile ters sıralı sorgu
-  // hâlâ eşleşmez ve test yeşil kalırdı (doğrulandı: mutasyon eklendi, 31
-  // testin hepsi yeşil kaldı). Gerçek ayrım, ayırıcısız yazılmış bir
-  // sorgunun, ayırıcılı bir başlıkta GERÇEKTEN aranmasıdır: `'oturum
-  // yönetimi'` (başlıkta boşlukla) `'oturumyönetimi'` (sorguda boşluksuz)
-  // içermez — GERÇEK davranışta 0 eşleşme. Ayırıcılar silinseydi başlık
-  // `'...oturumyönetimiveçerezbayraklari...'`ya, sorgu da aynı biçime
-  // düşer ve eşleşirdi (1). Aynı ayrım `'contentsecuritypolicy'` için de
-  // geçerli (başlıkta `'Content Security Policy'`, boşluklu).
+  // fix round 2: testing with reversed word order (`'flags cookie'`) would NOT
+  // exercise separator stripping — the `.replace(/[\s_-]+/g,'')` that
+  // `normalizeAreaName` performs GLUES words together, it does not change word
+  // ORDER; even with that mutation applied a reverse-ordered query would still
+  // not match and the test would stay green (verified: the mutation was added,
+  // all 31 tests stayed green). The real discriminator is a query written
+  // without separators being searched for in a title that HAS them: the title
+  // `'Session management and cookie flags'` does not contain
+  // `'sessionmanagement'` — 0 matches under the REAL behaviour. If separators
+  // were stripped, the title would collapse to
+  // `'sessionmanagementandcookieflags'`, the query to the same shape, and it
+  // would match (1). The same discriminator holds for
+  // `'contentsecuritypolicy'` (the title has `'Content Security Policy'`, with
+  // spaces).
   it('does not match free text when the query omits separators the title/body has (separator stripping would leak in)', async () => {
-    for (const topic of ['oturumyönetimi', 'contentsecuritypolicy']) {
+    for (const topic of ['sessionmanagement', 'contentsecuritypolicy']) {
       const result = await handlers.security_guide({ topic });
       expect(result.matches, `'${topic}'`).toHaveLength(0);
     }
@@ -225,17 +225,17 @@ describe('security_guide', () => {
 });
 
 /**
- * Beklenen kimlikler DİSKTEN, `loadKnowledge`'a hiç uğramadan çıkarılır.
- * Karşılaştırmanın diğer tarafı da `loadKnowledge` olursa iddia totolojiye
- * döner: `freshnessReport` `docs.values()` üzerinde birebir bir `map`'tir,
- * yani iki taraf aynı çağrının aynı sonucudur ve test HİÇBİR koşulda
- * kırılamaz — bir bölüm dosyası silindiğinde iki taraf birlikte düşer ve
- * test yemyeşil kalır. Bağımsız sayım bunu kapatır.
+ * The expected ids are read FROM DISK, never going through `loadKnowledge`. If
+ * the other side of the comparison were `loadKnowledge` too, the assertion would
+ * become a tautology: `freshnessReport` is a one-to-one `map` over
+ * `docs.values()`, so both sides would be the same result of the same call and
+ * the test could NEVER break — delete a section file and both sides fall
+ * together while the test stays green. An independent enumeration closes that.
  *
- * `readdir`'ın `recursive` seçeneği ve `Dirent.parentPath` Node 20.12+
- * gerektirir; paket `engines` alanında `>=20` diyor. Bir testin kolaylığı
- * için yayınlanan paketin desteklediği aralığı daraltmak yanlış takas
- * olurdu, bu yüzden dizin ağacı elle dolaşılır.
+ * `readdir`'s `recursive` option and `Dirent.parentPath` need Node 20.12+; the
+ * package's `engines` field says `>=20`. Narrowing the range the published
+ * package supports for the convenience of one test would be the wrong trade, so
+ * the directory tree is walked by hand.
  */
 async function knowledgeIdsOnDisk(dir: string, base = dir): Promise<string[]> {
   const ids: string[] = [];
@@ -256,27 +256,28 @@ describe('knowledge_freshness', () => {
     const result = await handlers.knowledge_freshness({});
     const onDisk = await knowledgeIdsOnDisk(KNOWLEDGE_DIR);
 
-    // Zemin, elle sayılmış bir sayı DEĞİL, gerçek bağımlılıklardan türetilir.
-    // Sabit bir taban (">= 11") yeni bir bölüm eklenir eklenmez işlevini
-    // yitirir: 12 bölüm varken biri silinse sayım 11'de kalır ve test susar.
-    // Gerekli küme ise "bir kuralın işaret ettiği her bölüm" ile "kasıtlı
-    // olarak kuralsız duran bölümler"in birleşimidir; bu küme diskte tam
-    // olarak bulunmak zorundadır. Asimetri istediğimiz gibi olur: bölüm
-    // EKLEMEK testi hiç kırmaz, bağımlı olunan bir bölümü SİLMEK her zaman kırar.
+    // The floor is derived from the real dependencies, NOT from a hand-counted
+    // number. A fixed floor (">= 11") loses its function the moment a new
+    // section is added: with 12 sections, deleting one leaves the count at 11
+    // and the test says nothing. The required set is the union of "every section
+    // a rule points at" and "the sections that deliberately have no rule"; that
+    // set must be present on disk in full. The asymmetry comes out the way we
+    // want: ADDING a section never breaks the test, DELETING a section something
+    // depends on always does.
     const required = new Set([...allRules.map((r) => r.knowledgeId), ...ADVISORY_SECTIONS]);
     const present = new Set(onDisk);
     const missing = [...required].filter((id) => !present.has(id));
-    expect(missing, 'diskte bulunmayan, bağımlı olunan bölüm').toEqual([]);
+    expect(missing, 'a depended-on section that is not present on disk').toEqual([]);
 
-    // Sayı değil KİMLİK KÜMESİ karşılaştırılır: handler'ın atladığı bir
-    // bölümü de, beklenmeyen fazladan bir bölümü de yakalar ve hata mesajı
-    // hangisi olduğunu adıyla söyler.
+    // The comparison is over the SET OF IDS, not a count: it catches both a
+    // section the handler skipped and an unexpected extra one, and the failure
+    // message names which.
     expect(result.sections.map((s) => s.id).sort()).toEqual(onDisk);
 
     for (const section of result.sections) {
-      // `toHaveProperty('ageDays')` alanın DEĞERİNE bakmaz; NaN bir yaş da
-      // o iddiayı geçer — Faz 0'ın tazelik çalışmasının düzelttiği kusur
-      // tam olarak buydu. Sayının kullanılabilir olması ayrıca denetlenir.
+      // `toHaveProperty('ageDays')` does not look at the field's VALUE; an age
+      // of NaN passes that assertion too — which is exactly the defect phase 0's
+      // freshness work fixed. That the number is usable is checked separately.
       expect(Number.isFinite(section.ageDays), section.id).toBe(true);
     }
   });
@@ -307,10 +308,11 @@ describe('remediation_plan', () => {
   });
 
   // ── karar 2: `tailored` asla `idiom`dan kopuk sunulamaz ──
-  // `idiom` projeden okunan gerçek vakıaların KANITIdır; `tailored` bu
-  // kanıtın özetidir. Biri diğerinden bağımsız olamaz: `tailored` true iken
-  // kanıtsız (boş `idiom`) olması ya da `idiom` dolu olduğu hâlde
-  // `tailored`ın bunu yansıtmaması, bu aracın MCP çıktısında asla olmamalı.
+  // `idiom` is the EVIDENCE of the real facts read from the project; `tailored`
+  // is the summary of that evidence. Neither can stand without the other:
+  // `tailored` being true with no evidence (an empty `idiom`), or `idiom` being
+  // populated while `tailored` does not reflect it, must never appear in this
+  // tool's MCP output.
   it('never reports tailored without the project facts that back it', async () => {
     const root = await project({
       'package.json': '{"dependencies":{"next":"^16.0.0"}}',
@@ -362,16 +364,16 @@ describe('deep_review_protocol', () => {
   it('refuses an uncovered area and lists the covered ones', async () => {
     const protocol = await handlers.deep_review_protocol({ area: 'blockchain' });
     expect(protocol.covered).toBe(false);
-    expect(protocol.message).toContain('kapsamda değil');
+    expect(protocol.message).toContain('is not in scope in this release');
     expect(protocol.availableAreas.length).toBeGreaterThan(0);
   });
 
-  // ── karar 3: yakın bir yazım, doğru alana işaret eder; ret yumuşamaz ──
+  // ── decision 3: a near spelling points at the right area; the refusal does not soften ──
   it('hints the right area for a near-miss spelling, without softening the refusal', async () => {
     const protocol = await handlers.deep_review_protocol({ area: 'authorization' });
     expect(protocol.covered).toBe(false);
     expect(protocol.steps).toHaveLength(0);
-    expect(protocol.message).toContain('kapsamda değil');
+    expect(protocol.message).toContain('is not in scope in this release');
     expect(protocol.message).toContain('authz');
   });
 
@@ -385,11 +387,11 @@ describe('deep_review_protocol', () => {
 });
 
 /**
- * `buildToolHandlers()` çağıran testler, işleyicilerin doğru davrandığını
- * kanıtlar ama sunucuda KAYITLI olduklarını ya da girdi şemalarının gerçek
- * bir MCP istemcisinin gönderdiğini kabul ettiğini kanıtlamaz. Bu blok gerçek
- * protokol mesajlarıyla (bellek-içi taşıma üzerinden, stdio gerekmeden)
- * `createServer()`'ı sınar.
+ * Tests that call `buildToolHandlers()` prove the handlers behave correctly, but
+ * not that they are REGISTERED on the server, nor that their input schemas
+ * accept what a real MCP client sends. This block exercises `createServer()`
+ * with real protocol messages (over an in-memory transport, with no stdio
+ * needed).
  */
 describe('createServer over the MCP protocol', () => {
   async function connectedClient(): Promise<Client> {
@@ -409,7 +411,7 @@ describe('createServer over the MCP protocol', () => {
     ]);
   });
 
-  // ── karar 2, protokol düzeyinde: açıklama `tailored`ı `idiom`dan ayrı sunmaz ──
+  // ── decision 2, at the protocol level: the description does not present `tailored` apart from `idiom` ──
   it('describes remediation_plan.change.tailored as meaning facts were read, pointing at idiom', async () => {
     const client = await connectedClient();
     const { tools } = await client.listTools();
@@ -418,12 +420,12 @@ describe('createServer over the MCP protocol', () => {
     expect(description).toContain('idiom');
   });
 
-  // ── L1, protokol düzeyinde: bu yalnızca kodda doğru olması yeten bir cümle
-  // değil — `remediation_plan` ve `verify_fixes`in AYNI dosyada, AYNI
-  // yayında yaşayan iki ayrı açıklaması var; ikisi de "closed = düzeltildi"
-  // kuralını `notProvenFixed` istisnasıyla vermeli, yalnızca biri değil
-  // (fix round 1'in bulduğu tutarsızlık). `mcp.test.ts`teki
-  // `tailored`/`idiom` testiyle aynı şablonu izler. ──
+  // ── L1, at the protocol level: this is not a sentence it suffices to get
+  // right in the code — `remediation_plan` and `verify_fixes` have two separate
+  // descriptions living in the SAME file, in the SAME release; both must state
+  // the "closed = fixed" rule with the `notProvenFixed` exception, not only one
+  // of them (the inconsistency found in fix round 1). It follows the same
+  // template as the `tailored`/`idiom` test in `mcp.test.ts`. ──
   it('qualifies "closed means fixed" with notProvenFixed in both remediation_plan and verify_fixes descriptions', async () => {
     const client = await connectedClient();
     const { tools } = await client.listTools();
@@ -433,9 +435,8 @@ describe('createServer over the MCP protocol', () => {
     expect(verifyFixesDesc).toContain('notProvenFixed');
   });
 
-  // ── H1, protokol düzeyinde: en büyük davranış değişikliği (temel taramanın
-  // `target`/`exclude`ının yeniden üretilmesi) hiçbir araç açıklamasında
-  // adı geçmiyordu. ──
+  // ── H1, at the protocol level: the largest behaviour change (reproducing the
+  // baseline scan's `target`/`exclude`) was named in no tool description. ──
   it('mentions that verify_fixes reproduces the baseline scan\'s target/exclude', async () => {
     const client = await connectedClient();
     const { tools } = await client.listTools();

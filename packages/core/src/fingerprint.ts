@@ -1,36 +1,38 @@
 import { createHash } from 'node:crypto';
 
 /**
- * Bulgunun taramalar arası kimliği.
+ * A finding's identity across scans.
  *
- * Satır numarası İÇERMEZ. Bir düzeltme uygulandığı anda satırlar kayar; satıra
- * dayalı bir kimlik, tam olarak doğrulanması gereken anda her bulguyu
- * "kapandı, yenisi açıldı" gösterir ve `verify_fixes` işe yaramaz hâle gelir.
+ * It does NOT include the line number. The moment a fix is applied, lines shift;
+ * a line-based identity would show every finding as "closed, and a new one
+ * opened" at exactly the point where verification matters, making
+ * `verify_fixes` useless.
  */
 export type Fingerprint = string;
 
 const LENGTH = 16;
 
 /**
- * Girdi olarak `Finding` değil üç alan alır: parmak izi, `Finding` inşa
- * EDİLİRKEN hesaplanır, yani o noktada henüz bir `Finding` yoktur.
+ * Takes three fields rather than a `Finding`: the fingerprint is computed WHILE
+ * the `Finding` is being built, so at that point no `Finding` exists yet.
  *
- * `excerpt` çağrıldığı yerde ZATEN maskelenmiştir (`evidenceAt`), bu yüzden
- * hash'in girdisinde ham sır bulunmaz.
+ * `excerpt` is ALREADY masked at the call site (`evidenceAt`), so no raw secret
+ * enters the hash input.
  */
 export function fingerprintOf(input: {
   ruleId: string;
   file: string;
   excerpt: string;
 }): Fingerprint {
-  // Alanlar NUL ile ayrılır ve ayrıcı KAÇIŞ DİZİSİ olarak yazılır (`\u0000`),
-  // ham bayt olarak değil — ham bir NUL kaynakta görünmez ve kopyalanırken
-  // sessizce boşluğa dönüşür.
+  // Fields are joined with NUL, and the separator is written as an ESCAPE SEQUENCE (`\u0000`),
+  // not as a raw byte — a raw NUL is invisible in the source and silently turns
+  // into a space when the file is copied around.
   //
-  // Boşluk ayırıcı olamaz: `excerpt` zaten boşluğa normalize ediliyor ve dosya
-  // yolları boşluk içerebilir, yani `ruleId='a', file='b c'` ile
-  // `ruleId='a b', file='c'` aynı diziyi üretir ve iki farklı bulgu tek parmak
-  // izinde çakışır. NUL hiçbir alanda görünemez, çakışmayı yapısal olarak keser.
+  // A space cannot be the separator: `excerpt` is already normalised to spaces
+  // and file paths may contain spaces, so `ruleId='a', file='b c'` and
+  // `ruleId='a b', file='c'` would produce the same string and two different
+  // findings would collide on one fingerprint. NUL can appear in none of the
+  // fields, which rules the collision out structurally.
   const normalised = [
     input.ruleId,
     input.file,
