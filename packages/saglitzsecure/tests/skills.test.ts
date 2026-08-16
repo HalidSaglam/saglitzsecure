@@ -20,11 +20,11 @@ function skillFiles(): Array<{ name: string; text: string }> {
 }
 
 /**
- * `apple/` iki ad uzayında birden geçer: kural kimlikleri (`apple/ats-arbitrary-loads`)
- * ve bilgi bölümleri (`apple/ats-and-networking`). Bu yüzden aşağıdaki iki test tek bir
- * ölçüte dayanır: bir kimlik ya kural kaydında ya bilgi tabanında GERÇEKTEN vardır.
- * Yanlış yazılmış bir kimlik ikisinde de bulunmaz, yani testin sıkılığı kaybolmaz;
- * kaybolan yalnızca, meşru bir bilgi bölümünü "olmayan kural" sayan yanlış alarmdır.
+ * `apple/` occurs in two namespaces at once: rule ids (`apple/ats-arbitrary-loads`) and
+ * knowledge sections (`apple/ats-and-networking`). So the two tests below rest on a single
+ * criterion: an id REALLY exists either in the rule registry or in the knowledge base. A
+ * misspelled id is in neither, so the tests lose no strictness; what is lost is only the
+ * false alarm that counted a legitimate knowledge section as a "non-existent rule".
  */
 function knownIds(docs: ReadonlyMap<string, unknown>): Set<string> {
   return new Set([...allRules.map((r) => r.id), ...docs.keys()]);
@@ -51,7 +51,7 @@ describe('skills', () => {
       const mentioned = skill.text.match(/`([a-z_]+)`/g) ?? [];
       for (const raw of mentioned) {
         const name = raw.replaceAll('`', '');
-        // Yalnızca araç adına benzeyenleri denetle: snake_case ve alt çizgi içeren.
+        // Only check things shaped like a tool name: snake_case, containing an underscore.
         if (!name.includes('_')) continue;
         expect(known.has(name), `${skill.name} → ${name}`).toBe(true);
       }
@@ -82,11 +82,12 @@ describe('skills', () => {
     }
   });
 
-  // `deep_review_protocol` alan adları (`authz`, `tenant`, `business-logic`, `session`) hiçbir
-  // mevcut denetimden geçmiyordu: araç-adı denetimi `includes('_')` şartı yüzünden bunları
-  // eliyor, kural/bilgi denetimleri ise `/`'lı ya da önekli kimlikler arıyor. Bu yüzden ayrı
-  // bir denetim gerekir: `deep_review_protocol`'ün geçtiği paragraftaki alan-biçimli (küçük
-  // harf, tireli, alt çizgisiz) backtick'li her belirteç `REVIEW_AREAS`'ta olmalıdır.
+  // The `deep_review_protocol` area names (`authz`, `tenant`, `business-logic`, `session`)
+  // passed through none of the existing checks: the tool-name check filters them out via its
+  // `includes('_')` condition, and the rule/knowledge checks look for ids with a `/` or a
+  // prefix. So a separate check is needed: every backticked, area-shaped token (lower case,
+  // hyphenated, no underscore) in a paragraph mentioning `deep_review_protocol` must be in
+  // `REVIEW_AREAS`.
   it('references only deep_review_protocol area names that exist', () => {
     const known = new Set<string>(REVIEW_AREAS);
     const areaShaped = /`([a-z]+(?:-[a-z]+)*)`/g;
@@ -101,9 +102,33 @@ describe('skills', () => {
     }
   });
 
+  // These two assertions pin the two RULES the audit skill exists to enforce, not their exact
+  // wording: a finding may not be claimed without evidence, and the coverage statement is
+  // reported on every run. Both are looked for inside the prohibitions section, where the
+  // skill states them as bans — merely mentioning "evidence" or "coverage" somewhere in the
+  // prose would not satisfy them.
+  //
+  // The tolerance the alternatives buy is REAL but BOUNDED, and it is worth stating exactly,
+  // because "a rewrite can rephrase freely" is not true. Each pattern accepts two grammatical
+  // shapes of the same ban:
+  //   * the noun-first form  — "No claim without evidence", "The coverage statement is never
+  //     omitted";
+  //   * the verb-first form  — "Never claim a finding without evidence", "Never omit the
+  //     coverage statement".
+  // A rewrite staying inside those two shapes (with the listed verb synonyms) passes. A rewrite
+  // that changes the SHAPE further — an entirely different construction such as "Evidence is a
+  // precondition for every finding", or one that puts a sentence-ending period between the verb
+  // and its object — fails, and that failure is a prompt to update this test deliberately, not
+  // a bug. Deleting the ban always fails.
   it('makes the evidence rule and the coverage statement mandatory in the audit skill', () => {
     const audit = skillFiles().find((s) => s.name === 'security-audit')!;
-    expect(audit.text).toContain('kanıt');
-    expect(audit.text).toContain('kapsama beyanı');
+    expect(audit.text).toContain('## Prohibitions');
+    const bans = audit.text.slice(audit.text.indexOf('## Prohibitions'));
+    expect(bans).toMatch(
+      /\b(?:no (?:claim|finding)|never (?:claim|claimed|report|reported))\b[^.\n]*\bwithout evidence\b/i,
+    );
+    expect(bans).toMatch(
+      /\b(?:coverage statement is never (?:skipped|omitted|dropped|left out)|never (?:skip|omit|drop|leave out)\b[^.\n]*\bcoverage statement)\b/i,
+    );
   });
 });

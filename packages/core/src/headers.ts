@@ -17,7 +17,7 @@ export type HeaderSource =
 
 export interface HeaderHit {
   name: HeaderName;
-  /** Okunamayan değerler için tanımsız — helmet gibi kaynaklar header'ı beyan eder ama değerini vermez. */
+  /** Undefined when the value cannot be read — sources like helmet declare the header without giving its value. */
   value?: string;
   file: string;
   line: number;
@@ -31,15 +31,15 @@ export function parseCsp(value: string): Map<string, string[]> {
     const name = tokens.shift();
     if (name === undefined) continue;
     const key = name.toLowerCase();
-    // CSP'de bir yönerge tekrarlanırsa tarayıcı İLKİNİ uygular, sonrakileri
-    // yok sayar. Son yazanı kazanan yapmak, gerçekte uygulanan politikanın
-    // tersini değerlendirmek demektir.
+    // If a directive is repeated in a CSP, the browser enforces the FIRST one
+    // and ignores the rest. Letting the last writer win would mean evaluating
+    // the opposite of the policy that is actually enforced.
     if (!out.has(key)) out.set(key, tokens);
   }
   return out;
 }
 
-/** CSP'de bir yönerge yoksa `default-src` devreye girer; kural bunu bilmek zorundadır. */
+/** When a CSP directive is absent, `default-src` takes over; a rule has to know that. */
 export function effectiveDirective(
   csp: ReadonlyMap<string, string[]>,
   name: string,
@@ -58,11 +58,11 @@ function sourceOf(path: string): HeaderSource {
 }
 
 /**
- * Bir header adının değerini, adın hemen ardındaki metinden okur. Tırnaklı
- * dört biçim `after` penceresine karşı denenir; tırnaksız `_headers` biçimi
- * ayrıca satırın tamamına (`restOfLine`) karşı denenir çünkü sabit 600
- * karakterlik pencere uzun, çok kaynaklı CSP değerlerini sessizce keser.
- * Hepsi metin düzeyindedir — hiçbir yapılandırma dosyası çalıştırılmaz
+ * Reads a header's value from the text immediately following its name. The four
+ * quoted forms are tried against the `after` window; the unquoted `_headers`
+ * form is additionally tried against the whole line (`restOfLine`), because the
+ * fixed 600-character window silently truncates long, multi-source CSP values.
+ * All of this is at the text level — no configuration file is ever executed
  * (spec §6.1).
  */
 const QUOTED_VALUE_PATTERNS: readonly RegExp[] = [
@@ -77,15 +77,15 @@ const BARE_VALUE_PATTERN = /^\s*:[ \t]*([^\r\n]+)/;          // X: v      (_head
 const NAME_BOUNDARY = /[A-Za-z0-9-]/;
 
 /**
- * Bir header adı, yalnızca bildirimin geçebileceği yerde sayılmalıdır — değerin
- * geçtiği yerde değil. Aksi hâlde bir CSP değerinin içindeki
- * `report-uri /x-frame-options` metni, X-Frame-Options'ı "tanımlı ama
- * okunamıyor" diye kaydettirir; Task 8 bunu meşru helmet durumuyla
- * karıştırıp gerçekten eksik olan korumayı sessizce geçer.
+ * A header name should only count where a declaration can occur — not where a
+ * value occurs. Otherwise the text `report-uri /x-frame-options` inside a CSP
+ * value records X-Frame-Options as "declared but unreadable"; Task 8 then
+ * confuses that with the legitimate helmet case and silently passes over a
+ * protection that is genuinely missing.
  *
- * Ad, önünde bir bildirim sınırı (satır başı, `(`, `,`, `{`, `[`, `:`, `;`)
- * ve ardında bir değer başlatıcı (`,`, `:`, `=`, `)`) olduğunda sayılır;
- * her iki tarafta tek bir tırnak atlanabilir.
+ * A name counts when it is preceded by a declaration boundary (start of line,
+ * `(`, `,`, `{`, `[`, `:`, `;`) and followed by a value introducer (`,`, `:`,
+ * `=`, `)`); a single quote character may be skipped on either side.
  */
 const DECLARATION_BEFORE = /(?:^|[(,{\[:;\n])\s*["'`]?\s*$/;
 const VALUE_INTRODUCER_AFTER = /^["'`]?\s*[,:=)]/;
@@ -97,9 +97,10 @@ function readValue(after: string, restOfLine: string): string | undefined {
     const captured = match[2] ?? match[1];
     if (captured === undefined) continue;
     const value = captured.trim();
-    // Çözülmemiş şablon değişkeni taşıyan bir değer, tarayıcının göreceği değer
-    // değildir. `undefined` dönmek — "tanımlı ama okunamıyor" — burada dürüst
-    // olan tek cevaptır; uydurulmuş bir dize rapora gerçek politikaymış gibi girer.
+    // A value carrying an unresolved template variable is not the value the
+    // browser will see. Returning `undefined` — "declared but unreadable" — is
+    // the only honest answer here; a made-up string would enter the report
+    // looking like the real policy.
     if (value.includes('${')) return undefined;
     if (value !== '') return value;
   }
@@ -117,19 +118,19 @@ function readValue(after: string, restOfLine: string): string | undefined {
 
 const HELMET_CALL = /\bhelmet\s*\(/;
 
-/** Gerçek bir projede `helmet` her zaman bir yerden gelir; gelmiyorsa bu çağrı o kütüphane değildir. */
+/** In a real project `helmet` always comes from somewhere; if it does not, this call is not that library. */
 const HELMET_IMPORT = /(?:from\s+['"]helmet['"]|require\(\s*['"]helmet['"]\s*\))/;
 
 /**
- * Aynı dosyada `helmet` adında yerel bir tanım varsa çağrı onu gölgeler.
- * `const helmet = require('helmet')` bu kuralın istisnasıdır: sağ taraf npm
- * paketini içe aktarıyor, yerel bir adlandırma değil — negatif ileriye bakış
- * bunu eler.
+ * If the same file declares something locally named `helmet`, the call refers to
+ * that instead. `const helmet = require('helmet')` is the exception: the
+ * right-hand side imports the npm package rather than naming something local —
+ * the negative lookahead excludes it.
  */
 const HELMET_LOCAL_DECLARATION =
   /\b(?:function\s+helmet\s*\(|(?:const|let|var)\s+helmet\s*=(?!\s*require\(\s*['"]helmet['"]\s*\)))/;
 
-/** helmet'in varsayılan olarak yerleştirdiği header'lar. Değerleri okunamaz. */
+/** The headers helmet sets by default. Their values cannot be read. */
 const HELMET_DEFAULTS: readonly HeaderName[] = [
   'content-security-policy',
   'strict-transport-security',
@@ -143,15 +144,15 @@ export function extractHeaders(files: readonly ScannedFile[]): Map<HeaderName, H
 
   function record(hit: HeaderHit): void {
     const existing = hits.get(hit.name);
-    // Değeri olan tespit, değeri olmayana her zaman tercih edilir. İki değerli
-    // tespit arasında SONUNCUSU kazanır: `setHeader` semantiği budur ve
-    // yapılandırma dizilerinde de sonraki giriş öncekini ezer.
+    // A hit that has a value always beats one that does not. Between two hits
+    // that both have values, the LAST one wins: that is `setHeader` semantics,
+    // and in configuration arrays a later entry also overrides an earlier one.
     if (existing === undefined || hit.value !== undefined) hits.set(hit.name, hit);
   }
 
   for (const file of files) {
-    // Markdown ve benzeri düzyazı dosyaları yapılandırma değildir; içlerinde
-    // geçen header adı bir beyan değil, bir cümledir.
+    // Markdown and similar prose files are not configuration; a header name
+    // occurring inside one is part of a sentence, not a declaration.
     if (/\.(md|mdx|txt)$/i.test(file.path)) continue;
 
     const lower = file.source.toLowerCase();
@@ -167,7 +168,7 @@ export function extractHeaders(files: readonly ScannedFile[]): Map<HeaderName, H
         const beforeChar = file.source[index - 1];
         const afterChar = file.source[index + name.length];
         if (beforeChar !== undefined && NAME_BOUNDARY.test(beforeChar)) continue;
-        // `Content-Security-Policy-Report-Only` uygulayıcı header değildir.
+        // `Content-Security-Policy-Report-Only` is not an enforcing header.
         if (afterChar !== undefined && NAME_BOUNDARY.test(afterChar)) continue;
 
         const before = file.source.slice(Math.max(0, index - 40), index);

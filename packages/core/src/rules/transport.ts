@@ -4,11 +4,11 @@ import { evidenceAt } from '../text.js';
 const HTTP_URL = /\bhttp:\/\/([A-Za-z0-9.-]+(?::\d+)?)/gi;
 
 /**
- * `http://` her geçtiği yerde bir güvenlik açığı değildir. XML ad alanları
- * (`xmlns`), DTD tanımlayıcıları ve şema konumları *tanımlayıcıdır*: hiçbir
- * zaman getirilmezler, HTTPS'e çevrilmeleri de spesifikasyonu bozar. Bunları
- * bildirmek her SVG içeren projeye onlarca yanlış bulgu üretir ve raporun
- * geri kalanını okunmaz kılar.
+ * `http://` is not a vulnerability everywhere it appears. XML namespaces
+ * (`xmlns`), DTD identifiers and schema locations are *identifiers*: they are
+ * never fetched, and switching them to HTTPS breaks the specification.
+ * Reporting them would produce dozens of false findings in every project that
+ * contains an SVG and make the rest of the report unreadable.
  */
 const IDENTIFIER_HOSTS = [
   'www.w3.org', 'www.apple.com', 'schemas.microsoft.com', 'schemas.xmlsoap.org',
@@ -26,7 +26,7 @@ function isIdentifierOnly(host: string): boolean {
 
 const httpUrlInSource: Rule = {
   id: 'transport/http-url-in-source',
-  title: 'Kaynakta şifrelenmemiş HTTP adresi',
+  title: 'Unencrypted HTTP address in source',
   scope: 'shared',
   requires: ['text'],
   knowledgeId: 'doctrine/transport-security',
@@ -52,17 +52,18 @@ const httpUrlInSource: Rule = {
           severity: 'medium',
           confidence: 'firm',
           evidence: [evidenceAt(file.path, file.source, match.index,
-            `\`${host}\` adresine şifrelenmemiş bağlantı kuruluyor.`)],
+            `An unencrypted connection is made to \`${host}\`.`)],
           cwe: httpUrlInSource.cwe,
           asvs: httpUrlInSource.asvs,
           knowledgeId: httpUrlInSource.knowledgeId,
           remediationHint:
-            'Adresi `https://` yapın. Hedef sunucu HTTPS sunmuyorsa, aradaki her ağ düğümü ' +
-            'trafiği okuyabilir ve değiştirebilir — bu bir yapılandırma tercihi değil, bir ' +
-            'güven sınırıdır. Apple platformlarında ATS zaten engelleyecektir.',
+            'Change the address to `https://`. If the target server does not offer HTTPS, ' +
+            'every network hop in between can read and modify the traffic — this is a trust ' +
+            'boundary, not a configuration preference. On Apple platforms ATS will block it ' +
+            'anyway.',
           scope: 'shared',
           limitations: [
-            'Bu adresin gerçekten çağrılıp çağrılmadığı statik olarak doğrulanamaz; yalnızca kaynakta geçtiği görülmüştür.',
+            'Whether this address is actually requested cannot be verified statically; it was only seen to occur in the source.',
           ],
         });
       }

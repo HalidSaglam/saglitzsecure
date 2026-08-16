@@ -1,85 +1,87 @@
 ---
 name: secure-by-default
-description: Kullanıcı yeni bir özellik yazarken — oturum açma akışı, API uç noktası, dosya yükleme, çerez yönetimi, Keychain kullanımı, dış servis çağrısı — hangi güvenli varsayılanların baştan uygulanacağını belirlemek için kullanılır. Denetim değil, önleme; kod yazılmadan önce devreye girer.
+description: Use while the user is writing a new feature — a login flow, an API endpoint, a file upload, cookie handling, Keychain use, a call to an external service — to settle which secure defaults go in from the start. Prevention, not audit; it comes in before the code is written.
 ---
 
-# Güvenli varsayılanlar
+# Secure defaults
 
-Bu skill kod **yazılmadan önce** devreye girer. Yazılmış kodu denetlemek için değil, doğru
-varsayılanı ilk seferde koymak içindir: sonradan düzeltilen bir güvenlik kararı, çoktan
-üretime çıkmış bir sürümü de beraberinde getirir.
+This skill comes in **before** the code is written. It is not for auditing code that already
+exists but for putting the right default in place the first time: a security decision fixed
+afterwards drags a release that already shipped along with it.
 
-**Tetikleyen anlar** — kullanıcı bunlardan birine başladığında, kod yazmaya başlamadan önce
-1. adımı uygula: oturum açma/çıkma akışı, parola veya token doğrulama, yeni bir API uç
-noktası, çerez veya oturum saklama, dosya yükleme, dış servise giden istek, webhook alma,
-API anahtarı veya ortam değişkeni ekleme, yeni bağımlılık kurma, tarayıcıdan çağrılan bir
-uç noktaya CORS açma, sayfa şablonu veya script yükleme, iOS/macOS ağ çağrısı, Keychain
-kullanımı, kamera/konum/mikrofon/kişiler/Face ID erişimi.
+**Trigger moments** — when the user starts any of these, apply step 1 before they start writing
+code: a login/logout flow, password or token verification, a new API endpoint, storing cookies or
+sessions, a file upload, a request going out to an external service, receiving a webhook, adding
+an API key or environment variable, installing a new dependency, opening CORS on an endpoint
+called from the browser, loading a page template or a script, an iOS/macOS network call, Keychain
+use, access to the camera/location/microphone/contacts/Face ID.
 
-## 1. Konuyu bilgi tabanına bağla
+## 1. Tie the topic to the knowledge base
 
-Kod önermeden önce `security_guide` çağır. `topic` alanına kullanıcının yaptığı işi tarif
-eden kısa bir ifade ver (örneğin "çerez", "CORS", "API anahtarı"). Dönen bölüm tarihlidir ve
-birincil kaynak taşır; tavsiye oradan alınır, hafızadan değil.
+Call `security_guide` before you suggest any code. Give `topic` a short phrase describing what
+the user is doing (for example "cookie", "CORS", "API key"). The section it returns is dated and
+carries primary sources; the advice comes from there, not from memory.
 
-Dönen `matches` listesindeki `id` alanını aşağıdaki tabloyla karşılaştır. Beklediğin bölüm
-dönmediyse konuyu daha dar bir kelimeyle yeniden sor; yine dönmüyorsa 2. adım geçerlidir.
+Compare the `id` field of the returned `matches` list against the table below. If the section you
+expected did not come back, ask again with a narrower word; if it still does not come back, step
+2 applies.
 
-## 2. Konu kapsanmıyorsa uydurma
+## 2. If the topic is not covered, do not invent
 
-`security_guide` "bu konu bilgi tabanında henüz kapsamda değil" dediğinde (ya da `matches`
-boş döndüğünde) cevabın da bunu söyler:
+When `security_guide` says the topic is not in scope in the knowledge base yet (or `matches`
+comes back empty), your answer says so too:
 
-> Bu konu bu aracın bilgi tabanında kapsanmıyor. Aşağıdakiler genel ilkelerdir, tarihli bir
-> kaynağa dayanmaz — kritik bir karar veriyorsanız birincil kaynaktan doğrulayın.
+> This topic is not covered in this tool's knowledge base. What follows are general principles
+> and does not rest on a dated source — if you are making a critical decision, verify it against
+> a primary source.
 
-Ardından yalnızca genel ilkelerle sınırlı kal: en az yetki, varsayılan olarak reddet, girdiyi
-sınırda doğrula, sırrı koddan ayır, taşımayı şifrele. Sürüm numarası, yapılandırma anahtarı,
-başlık adı, algoritma parametresi gibi **somut ayrıntıları uydurma**. Bir güvenlik aracında
-makul görünen yanlış tavsiye, hiç tavsiye vermemekten kesinlikle daha kötüdür: kullanıcı ona
-güvenip konuyu kapatır ve bir daha açmaz.
+Then stay strictly within general principles: least privilege, deny by default, validate input at
+the boundary, keep secrets out of the code, encrypt data in transit. Do **not invent concrete
+details** such as version numbers, configuration keys, header names or algorithm parameters. In a
+security tool, plausible-looking wrong advice is decidedly worse than no advice at all: the user
+trusts it, closes the topic and never opens it again.
 
-Aracın kapsamadığı ama sık gelen konular (kimlik doğrulama protokolleri, şifreleme algoritma
-seçimi, hız sınırlama, dosya yükleme doğrulaması) bu kuralın en çok geçerli olduğu yerlerdir.
+The topics the tool does not cover but that come up often (authentication protocols, choosing an
+encryption algorithm, rate limiting, upload validation) are where this rule matters most.
 
-## 3. Yazılan kodu hemen doğrula
+## 3. Verify the code you wrote, immediately
 
-Özellik yazıldıktan sonra `scan_project` çalıştır ve yeni kodun kural ihlali üretmediğini
-göster. "Rehbere uydum" bir doğrulama değildir; rapor doğrulamadır.
+Once the feature is written, run `scan_project` and show that the new code produces no rule
+violations. "I followed the guide" is not a verification; the report is the verification.
 
-Tarama bulgu ürettiyse, kodu bırakıp devam etme: bulguyu düzelt ve yeniden tara. Tarama
-temiz döndüyse bile kapsamı olduğu gibi aktar — `coverage` alanı bu koşuda hangi kuralların
-çalışmadığını söyler ve çalışmamış bir kural "geçti" demek değildir.
+If the scan produced findings, do not leave the code and move on: fix the finding and scan again.
+Even if the scan came back clean, pass the coverage on as it is — the `coverage` field says which
+rules did not run in this pass, and a rule that did not run does not mean "passed".
 
-## Konu → okunacak bilgi bölümü
+## Topic → knowledge section to read
 
-| Kullanıcı ne yazıyor | Okunacak bölüm |
+| What the user is writing | Section to read |
 |---|---|
-| API anahtarı, dış servis kimlik bilgisi, ortam değişkeni | `doctrine/secrets-management` |
-| Oturum, çerez, giriş/çıkış akışı | `doctrine/session-and-cookies` |
-| Dış servis çağrısı, webhook, üçüncü taraf API | `doctrine/transport-security` |
-| Tarayıcıdan çağrılan API, farklı origin | `web/cors-and-cross-origin` |
-| Sayfa şablonu, script yükleme, gömülü içerik | `web/security-headers-csp` |
-| Yeni bağımlılık, paket kurulumu | `doctrine/supply-chain` |
-| iOS/macOS ağ çağrısı | `apple/ats-and-networking` |
-| Kamera, konum, mikrofon, kişiler, Face ID erişimi | `apple/privacy-manifest-and-permissions` |
+| API key, external service credential, environment variable | `doctrine/secrets-management` |
+| Session, cookie, login/logout flow | `doctrine/session-and-cookies` |
+| Call to an external service, webhook, third-party API | `doctrine/transport-security` |
+| API called from the browser, a different origin | `web/cors-and-cross-origin` |
+| Page template, script loading, embedded content | `web/security-headers-csp` |
+| New dependency, package install | `doctrine/supply-chain` |
+| iOS/macOS network call | `apple/ats-and-networking` |
+| Camera, location, microphone, contacts, Face ID access | `apple/privacy-manifest-and-permissions` |
 
-Tabloda karşılığı olmayan bir konu, kapsanmayan konudur; 2. adım uygulanır.
+A topic with no entry in the table is an uncovered topic; step 2 applies.
 
-## Bir bölümün neden karşılığı olduğunu görmek istersen
+## If you want to see why a section has a counterpart
 
-Bir bölümün hangi kuralı beslediğini merak eden kullanıcıya `explain_finding` ile cevap
-verilebilir: örneğin `doctrine/secrets-management` bölümü `secret/hardcoded-api-key`
-kuralının dayanağıdır, `web/cors-and-cross-origin` ise
-`config/cors-wildcard-with-credentials` kuralının. Böylece "bu tavsiyeye uymazsam ne olur"
-sorusunun cevabı, taramada karşına çıkacak bulgunun ta kendisi olur.
+A user curious about which rule a section feeds can be answered with `explain_finding`: the
+`doctrine/secrets-management` section, for instance, is the ground for the
+`secret/hardcoded-api-key` rule, and `web/cors-and-cross-origin` for the
+`config/cors-wildcard-with-credentials` rule. That way the answer to "what happens if I ignore
+this advice" is the very finding that will show up in the scan.
 
-## Yasaklar
+## Prohibitions
 
-- **Rehber okumadan güvenlik kodu önerme.** Tablodaki bir konuya dokunuyorsan önce
-  `security_guide`.
-- **Kapsanmayan konuda somut ayrıntı üretme.** Kaynağı olmayan bir yapılandırma satırı
-  yazma.
-- **Doğrulamayı atlama.** Kod yazıldı ve taranmadıysa iş bitmemiştir.
-- **Güvenli varsayılanı "sonra ekleriz" diye erteleme.** Çerezin bayrakları, isteğin şeması,
-  sırrın konumu ilk yazımda belirlenir.
+- **Never suggest security code without reading the guide.** If you are touching a topic in the
+  table, `security_guide` comes first.
+- **Never produce a concrete detail on an uncovered topic.** Do not write a configuration line
+  that has no source.
+- **Never skip the verification.** If code was written and not scanned, the job is not done.
+- **Never defer a secure default with "we will add that later".** A cookie's flags, a request's
+  schema and a secret's location are settled in the first draft.

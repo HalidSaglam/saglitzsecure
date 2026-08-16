@@ -1,10 +1,10 @@
 ---
 id: doctrine/session-and-cookies
-title: Oturum yönetimi ve çerez bayrakları
+title: Session management and cookie flags
 updated: 2026-08-14
 confidence: evolving
 sources:
-  - title: "IETF draft-ietf-httpbis-rfc6265bis — Cookies: HTTP State Management Mechanism (RFC 6265'in yerini alacak taslak)"
+  - title: "IETF draft-ietf-httpbis-rfc6265bis — Cookies: HTTP State Management Mechanism (the draft that will replace RFC 6265)"
     url: https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/
     checked: 2026-08-14
   - title: "OWASP Cheat Sheet Series — Session Management Cheat Sheet"
@@ -18,35 +18,35 @@ sources:
     checked: 2026-08-14
 ---
 
-## Kısa cevap
+## Short answer
 
-Oturum çerezi üç bayrağı birlikte taşır: `HttpOnly`, `Secure` ve `SameSite=Lax` (gerekiyorsa `Strict`). `SameSite=None` yalnızca çerez gerçekten üçüncü taraf bağlamda gerekiyorsa ve yalnızca `Secure` ile birlikte kullanılır. Oturum kimliği **girişte yenilenir** ve **çıkışta sunucu tarafında geçersiz kılınır**; çerezi silmek oturumu kapatmaz.
+A session cookie carries three flags together: `HttpOnly`, `Secure` and `SameSite=Lax` (or `Strict` if needed). `SameSite=None` is used only when the cookie really is needed in a third-party context, and only together with `Secure`. The session id is **regenerated at login** and **invalidated server-side at logout**; deleting the cookie does not end the session.
 
-## Neden önemli
+## Why it matters
 
-Her bayrağın engellediği ayrı bir olay vardır; üçünü tek bir "iyi uygulama" başlığı altında toplamak hangisinin ne yaptığını gizler.
+Each flag prevents a different event; collecting all three under a single "best practice" heading hides which one does what.
 
-**`HttpOnly` yoksa — XSS oturumu kalıcı hâle getirir.** Bir yorum alanından enjekte edilen script `document.cookie` değerini okuyup dışarı gönderir. Saldırgan artık kullanıcının parolasını bilmeden, hatta kullanıcı siteyi kapattıktan sonra bile o oturumu kendi tarayıcısına yükleyip kullanabilir. `HttpOnly` ile çerez JavaScript'ten görünmez; XSS hâlâ kullanıcı adına istek atabilir ama oturumu **taşıyamaz** — saldırı, kurbanın sekmesi açık kaldığı süreyle sınırlanır.
+**Without `HttpOnly` — XSS makes the session permanent.** A script injected through a comment field reads `document.cookie` and sends it away. The attacker can now load that session into their own browser and use it without knowing the user's password — even after the user has closed the site. With `HttpOnly` the cookie is invisible to JavaScript; XSS can still make requests on the user's behalf but it cannot **carry the session away** — the attack is limited to as long as the victim's tab stays open.
 
-**`Secure` yoksa — tek bir düz HTTP isteği yeter.** Kullanıcı halka açık bir Wi-Fi'da adres çubuğuna `site.example` yazar. Tarayıcı önce `http://` dener, ve o istekte çerezi **gönderir**. Site anında HTTPS'e yönlendirse bile geç kalmıştır: çerez düz metin olarak ağa çıkmıştır. Saldırganın sadece dinlemesi yeterlidir. HTTPS'e yönlendirme bu deliği kapatmaz; kapatan şey `Secure` bayrağı ve HSTS'tir.
+**Without `Secure` — a single plain HTTP request is enough.** The user types `site.example` into the address bar on public Wi-Fi. The browser tries `http://` first, and it **sends the cookie** on that request. Even if the site redirects to HTTPS immediately, it is too late: the cookie has already gone out over the network in plain text. The attacker only has to listen. Redirecting to HTTPS does not close this hole; what closes it is the `Secure` flag and HSTS.
 
-**`SameSite` yoksa — CSRF.** Saldırgan kendi sayfasına şunu koyar:
+**Without `SameSite` — CSRF.** The attacker puts this on their own page:
 
 ```html
-<form action="https://banka.example/transfer" method="POST" id="f">
-  <input type="hidden" name="alici" value="saldirgan">
-  <input type="hidden" name="tutar" value="5000">
+<form action="https://bank.example/transfer" method="POST" id="f">
+  <input type="hidden" name="recipient" value="attacker">
+  <input type="hidden" name="amount" value="5000">
 </form>
 <script>document.getElementById('f').submit()</script>
 ```
 
-Kurban o sayfayı açtığı anda tarayıcı isteği gönderir ve — `SameSite` yoksa — oturum çerezini de ekler. Sunucu isteği geçerli sayar; çünkü gerçekten geçerli bir oturumdan gelmektedir. `SameSite=Lax` varsayılanı, çerezin siteler arası `POST` isteklerine eklenmesini engeller ve bu senaryoyu kapatır.
+The moment the victim opens that page the browser sends the request and — without `SameSite` — attaches the session cookie too. The server treats the request as valid, because it really does come from a valid session. The `SameSite=Lax` default prevents the cookie from being attached to cross-site `POST` requests and closes this scenario.
 
-**Oturum kimliği girişte yenilenmezse — session fixation.** Saldırgan siteye girmemiş bir kullanıcıya bilinen bir oturum kimliği yerleştirir (örneğin bir bağlantı veya alt alan adı üzerinden). Kullanıcı o kimlikle giriş yapar; sunucu aynı kimliği yetkili hâle getirir. Saldırgan zaten o kimliği bildiği için artık kullanıcının hesabındadır.
+**Without regenerating the session id at login — session fixation.** The attacker plants a known session id on a user who has not yet signed in (through a link or a subdomain, for example). The user logs in with that id; the server makes that same id an authenticated one. Since the attacker already knows the id, they are now inside the user's account.
 
-## Doğru yapılandırma
+## Correct configuration
 
-Express / Node — çerezi doğrudan ayarlarken:
+Express / Node — setting the cookie directly:
 
 ```ts
 res.cookie('session', sessionId, {
@@ -54,11 +54,11 @@ res.cookie('session', sessionId, {
   secure: true,
   sameSite: 'lax',
   path: '/',
-  maxAge: 1000 * 60 * 60 * 8, // 8 saat
+  maxAge: 1000 * 60 * 60 * 8, // 8 hours
 });
 ```
 
-Next.js — sunucu tarafı çerez API'si:
+Next.js — the server-side cookie API:
 
 ```ts
 import { cookies } from 'next/headers';
@@ -73,72 +73,72 @@ store.set('session', sessionId, {
 });
 ```
 
-Ham `Set-Cookie` başlığının gitmesi gereken hâli:
+What the raw `Set-Cookie` header should look like on the wire:
 
 ```http
 Set-Cookie: session=…; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Lax
 ```
 
-Giriş akışı — eski oturum kimliği yetkilendirme öncesinde atılır:
+The login flow — the old session id is discarded before authorization happens:
 
 ```ts
 import { randomBytes } from 'node:crypto';
 
-/** 32 bayt = 256 bit entropi. OWASP'ın tabanı 64 bittir; burada fazlasının maliyeti yok.
- *  Not: `crypto.randomUUID()` 128 bitlik bir değerdir ama 6 biti sürüm/varyant
- *  işaretidir, yani 122 bit rastgelelik taşır — yine tabanın çok üstünde, ama
- *  "128 bit" demek yanlış olur. */
-function yeniOturumKimligi(): string {
+/** 32 bytes = 256 bits of entropy. OWASP's floor is 64 bits; more costs nothing here.
+ *  Note: `crypto.randomUUID()` is a 128-bit value, but 6 of those bits are the
+ *  version/variant markers, so it carries 122 bits of randomness — still far above
+ *  the floor, but calling it "128 bits" would be wrong. */
+function newSessionId(): string {
   return randomBytes(32).toString('base64url');
 }
 
-/** `oncekiOturumKimligi`, giriş isteğiyle gelen çerezden okunur; yoksa undefined. */
-export async function login(user: User, oncekiOturumKimligi: string | undefined) {
-  // Fixation'a karşı: giriş öncesinde taşınan kimlik, yetkilendirilmeden önce ölür.
-  if (oncekiOturumKimligi !== undefined) {
-    await sessionStore.destroy(oncekiOturumKimligi);
+/** `previousSessionId` is read from the cookie sent with the login request; undefined if absent. */
+export async function login(user: User, previousSessionId: string | undefined) {
+  // Against fixation: an id carried in from before login dies before it is authorized.
+  if (previousSessionId !== undefined) {
+    await sessionStore.destroy(previousSessionId);
   }
-  const sessionId = yeniOturumKimligi();
+  const sessionId = newSessionId();
   await sessionStore.create(sessionId, { userId: user.id, createdAt: Date.now() });
   setSessionCookie(sessionId);
 }
 
 export async function logout(sessionId: string) {
-  await sessionStore.destroy(sessionId);          // sunucu tarafında geçersiz kılma
-  clearSessionCookie();                           // çerezi silmek TEK BAŞINA yetmez
+  await sessionStore.destroy(sessionId);          // server-side invalidation
+  clearSessionCookie();                           // deleting the cookie is NOT enough on its own
 }
 ```
 
-Üçüncü taraf bağlam gerçekten gerekiyorsa (gömülü bir widget, farklı alan adındaki bir SSO), tek doğru biçim şudur — `None` her zaman `Secure` ile gelir:
+If a third-party context really is required (an embedded widget, an SSO on a different domain), there is only one correct form — `None` always comes with `Secure`:
 
 ```http
 Set-Cookie: session=…; Path=/; HttpOnly; Secure; SameSite=None
 ```
 
-## Sık yapılan hatalar
+## Common mistakes
 
-- **`secure: true`'yu geliştirme ortamı bozuluyor diye tamamen kaldırmak.** Ortama göre koşullamak (`process.env.NODE_ENV === 'production'`) doğru yaklaşımdır; bayrağı kodun tamamından silmek üretimi de savunmasız bırakır.
-- **`SameSite=None` yazıp `Secure` eklememek.** Modern tarayıcılar bu çerezi tamamen **reddeder**. Sonuç bir güvenlik açığı değil, sessiz bir işlev kaybıdır: oturum hiç kurulmaz ve sebep genelde saatlerce aranır.
-- **`SameSite=Strict`'i her yerde kullanmak.** Kullanıcı başka bir siteden gelen bağlantıyla girdiğinde çerez gönderilmez ve oturum açıkken bile çıkış yapmış görünür. Oturum çerezi için `Lax` genelde doğru dengedir; `Strict` yalnızca yüksek riskli işlemler için ikinci bir çereze uygulanır.
-- **Çıkışta yalnızca çerezi silmek.** Çerezi silmek istemcideki kopyayı kaldırır; oturum kimliği sunucuda hâlâ geçerlidir. Kimliği daha önce kopyalamış bir saldırgan (veya paylaşılan bir bilgisayardaki bir sonraki kullanıcı) onu kullanmaya devam eder.
-- **JWT'yi `localStorage`'da tutup "çerez sorunumuz yok" demek.** `localStorage` JavaScript'e tamamen açıktır; bu, `HttpOnly`'nin engellediği tam olarak o senaryodur. CSRF'den kaçarken XSS'e karşı korumasız kalmak bir takas değil, bir gerilemedir.
-- **Oturum süresi tanımlamamak.** Süresiz bir oturum, bir kez çalınan kimliğin süresiz geçerli olması demektir. Mutlak süre (absolute timeout) ve hareketsizlik süresi (idle timeout) birlikte tanımlanmalıdır.
+- **Removing `secure: true` entirely because it breaks the development environment.** Making it conditional on the environment (`process.env.NODE_ENV === 'production'`) is the right approach; deleting the flag from the code altogether leaves production exposed too.
+- **Writing `SameSite=None` and not adding `Secure`.** Modern browsers **reject** such a cookie outright. The result is not a vulnerability but a silent loss of functionality: the session is never established, and the cause is usually hunted for hours.
+- **Using `SameSite=Strict` everywhere.** When the user arrives through a link from another site the cookie is not sent, and they appear logged out even though the session is open. For a session cookie, `Lax` is usually the right balance; `Strict` is applied to a second cookie for high-risk operations only.
+- **Only deleting the cookie at logout.** Deleting the cookie removes the client's copy; the session id is still valid on the server. An attacker who copied the id earlier (or the next user on a shared computer) goes on using it.
+- **Keeping the JWT in `localStorage` and saying "we don't have a cookie problem".** `localStorage` is fully exposed to JavaScript; this is exactly the scenario `HttpOnly` prevents. Escaping CSRF while standing unprotected against XSS is not a trade-off, it is a regression.
+- **Not defining a session lifetime.** An unlimited session means an id that is stolen once is valid forever. An absolute timeout and an idle timeout must both be defined.
 
-## Sınırlar
+## Limits
 
-`SameSite=Lax` **CSRF'ye karşı tam bir savunma değildir**. Üç bilinen boşluk vardır:
+`SameSite=Lax` is **not a complete defence against CSRF**. There are three known gaps:
 
-1. **Durum değiştiren `GET` uç noktaları.** `Lax`, üst düzey gezinme (top-level navigation) `GET` isteklerine çerezi bilerek ekler — kullanıcının bağlantıya tıklayıp oturumu açık bulması için. `GET /hesap/sil?id=5` gibi bir uç nokta bu yüzden hâlâ savunmasızdır. Çözüm bayrak değil, `GET`'i idempotent tutmaktır.
-2. **Aynı sitedeki alt alan adları.** `SameSite` "same-site" ile çalışır, "same-origin" ile değil. Ele geçirilmiş bir `blog.site.example`, `app.site.example`'a karşı site-içi sayılır ve çerez gönderilir.
-3. **Tarayıcı farkları.** Varsayılan `Lax` davranışı ve `POST` istisnaları tarayıcılar arasında ve sürümler arasında farklılık göstermiştir; kritik işlemler için ayrıca bir CSRF token'ı (senkronizasyon token'ı veya çift gönderim çerezi) gerekir.
+1. **State-changing `GET` endpoints.** `Lax` deliberately attaches the cookie to top-level navigation `GET` requests — so that a user clicking a link finds their session open. An endpoint like `GET /account/delete?id=5` is therefore still vulnerable. The fix is not a flag but keeping `GET` idempotent.
+2. **Subdomains of the same site.** `SameSite` works on "same-site", not "same-origin". A compromised `blog.site.example` counts as same-site against `app.site.example`, and the cookie is sent.
+3. **Browser differences.** The default `Lax` behaviour and the `POST` exceptions have differed between browsers and between versions; for critical operations a CSRF token (a synchronizer token or a double-submit cookie) is required as well.
 
-İkinci sınır kaynağın kendisindedir ve bu belgenin `confidence` değerinin `evolving` olmasının sebebidir: buradaki normatif dayanak yayınlanmış bir RFC değil, RFC Editor kuyruğunda son incelemede bekleyen bir taslaktır (`draft-ietf-httpbis-rfc6265bis`). Taslak bir RFC numarası aldığında hem numara hem kanonik URL değişecek, ayrıca tarayıcıların `SameSite` varsayılanları ve üçüncü taraf çerez politikaları (bu belge yazılırken hâlâ hareket hâlinde olan bir alan) taslaktan bağımsız olarak değişmeye devam edecektir. Bu bölümdeki bayrak tavsiyesi sağlamdır; tarayıcı davranışına dair her ayrıntı aynı ölçüde sağlam değildir.
+The second limit is in the source itself, and it is the reason this document's `confidence` is `evolving`: the normative basis here is not a published RFC but a draft waiting in final review in the RFC Editor queue (`draft-ietf-httpbis-rfc6265bis`). When the draft receives an RFC number, both the number and the canonical URL will change; separately, browsers' `SameSite` defaults and third-party cookie policies (an area still in motion as this document is written) will keep changing independently of the draft. The flag advice in this section is solid; not every detail about browser behaviour is equally solid.
 
-Üçüncü sınır tespitle ilgilidir: çerez bayrakları çoğu projede çağrı yerinde görünmez. `setSessionCookie()` gibi merkezî bir yardımcı, bir kimlik doğrulama kütüphanesi (NextAuth/Auth.js, Lucia, `express-session`), bir framework varsayılanı veya bir ters vekil sunucu bayrakları ekliyor olabilir. Kaynak kodda `res.cookie(...)` çağrısının yanında `httpOnly` görmemek, bayrağın olmadığı anlamına gelmez — yalnızca o satırda görünmediği anlamına gelir. Kesin cevap, gerçek yanıttaki `Set-Cookie` başlığına bakmaktır.
+The third limit concerns detection: in most projects the cookie flags are not visible at the call site. A central helper such as `setSessionCookie()`, an authentication library (NextAuth/Auth.js, Lucia, `express-session`), a framework default or a reverse proxy may be adding the flags. Not seeing `httpOnly` next to a `res.cookie(...)` call in the source does not mean the flag is absent — only that it is not visible on that line. The definitive answer is to look at the `Set-Cookie` header on a real response.
 
-## Kaynaklar
+## Sources
 
-- **IETF draft-ietf-httpbis-rfc6265bis — Cookies: HTTP State Management Mechanism** — `SameSite`, `Secure` ve `HttpOnly` özniteliklerinin güncel normatif tanımı; RFC 6265'in yerini almak üzere IESG incelemesinde (taslak -22, 1 Aralık 2025). <https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/> (kontrol: 2026-08-14)
-- **OWASP Cheat Sheet Series — Session Management Cheat Sheet** — oturum kimliği entropisi (en az 64 bit), yenileme, süre sonu ve çerez öznitelikleri. <https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html> (kontrol: 2026-08-14)
-- **CWE-1004: Sensitive Cookie Without 'HttpOnly' Flag** — `HttpOnly` eksikliğinin kanonik tanımı. <https://cwe.mitre.org/data/definitions/1004.html> (kontrol: 2026-08-14)
-- **CWE-614: Sensitive Cookie in HTTPS Session Without 'Secure' Attribute** — `Secure` eksikliğinin kanonik tanımı. <https://cwe.mitre.org/data/definitions/614.html> (kontrol: 2026-08-14)
+- **IETF draft-ietf-httpbis-rfc6265bis — Cookies: HTTP State Management Mechanism** — the current normative definition of the `SameSite`, `Secure` and `HttpOnly` attributes; in IESG review to replace RFC 6265 (draft -22, 1 December 2025). <https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/> (checked: 2026-08-14)
+- **OWASP Cheat Sheet Series — Session Management Cheat Sheet** — session id entropy (at least 64 bits), regeneration, expiry and cookie attributes. <https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html> (checked: 2026-08-14)
+- **CWE-1004: Sensitive Cookie Without 'HttpOnly' Flag** — the canonical definition of a missing `HttpOnly`. <https://cwe.mitre.org/data/definitions/1004.html> (checked: 2026-08-14)
+- **CWE-614: Sensitive Cookie in HTTPS Session Without 'Secure' Attribute** — the canonical definition of a missing `Secure`. <https://cwe.mitre.org/data/definitions/614.html> (checked: 2026-08-14)

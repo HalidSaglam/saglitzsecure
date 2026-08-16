@@ -135,11 +135,12 @@ describe('discover', () => {
     expect(paths).not.toContain('ignored/secret.ts');
   });
 
-  // Pin: bir gitignore'lu dizin `files`'a asla girmemeli VE `skipped`'a da hiç girmemeli.
-  // İkincisi kasıtlı — bir gitignore'lu dizinin içine inip her taranabilir dosyayı `skipped`'a
-  // adıyla yazmak (fix round 1'de denenip geri alınan yaklaşım) `target/`, `.venv`,
-  // `.terraform` gibi büyük ama `ALWAYS_EXCLUDED` listesinde olmayan ağaçların HER taramada
-  // tam gezilmesi anlamına gelir. Bu test o maliyetin sessizce geri gelmesini yakalar.
+  // Pin: a gitignored directory must never enter `files` AND must never enter `skipped`
+  // either. The second is deliberate — descending into a gitignored directory and naming
+  // every scannable file inside it in `skipped` (the approach tried and reverted in fix
+  // round 1) means walking large trees that are not in `ALWAYS_EXCLUDED`, such as `target/`,
+  // `.venv` or `.terraform`, in full on EVERY scan. This test catches that cost coming back
+  // silently.
   it('never walks into a gitignored directory: its contents appear in neither files nor skipped', async () => {
     const root = await fixture({
       'package.json': '{}',
@@ -258,12 +259,12 @@ describe('discover', () => {
     await expect(discover(root)).resolves.toMatchObject({ excluded: { count: 0, patterns: [] } });
   });
 
-  // fix round 3: eskiden atlama kararı SONUCA bakarak veriliyordu (`result instanceof Error`
-  // değilse atla) — ama bu, `discover()`'ın `.saglitzsecureignore`'u okuyamadığında hata
-  // FIRLATMAMASI regresyonuyla AYNI dalı üretir. `verify.test.ts`'teki EACCES testinde
-  // bulunan kalıp burada da uygulanıyor: atlama ortamdan (`uid 0`) verilir, fikstürün
-  // gerçekten `EACCES` ürettiği `discover()`'dan bağımsız doğrulanır, ondan sonra iddia
-  // koşulsuzdur.
+  // fix round 3: the skip used to be decided from the RESULT (skip unless
+  // `result instanceof Error`) — but that takes the SAME branch as the regression where
+  // `discover()` fails to THROW when it cannot read `.saglitzsecureignore`. The pattern
+  // found in the EACCES test in `verify.test.ts` is applied here too: the skip comes from
+  // the environment (`uid 0`), the fixture really producing `EACCES` is verified
+  // independently of `discover()`, and only then is the assertion unconditional.
   it('rejects rather than silently scanning a wider scope when .saglitzsecureignore cannot be read', async () => {
     const root = await fixture({
       'package.json': '{}',
@@ -274,15 +275,15 @@ describe('discover', () => {
     await chmod(ignoreFile, 0o000);
     try {
       if (process.getuid?.() === 0) {
-        // root izin bitlerini atlar; `chmod 0o000` bu süreçte hiçbir engel oluşturmaz.
+        // root bypasses permission bits; `chmod 0o000` is no obstacle in that process.
         console.warn(
-          'uid 0 (root) olarak çalışılıyor; unreadable-.saglitzsecureignore doğrulaması atlandı.',
+          'running as uid 0 (root); skipped the unreadable-.saglitzsecureignore check.',
         );
         return;
       }
 
-      // Fikstürün gerçekten `EACCES` ürettiğini, `discover()`'ın kendisinin okuduğu yolla
-      // (`readFile`) BAĞIMSIZ doğrula — `discover()` içeride tam olarak bunu çağırır.
+      // Verify INDEPENDENTLY, through the same call `discover()` itself makes (`readFile`),
+      // that the fixture really produces `EACCES` — `discover()` calls exactly this inside.
       await expect(readFile(ignoreFile, 'utf8')).rejects.toMatchObject({ code: 'EACCES' });
 
       const result = await discover(root).catch((error: unknown) => error);
@@ -293,11 +294,11 @@ describe('discover', () => {
     }
   });
 
-  // fix round 3: aynı kalıp burada da vardı — eskiden atlama `paths.includes('locked/inside.ts')`
-  // SONUCUNA bakarak veriliyordu, ki bu tam olarak "dizin okunamadığında `skipped`'a
-  // düşürme" davranışı regresse olduğunda alınacak dalın AYNISIdır. Şimdi atlama ortamdan
-  // (`uid 0`) verilir; fikstürün gerçekten `EACCES` ürettiği, `discover()`'ın walk() içinde
-  // çağırdığı `readdir` ile bağımsız doğrulanır.
+  // fix round 3: the same pattern was here too — the skip used to be decided from the
+  // RESULT of `paths.includes('locked/inside.ts')`, which is exactly the branch that would
+  // be taken if the "record an unreadable directory in `skipped`" behaviour regressed. Now
+  // the skip comes from the environment (`uid 0`); the fixture really producing `EACCES` is
+  // verified independently, through the `readdir` `discover()` calls inside walk().
   it('records an unreadable directory as skipped instead of failing the whole scan', async () => {
     const root = await fixture({
       'package.json': '{}',
@@ -308,13 +309,13 @@ describe('discover', () => {
     await chmod(lockedDir, 0o000);
     try {
       if (process.getuid?.() === 0) {
-        // root izin bitlerini atlar; `chmod 0o000` bu süreçte hiçbir engel oluşturmaz.
-        console.warn('uid 0 (root) olarak çalışılıyor; unreadable-directory doğrulaması atlandı.');
+        // root bypasses permission bits; `chmod 0o000` is no obstacle in that process.
+        console.warn('running as uid 0 (root); skipped the unreadable-directory check.');
         return;
       }
 
-      // Fikstürün gerçekten `EACCES` ürettiğini, `discover()`'ın `walk()` içinde dizini
-      // gezerken çağırdığı yolla (`readdir`) BAĞIMSIZ doğrula.
+      // Verify INDEPENDENTLY, through the same call `discover()` makes while walking the
+      // directory in `walk()` (`readdir`), that the fixture really produces `EACCES`.
       await expect(readdir(lockedDir)).rejects.toMatchObject({ code: 'EACCES' });
 
       const result = await discover(root);

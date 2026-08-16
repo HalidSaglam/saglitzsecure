@@ -16,15 +16,15 @@ export interface IrNode {
   span: Span;
   parent: NodeId | null;
   children: NodeId[];
-  /** Ön uca özgü orijinal düğüm tipi adı — teşhis ve kural hata ayıklaması için. */
+  /** The frontend's own node type name — for diagnostics and rule debugging. */
   nativeKind: string;
   text?: string;
-  /** Faz 1'de dolar. */
+  /** Populated in phase 1. */
   symbol?: SymbolId;
 }
 
 export interface SymbolTable {
-  /** Faz 1'de dolar. Faz 0'da boş harita. */
+  /** Populated in phase 1. Empty map in phase 0. */
   byId: ReadonlyMap<SymbolId, { id: SymbolId; name: string; declaredAt: Span }>;
 }
 

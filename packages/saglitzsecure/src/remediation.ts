@@ -10,24 +10,24 @@ export interface RemediationStep {
   target: { file: string; line: number };
   change: {
     /**
-     * Bilgi tabanının kanonik güvenli yapılandırması — bilgi bölümünün `## Doğru
-     * yapılandırma` başlığı, OLDUĞU GİBİ. Projenin kalıbına göre YAZILMAZ: aynı kural için
-     * her projede bayt bayt aynıdır, `tailored: true` olsa bile. Snippet'i projenin kendi
-     * yazımına (framework, mevcut yapılandırma dosyası, çerez API'si) uyarlamak burada
-     * DEĞİL, uygulayan tarafından (bkz. `tailored`/`idiom`) elle yapılır — bu fitting
-     * Faz 1a'da bilinçli olarak ERTELENDİ, bkz. spec §5.1 ve plan'ın "Faz 1a'da bilinçli
-     * olarak yapılmayanlar" bölümü.
+     * The knowledge base's canonical safe configuration — the knowledge section's
+     * `## Correct configuration` heading, AS IS. It is NOT written to fit the project's
+     * idiom: for a given rule it is byte-for-byte the same in every project, even when
+     * `tailored: true`. Fitting the snippet to the project's own idiom (framework, existing
+     * configuration file, cookie API) happens NOT here but by hand, by whoever applies it
+     * (see `tailored`/`idiom`) — that fitting was deliberately DEFERRED in phase 1a; see
+     * spec §5.1 and the plan's "deliberately not done in phase 1a" section.
      */
     snippet: string;
     /**
-     * Bu alan yalnızca şunu iddia eder: proje hakkında en az bir GERÇEK vakıa
-     * okundu ve o vakıa(lar) `idiom`da listeleniyor. "Snippet bu projeye tam
-     * oturur" DEMEZ — o iddia için `idiom`un içeriğine bakılmalıdır. `idiom`
-     * boşken bu alan asla `true` olamaz (bkz. `applyTailoredInvariant`);
-     * dolayısıyla bu alan `idiom`dan ayrı sunulmamalı — biri diğerinin kanıtıdır.
+     * This field claims only this: at least one REAL fact about the project was read, and
+     * that fact (or those facts) are listed in `idiom`. It does NOT say "the snippet fits
+     * this project" — for that claim you have to look at the contents of `idiom`. This
+     * field can never be `true` while `idiom` is empty (see `applyTailoredInvariant`), so
+     * it must not be presented apart from `idiom` — one is the evidence for the other.
      */
     tailored: boolean;
-    /** `tailored` iddiasının kanıtı: okunan (ya da okunamadığı için boş kalan) gerçek proje vakıaları. */
+    /** The evidence for the `tailored` claim: the real project facts that were read (or left empty because none could be). */
     idiom: string[];
   };
   rationale: {
@@ -37,14 +37,14 @@ export interface RemediationStep {
     text: string;
   };
   /**
-   * Bilgi bölümünün `## Sınırlar` başlığı altındaki metin — bölümün KENDİ kapsamının nerede
-   * bittiğini anlatır (ör. hangi anahtarların tasarım gereği genel olduğu, bir kilit dosyasının
-   * neyi garanti ETMEDİĞİ, HSTS `preload`in geri alınamazlığı).
+   * The text under the knowledge section's `## Limits` heading — it describes where the
+   * section's OWN scope ends (which keys are public by design, say, what a lockfile does
+   * NOT guarantee, the irreversibility of HSTS `preload`).
    *
-   * Bu alan bu DEĞİŞİKLİĞİN neyi bozabileceğini ya da bunu nasıl doğrulayacağınızı SÖYLEMEZ —
-   * böyle bir analiz bu sürümde yoktur. Adı bunu ima ederdi (`breakingRisk`), bu yüzden Faz 1a
-   * onaylama turunda `knowledgeLimits` olarak yeniden adlandırıldı; içerik değişmedi, yalnızca
-   * adı artık taşıdığı şeyi söylüyor.
+   * This field does NOT say what THIS CHANGE might break, nor how to verify it — no such
+   * analysis exists in this release. Its old name implied it did (`breakingRisk`), which is
+   * why it was renamed to `knowledgeLimits` during the phase 1a acceptance round; the
+   * contents did not change, only the name now says what it carries.
    */
   knowledgeLimits: string;
   order: number;
@@ -57,9 +57,9 @@ export interface RemediationPlan {
 }
 
 /**
- * Uygulama sırası. Bazı düzeltmeler birbirine bağlıdır: `.env`'i `.gitignore`'a
- * eklemeden içindeki anahtarı iptal etmek, anahtarın bir sonraki commit'te
- * tekrar sızmasına izin verir. Küçük sayı önce uygulanır.
+ * Order of application. Some fixes depend on others: revoking the key inside `.env`
+ * without first adding `.env` to `.gitignore` lets the key leak again on the next
+ * commit. A lower number is applied first.
  */
 const ORDER: Record<string, number> = {
   'secret/env-file-not-ignored': 10,
@@ -81,13 +81,15 @@ const ORDER: Record<string, number> = {
 const DEFAULT_ORDER = 100;
 
 /**
- * Bilgi belgesinden bir bölümü çıkarır. Bulunamazsa boş döner — uydurmaz.
+ * Extracts one section from a knowledge document. Returns empty when the section
+ * is not found — it does not invent one.
  *
- * `knowledge-integrity.test.ts`'teki `headingsOf` ile aynı iki kural burada
- * da geçerlidir: arama SATIR BAŞINA demirlenir (bir örnekte ya da bir iç
- * bağlantıda geçen başlık metni eşleşmez) ve kod çitleri (```) içindeki
- * `## `-şeklindeki satırlar başlık SAYILMAZ — aksi hâlde bölüm bir çitin
- * ortasında kesilir ve kapatılmamış bir kod çiti "güvenli kod" diye sunulur.
+ * The same two rules as `headingsOf` in `knowledge-integrity.test.ts` apply here:
+ * the search is anchored to the START OF A LINE (heading text occurring inside an
+ * example or an inline link does not match), and `## `-shaped lines inside code
+ * fences (```) do NOT count as headings — otherwise the section would be cut off
+ * in the middle of a fence and an unclosed code fence would be presented as
+ * "safe code".
  */
 export function sectionOf(body: string, heading: string): string {
   const lines = body.split('\n');
@@ -118,42 +120,41 @@ export function sectionOf(body: string, heading: string): string {
 }
 
 /**
- * Kalıbı, kuralın ilgilendiği şeye göre değerlendirir: bir çerez kuralı için projenin çerez
- * yazımının bilinmesi `tailored`ı destekleyen bir gerçektir; bir header kuralı için
- * yapılandırma dosyasının bilinmesi öyle. İlgisiz bir tespit `tailored`ı desteklemez.
+ * Judges the idiom by what the rule is about: for a cookie rule, knowing the project's
+ * cookie idiom is a fact that supports `tailored`; for a header rule, knowing the
+ * configuration file is. An unrelated detection does not support `tailored`.
  *
- * Bu, yalnızca `tailored`/`idiom` bayrağını besler — `change.snippet`in KENDİSİNİ hiçbir
- * biçimde değiştirmez; snippet her zaman bilgi bölümünün metnidir (bkz. `snippet`in kendi
- * doc yorumu).
+ * This feeds the `tailored`/`idiom` flag alone — it does not change `change.snippet`
+ * ITSELF in any way; the snippet is always the knowledge section's text (see `snippet`'s
+ * own doc comment).
  */
 function idiomFor(ruleId: string, idiom: ProjectIdiom): string[] {
   const facts: string[] = [];
   if (idiom.framework.length > 0) facts.push(`framework: ${idiom.framework.join(', ')}`);
   if (ruleId.startsWith('config/cookie') && idiom.cookieApi !== undefined) {
-    facts.push(`çerez yazımı: ${idiom.cookieApi}`);
+    facts.push(`cookie idiom: ${idiom.cookieApi}`);
   }
   if (ruleId.startsWith('header/') && idiom.headerConfigFile !== undefined) {
-    facts.push(`header yapılandırması: ${idiom.headerConfigFile}`);
+    facts.push(`header configuration: ${idiom.headerConfigFile}`);
   }
   if (ruleId.startsWith('secret/') && idiom.envExampleFile !== undefined) {
-    facts.push(`örnek ortam dosyası: ${idiom.envExampleFile}`);
+    facts.push(`example environment file: ${idiom.envExampleFile}`);
   }
   if (ruleId === 'deps/lockfile-missing' && idiom.packageManager !== undefined) {
-    facts.push(`paket yöneticisi: ${idiom.packageManager}`);
+    facts.push(`package manager: ${idiom.packageManager}`);
   }
   return facts;
 }
 
 /**
- * Kuralın ilgilendiği kalıp tespit edildiyse `tailored: true` döner. Bu, snippet'in
- * PROJEYE GÖRE YAZILDIĞI anlamına GELMEZ — yalnızca `idiomFor`ın topladığı gerçeğin bu
- * kuralla ilgili olduğu anlamına gelir (bkz. `RemediationStep.change.snippet`).
+ * Returns `tailored: true` when the idiom the rule cares about was detected. This does NOT
+ * mean the snippet WAS WRITTEN FOR THE PROJECT — only that the fact `idiomFor` gathered is
+ * relevant to this rule (see `RemediationStep.change.snippet`).
  *
- * `secret/*` için özel bir kısayol YOKTUR: `.gitignore`/ortam değişkeni yaklaşımı her
- * projede aynı olsa da, bilgi belgesinin `snippet`i (ör. Next.js'in
- * `NEXT_PUBLIC_` öneki, `app/api/.../route.ts`) framework'e özgü olabilir —
- * o yüzden secret kuralları da diğer her şey gibi genel `framework`
- * denetiminden geçer.
+ * There is NO special shortcut for `secret/*`: even though the `.gitignore`/environment
+ * variable approach is the same in every project, the knowledge document's `snippet` (the
+ * `NEXT_PUBLIC_` prefix in Next.js, `app/api/.../route.ts`) can be framework-specific — so
+ * the secret rules go through the general `framework` check like everything else.
  */
 function isTailored(ruleId: string, idiom: ProjectIdiom): boolean {
   if (ruleId.startsWith('config/cookie')) return idiom.cookieApi !== undefined;
@@ -163,11 +164,10 @@ function isTailored(ruleId: string, idiom: ProjectIdiom): boolean {
 }
 
 /**
- * Bir adım "uyarlandı" derken hiçbir proje gerçeği taşımıyorsa bu bir
- * çelişkidir: uyarlama iddiasının kanıtı olmalıdır. `isTailored`in kural
- * bazlı tablosu ilerleyen kurallarla kayabilir; bu tek yönlü değişmez
- * (invariant) kayamaz — kanıtsız her "uyarlandı" iddiası burada otomatik
- * olarak genele düşer.
+ * A step that says "tailored" while carrying no project fact is a contradiction: the claim
+ * of tailoring must have evidence. `isTailored`'s per-rule table may drift as rules are
+ * added; this one-way invariant cannot — every "tailored" claim without evidence falls
+ * back to generic here, automatically.
  */
 export function applyTailoredInvariant(tailored: boolean, facts: readonly string[]): boolean {
   return tailored && facts.length > 0;
@@ -181,14 +181,14 @@ export async function remediationPlan(
   const report = await loadScan(root, scanId);
   const byFingerprint = new Map(report.findings.map((f) => [f.fingerprint, f]));
 
-  // Aynı parmak izi çağıran tarafından birden çok kez verilebilir; ilk
-  // görülen sıra korunarak tekilleştirilir — aksi hâlde aynı adım ve aynı
-  // not birden fazla kez üretilir.
+  // The caller may pass the same fingerprint more than once; deduplicated while
+  // preserving first-seen order — otherwise the same step and the same note
+  // would be produced repeatedly.
   const uniqueFingerprints = [...new Set(fingerprints)];
 
   const missing = uniqueFingerprints.filter((fp) => !byFingerprint.has(fp));
   if (missing.length > 0) {
-    throw new Error(`Bu taramada bulunmayan parmak izi: ${missing.join(', ')}`);
+    throw new Error(`Fingerprint not present in this scan: ${missing.join(', ')}`);
   }
 
   const docs = await loadKnowledge(KNOWLEDGE_DIR);
@@ -203,15 +203,15 @@ export async function remediationPlan(
     const rule = ruleById.get(finding.ruleId);
     const doc = rule === undefined ? undefined : docs.get(rule.knowledgeId);
     if (rule === undefined || doc === undefined) {
-      throw new Error(`\`${finding.ruleId}\` için bilgi bölümü çözülemedi`);
+      throw new Error(`Could not resolve the knowledge section for \`${finding.ruleId}\``);
     }
 
     const facts = idiomFor(finding.ruleId, idiom);
     const tailored = applyTailoredInvariant(isTailored(finding.ruleId, idiom), facts);
     if (!tailored) {
       notes.push(
-        `\`${finding.ruleId}\` için projenin kalıbı okunamadı; önerilen kod geneldir ve ` +
-        'projenizin kendi yazımına uyarlanması gerekir.',
+        `The project's idiom could not be read for \`${finding.ruleId}\`; the suggested code ` +
+        'is generic and has to be adapted to your project\'s own idiom.',
       );
     }
 
@@ -221,7 +221,7 @@ export async function remediationPlan(
       title: finding.title,
       target: { file: finding.evidence[0].file, line: finding.evidence[0].line },
       change: {
-        snippet: sectionOf(doc.body, '## Doğru yapılandırma'),
+        snippet: sectionOf(doc.body, '## Correct configuration'),
         tailored,
         idiom: facts,
       },
@@ -229,9 +229,9 @@ export async function remediationPlan(
         knowledgeId: doc.id,
         updated: doc.updated,
         sources: doc.sources,
-        text: sectionOf(doc.body, '## Neden önemli'),
+        text: sectionOf(doc.body, '## Why it matters'),
       },
-      knowledgeLimits: sectionOf(doc.body, '## Sınırlar'),
+      knowledgeLimits: sectionOf(doc.body, '## Limits'),
       order: ORDER[finding.ruleId] ?? DEFAULT_ORDER,
     });
   }

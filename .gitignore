@@ -1,7 +1,8 @@
 node_modules/
 dist/
-# `prepack` bilgi tabanını buraya kopyalar; commit edilirse
-# `resolveKnowledgeDir()` bayat kopyayı kökteki gerçeğe tercih eder.
+# `prepack` copies the knowledge base and the skills here; if a copy were
+# committed, `resolveKnowledgeDir()` would prefer that stale copy over the real
+# one at the root — it checks the packaged path first and only falls back.
 packages/saglitzsecure/knowledge/
 packages/saglitzsecure/skills/
 .saglitzsecure/

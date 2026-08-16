@@ -6,9 +6,10 @@ describe('maskSecrets', () => {
     const secret = 'sk_live_51HABCDEFGHIJKLMNOP';
     const out = maskSecrets(`const k = '${secret}';`);
     expect(out).not.toContain(secret);
-    // Sınır iddiası: 10. karakter kalır, 11. karakter GİTMİŞ olmalı.
-    // `not.toContain(secret.slice(10))` bunu pinlemez — KEEP 28'e çıkarılsa bile
-    // o kuyruk alt dizesi zaten tam eşleşmez ve iddia sessizce geçerdi.
+    // Boundary assertion: the 10th character stays, the 11th must be GONE.
+    // `not.toContain(secret.slice(10))` would not pin that — even if KEEP were
+    // raised to 28, that tail substring would still not match exactly and the
+    // assertion would pass silently.
     expect(out).toContain(secret.slice(0, 10));
     expect(out).not.toContain(secret.slice(0, 11));
   });

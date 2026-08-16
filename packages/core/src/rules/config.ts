@@ -5,10 +5,10 @@ const ALLOW_ORIGIN_WILDCARD =
   /Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*['"]|\borigin\s*:\s*['"]\*['"]/;
 
 /**
- * İsteğin kendi Origin'ini yansıtmak, `*` ile aynı kapıyı açar ama kimlik
- * bilgisiyle birlikte çalışır — asıl tehlike budur. `cors` paketinde
- * `origin: true` tam olarak bu anlama gelir ve gerçek dünyada bu hatanın
- * en yaygın yazımıdır.
+ * Reflecting the request's own Origin opens the same door as `*`, except that it
+ * also works alongside credentials — which is where the real danger is. In the
+ * `cors` package, `origin: true` means exactly this, and in the wild it is the
+ * most common spelling of the mistake.
  */
 const ALLOW_ORIGIN_REFLECTED =
   /Access-Control-Allow-Origin['"]?\s*[,:]\s*(?:req|request|ctx)\b[^,;\n)]*origin|\borigin\s*:\s*true\b/i;
@@ -18,7 +18,7 @@ const ALLOW_CREDENTIALS =
 
 const corsWildcardWithCredentials: Rule = {
   id: 'config/cors-wildcard-with-credentials',
-  title: 'CORS: her kaynağa izin verilirken kimlik bilgisi de gönderiliyor',
+  title: 'CORS: every origin allowed while credentials are also sent',
   scope: 'web',
   requires: ['text'],
   knowledgeId: 'web/cors-and-cross-origin',
@@ -35,16 +35,17 @@ const corsWildcardWithCredentials: Rule = {
 
       const credentialsAt = file.source.search(ALLOW_CREDENTIALS);
 
-      // Aynı ifade içindeki ikili bir olgudur; dosyanın iki ucundaki ikili
-      // bir çıkarımdır. Kural ikisini aynı güvenle bildiremez.
+      // The pair within one expression is an observation; the pair at opposite
+      // ends of a file is an inference. The rule cannot report both with the
+      // same confidence.
       const correlated = Math.abs(credentialsAt - at) <= 400;
 
       const originEvidence = evidenceAt(file.path, file.source, at,
         wildcard >= 0
-          ? 'Kaynak `*` olarak açılmış ve aynı dosyada kimlik bilgisi gönderimi etkin.'
-          : 'Kaynak isteğin kendi Origin başlığından yansıtılıyor ve kimlik bilgisi gönderimi etkin.');
+          ? 'The origin is opened up to `*` and credentials are enabled in the same file.'
+          : "The origin is reflected from the request's own Origin header and credentials are enabled.");
       const credentialsEvidence = evidenceAt(file.path, file.source, credentialsAt,
-        'Kimlik bilgisi gönderimi burada etkinleştirilmiş.');
+        'Credentials are enabled here.');
 
       ctx.report({
         ruleId: corsWildcardWithCredentials.id,
@@ -56,13 +57,13 @@ const corsWildcardWithCredentials: Rule = {
         asvs: corsWildcardWithCredentials.asvs,
         knowledgeId: corsWildcardWithCredentials.knowledgeId,
         remediationHint:
-          'İzin verilen kaynakları açık bir listeye bağlayın ve gelen `Origin` değerini o listeye ' +
-          'karşı doğrulayın; eşleşmiyorsa hiçbir CORS header\'ı göndermeyin. Kimlik bilgisi ' +
-          'gerekmiyorsa `credentials` seçeneğini kapatın — o zaman `*` güvenlidir.',
+          'Pin the allowed origins to an explicit list and validate the incoming `Origin` ' +
+          'against it; send no CORS header at all when it does not match. If you do not need ' +
+          'credentials, turn the `credentials` option off — then `*` is safe.',
         scope: 'web',
         limitations: [
-          'Bu bulgu dosya kapsamlıdır: iki ayar aynı dosyada bulunmuş olsa da aynı uç noktaya ait olmayabilir.',
-          '`credentials: true` yazımı istemci tarafı bir istek seçeneğinden de gelebilir; bulgu iki konumu da gösterir, ikisini de doğrulayın.',
+          'This finding is file-scoped: the two settings were found in the same file, but they may not belong to the same endpoint.',
+          'The `credentials: true` spelling can also come from a client-side request option; the finding shows both locations, so check both.',
         ],
       });
     }
@@ -80,18 +81,18 @@ const FLAGS = [
   { key: 'sameSite', object: /\bsameSite\s*:/i, header: /;\s*SameSite\s*=/i },
 ] as const;
 
-/** Oturum taşıyan çerez adları — bunlarda eksik bayrak oturum çalınmasıdır. */
+/** Cookie names that carry a session — a missing flag on one of these is session theft. */
 const SESSION_COOKIE_NAME = /\b(?:session|sess|sid|token|auth|jwt|refresh|csrf|remember)\b/i;
 
 const MAX_ARGUMENT_SLICE = 4000;
 
 /**
- * Yazma çağrısının argüman listesini parantez dengeleyerek çıkarır.
- * Dengeleyemezse `undefined` döner ve kural o çağrıyı BİLDİRMEZ.
+ * Extracts the write call's argument list by balancing parentheses. If it cannot
+ * balance them it returns `undefined` and the rule DOES NOT REPORT that call.
  *
- * Kesilmiş bir dilim üzerinden "bayrak yok" demek, bayrakları eksiksiz
- * ayarlanmış güvenli bir çerezi güvensiz ilan etmek demektir — bir güvenlik
- * aracının yapabileceği en pahalı hata budur. Görememek, yokluk değildir.
+ * Saying "no flags" on the basis of a truncated slice means declaring a safe
+ * cookie — one with every flag set — insecure, which is the most expensive
+ * mistake a security tool can make. Failing to see something is not absence.
  */
 function argumentSlice(source: string, openParenIndex: number): string | undefined {
   let depth = 0;
@@ -108,18 +109,18 @@ function argumentSlice(source: string, openParenIndex: number): string | undefin
 }
 
 /**
- * Çerez adı yalnızca İLK argümandan okunur. Dilimdeki herhangi bir dize
- * sabitini kabul etmek, adı bir değişken olan bir çağrıda çerezin DEĞERİNİ
- * ad sanmaya yol açar — ve okunamayan ad için geçerli olan temkinli `high`
- * varsayılanı sessizce atlanır.
+ * The cookie name is read only from the FIRST argument. Accepting any string
+ * literal in the slice would, in a call whose name is a variable, mistake the
+ * cookie's VALUE for its name — and silently skip the cautious `high` default
+ * that applies when the name cannot be read.
  *
- * Nesne biçimi (`cookies().set({ name: 's', … })`) ilk konumda bir dize
- * sabiti taşımaz; bu durumda da `undefined` döner ve `high`'a düşülür.
- * Bu, adın yanlış okunmasından daha güvenli bir sonuçtur.
+ * The object form (`cookies().set({ name: 's', … })`) carries no string literal
+ * in first position; there too `undefined` is returned and the severity falls
+ * back to `high`. That is a safer outcome than misreading the name.
  */
 const FIRST_STRING_ARGUMENT = /^\(\s*(['"`])([^'"`\n]*)\1/;
 
-/** `Set-Cookie` başlığının değeri dilimin en başındaki dize sabitidir. */
+/** The `Set-Cookie` header's value is the string literal at the very start of the slice. */
 const FIRST_STRING_VALUE = /^\s*(['"`])([^'"`\n]*)\1/;
 
 function cookieNameFrom(site: { slice: string; isHeader: boolean }): string | undefined {
@@ -132,7 +133,7 @@ function cookieNameFrom(site: { slice: string; isHeader: boolean }): string | un
 
 const cookieFlags: Rule = {
   id: 'config/cookie-missing-secure-httponly-samesite',
-  title: 'Çerez güvenlik bayrakları eksik',
+  title: 'Cookie security flags missing',
   scope: 'web',
   requires: ['text'],
   knowledgeId: 'doctrine/session-and-cookies',
@@ -145,15 +146,15 @@ const cookieFlags: Rule = {
       COOKIE_WRITE.lastIndex = 0;
       let write: RegExpExecArray | null;
       while ((write = COOKIE_WRITE.exec(file.source)) !== null) {
-        // Her alternatif kendi `(` işaretiyle biter; eşleşmenin son karakteri
-        // doğrudan çağrının açılış parantezidir. `indexOf` ile aramak,
-        // `cookies()` gibi eşleşme İÇİNDE boş bir parantez çifti taşıyan
-        // yazımlarda o boş çifti yakalar — bu yüzden konumu eşleşmenin
-        // kendisinden türetiyoruz.
+        // Every alternative ends with its own `(`, so the last character of the
+        // match is the call's opening parenthesis. Searching with `indexOf`
+        // would, in spellings that carry an empty parenthesis pair INSIDE the
+        // match such as `cookies()`, latch onto that empty pair — which is why
+        // the position is derived from the match itself.
         const paren = write.index + write[0].length - 1;
         const slice = argumentSlice(file.source, paren);
-        // Dengelenemeyen (ya da 4000 karakteri aşan) bir çağrı görülemez;
-        // görülemeyen bir şey hakkında hüküm verilmez.
+        // A call that cannot be balanced (or that exceeds 4000 characters)
+        // cannot be seen; no judgement is made about what cannot be seen.
         if (slice === undefined) continue;
         sites.push({ index: write.index, slice, isHeader: false });
       }
@@ -163,8 +164,9 @@ const cookieFlags: Rule = {
       while ((header = SET_COOKIE_HEADER.exec(file.source)) !== null) {
         const valueStart = header.index + header[0].length;
         const ahead = file.source.slice(valueStart, valueStart + 600);
-        // Değer bir dize sabitiyle başlamıyorsa (yardımcı fonksiyon, değişken)
-        // içeriği görülemez; görülemeyen bir şey hakkında hüküm verilmez.
+        // If the value does not start with a string literal (a helper function,
+        // a variable), its contents cannot be seen; no judgement is made about
+        // what cannot be seen.
         if (!/^\s*(['"`])[^'"`\n]*=/.test(ahead)) continue;
         sites.push({ index: header.index, slice: ahead, isHeader: true });
       }
@@ -178,8 +180,9 @@ const cookieFlags: Rule = {
         if (missing.length === 0) continue;
 
         const name = cookieNameFrom(site);
-        // Ad okunamıyorsa ihtiyatlı yön `high`'dır: çerezin bir oturum
-        // taşımadığını bilmiyoruz, taşımadığını varsaymak yanlış yönde bir hata olur.
+        // When the name cannot be read, the cautious direction is `high`: we do
+        // not know that the cookie carries no session, and assuming it does not
+        // would be an error in the wrong direction.
         const severity = name === undefined || SESSION_COOKIE_NAME.test(name) ? 'high' : 'medium';
 
         ctx.report({
@@ -188,19 +191,19 @@ const cookieFlags: Rule = {
           severity,
           confidence: 'firm',
           evidence: [evidenceAt(file.path, file.source, site.index,
-            `Eksik bayraklar: ${missing.join(', ')}.`)],
+            `Missing flags: ${missing.join(', ')}.`)],
           cwe: cookieFlags.cwe,
           asvs: cookieFlags.asvs,
           knowledgeId: cookieFlags.knowledgeId,
           remediationHint:
-            'Oturum çerezlerine `httpOnly: true` (JavaScript okuyamaz), `secure: true` (yalnızca ' +
-            'HTTPS) ve `sameSite: "lax"` veya `"strict"` (CSRF savunması) ekleyin. Üçüncü taraf ' +
-            'bağlamda kullanılan bir çerez için `sameSite: "none"` gerekiyorsa `secure` zorunludur.',
+            'Add `httpOnly: true` (JavaScript cannot read it), `secure: true` (HTTPS only) and ' +
+            '`sameSite: "lax"` or `"strict"` (CSRF defence) to session cookies. If a cookie used ' +
+            'in a third-party context needs `sameSite: "none"`, then `secure` is mandatory.',
           scope: 'web',
           limitations: [
-            'Bayraklar bu çağrının argüman listesinde aranır; ortak bir yardımcı fonksiyonda merkezî olarak ekleniyorlarsa görülemezler.',
-            'Çok uzun bir çağrı ifadesi (4000 karakterden fazla) çözümlenemez ve bildirilmez.',
-            '`Set-Cookie` değeri bir yardımcı fonksiyondan geliyorsa içeriği görülemez ve bildirilmez.',
+            'The flags are looked for in this call\'s argument list; if they are added centrally in a shared helper, they cannot be seen.',
+            'A very long call expression (more than 4000 characters) cannot be parsed and is not reported.',
+            'If the `Set-Cookie` value comes from a helper function, its contents cannot be seen and it is not reported.',
           ],
         });
       }

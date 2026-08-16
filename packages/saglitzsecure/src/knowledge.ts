@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 
-/** Boş bir dizin bilgi tabanı değildir; yarım kalmış bir `prepack` böyle bir dizin bırakır. */
+/** An empty directory is not a knowledge base; a half-finished `prepack` leaves one behind. */
 function hasContent(dir: string): boolean {
   try {
     return readdirSync(dir).length > 0;
@@ -15,10 +15,12 @@ function hasContent(dir: string): boolean {
 }
 
 /**
- * Bilgi tabanının konumu iki düzende farklıdır: depoda `knowledge/` kökte
- * durur, yayınlanmış pakette ise `prepack` onu paketin içine kopyalar. Tek bir
- * sabit yol, npm'den kurulan pakette bilgi tabanını bulamaz ve `explain_finding`
- * ile `security_guide` çalışmaz — üstelik depo içi testler bunu yakalamaz.
+ * The knowledge base sits in different places in the two layouts: in the
+ * repository `knowledge/` is at the root, while in the published package
+ * `prepack` copies it inside the package. A single hard-coded path would fail to
+ * find the knowledge base in a package installed from npm, and
+ * `explain_finding` and `security_guide` would stop working — and in-repo tests
+ * would not catch it.
  */
 function resolveKnowledgeDir(): string {
   const packaged = fileURLToPath(new URL('../knowledge', import.meta.url));
@@ -29,22 +31,22 @@ function resolveKnowledgeDir(): string {
 export const KNOWLEDGE_DIR = resolveKnowledgeDir();
 
 /**
- * `volatile` işaretli bir bölüm bu yaşı geçtiğinde, ona dayanan her bulguya
- * "bu bilgi N gün önce doğrulandı" notu düşer (spec §8.3). Sessizce eskimek,
- * yanlış bilgiden farksızdır.
+ * Once a section marked `volatile` passes this age, every finding that rests on
+ * it carries a "this knowledge was verified N days ago" note (spec §8.3). Going
+ * stale silently is no different from being wrong.
  */
 export const VOLATILE_MAX_AGE_DAYS = 90;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Biçim doğru olabilir ama tarih olmayabilir: `2026-13-45` desene uyar,
- * `new Date()` ise `Invalid Date` üretir. O noktada `ageInDays` NaN döner ve
- * `NaN > 90` her zaman false olduğu için `volatile` bir bölüm SONSUZA KADAR
- * taze görünür — tazelik garantisinin sessiz deliği buradaydı.
+ * The shape can be right while the date is not: `2026-13-45` matches the
+ * pattern, but `new Date()` produces `Invalid Date`. At that point `ageInDays`
+ * returns NaN, and since `NaN > 90` is always false a `volatile` section would
+ * look fresh FOREVER — that was the silent hole in the freshness guarantee.
  *
- * Gidiş-dönüş karşılaştırması takvimi de denetler: `2026-02-31` JS'te
- * 3 Mart'a yuvarlanır ve bu yüzden geri yazıldığında girdiyle eşleşmez.
+ * The round-trip comparison also checks the calendar: `2026-02-31` rolls over to
+ * 3 March in JS and therefore fails to match the input when written back.
  */
 function isRealDate(value: string): boolean {
   if (!ISO_DATE.test(value)) return false;
@@ -55,49 +57,49 @@ function isRealDate(value: string): boolean {
 
 const isoDate = (field: string) =>
   z.string({
-    required_error: `\`${field}\` alanı zorunludur`,
-    invalid_type_error: `\`${field}\` bir metin olmalıdır`,
-  }).refine(isRealDate, `\`${field}\` geçerli bir ISO tarihi olmalıdır (YYYY-AA-GG)`);
+    required_error: `\`${field}\` is required`,
+    invalid_type_error: `\`${field}\` must be a string`,
+  }).refine(isRealDate, `\`${field}\` must be a valid ISO date (YYYY-MM-DD)`);
 
 const SourceSchema = z.object({
   title: z.string({
-    required_error: 'Kaynak `title` alanı zorunludur',
-    invalid_type_error: 'Kaynak `title` bir metin olmalıdır',
-  }).min(1, 'Kaynak `title` boş olamaz'),
+    required_error: 'Source `title` is required',
+    invalid_type_error: 'Source `title` must be a string',
+  }).min(1, 'Source `title` cannot be empty'),
   url: z.string({
-    required_error: 'Kaynak `url` alanı zorunludur',
-    invalid_type_error: 'Kaynak `url` bir metin olmalıdır',
-  }).url('`url` geçerli bir URL olmalıdır'),
+    required_error: 'Source `url` is required',
+    invalid_type_error: 'Source `url` must be a string',
+  }).url('`url` must be a valid URL'),
   checked: isoDate('checked'),
 });
 
 const FrontmatterSchema = z.object({
   id: z.string({
-    required_error: '`id` alanı zorunludur',
-    invalid_type_error: '`id` bir metin olmalıdır',
+    required_error: '`id` is required',
+    invalid_type_error: '`id` must be a string',
   }).regex(/^[a-z]+\/[a-z0-9-]+$/,
-    '`id` tek düzeyli `kategori/ad` biçiminde olmalıdır (küçük harf, rakam ve tire)'),
+    '`id` must be a single-level `category/name` (lower case, digits and hyphens)'),
   title: z.string({
-    required_error: '`title` alanı zorunludur',
-    invalid_type_error: '`title` bir metin olmalıdır',
-  }).min(1, '`title` boş olamaz'),
+    required_error: '`title` is required',
+    invalid_type_error: '`title` must be a string',
+  }).min(1, '`title` cannot be empty'),
   updated: isoDate('updated'),
-  // `required_error`/`invalid_type_error` zod'un enum'larında yalnızca alan
-  // eksik ya da yanlış türdeyse devreye girer; değer bir metin ama izin
-  // verilen üç değerden biri değilse ('confidence: foo' gibi) o durum bu
-  // ikisinin dışında kalır ve İngilizce "Invalid enum value" sızar. Üç
-  // durumu da Türkçe karşılamak için özel bir errorMap gerekiyor.
+  // On zod enums, `required_error`/`invalid_type_error` only fire when the field
+  // is missing or of the wrong type; if the value is a string but not one of the
+  // three allowed values ('confidence: foo', say), that case falls outside both
+  // and zod's own "Invalid enum value" leaks through. A custom errorMap is what
+  // lets all three cases be worded here.
   confidence: z.enum(['stable', 'evolving', 'volatile'], {
     errorMap: (issue, ctx) => {
       if (issue.code === 'invalid_type' && ctx.data === undefined) {
-        return { message: '`confidence` alanı zorunludur' };
+        return { message: '`confidence` is required' };
       }
-      return { message: '`confidence` `stable`, `evolving` veya `volatile` olmalıdır' };
+      return { message: '`confidence` must be `stable`, `evolving` or `volatile`' };
     },
   }),
   sources: z.array(SourceSchema, {
-    required_error: '`sources` alanı zorunludur',
-  }).min(1, 'Bir bölüm en az bir birincil kaynak taşımalıdır'),
+    required_error: '`sources` is required',
+  }).min(1, 'A section must carry at least one primary source'),
 });
 
 export type KnowledgeSource = z.infer<typeof SourceSchema>;
@@ -112,7 +114,7 @@ const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
 export function parseKnowledgeDoc(relPath: string, raw: string): KnowledgeDoc {
   const match = FRONTMATTER.exec(raw);
   if (match === null) {
-    throw new Error(`${relPath}: frontmatter bulunamadı`);
+    throw new Error(`${relPath}: no frontmatter found`);
   }
 
   const parsed = FrontmatterSchema.safeParse(parseYaml(match[1]!));
@@ -123,7 +125,7 @@ export function parseKnowledgeDoc(relPath: string, raw: string): KnowledgeDoc {
   const expectedId = relPath.replace(/\.md$/, '');
   if (parsed.data.id !== expectedId) {
     throw new Error(
-      `${relPath}: \`id\` alanı yola uymuyor (beklenen \`${expectedId}\`, bulunan \`${parsed.data.id}\`)`,
+      `${relPath}: \`id\` does not match the path (expected \`${expectedId}\`, found \`${parsed.data.id}\`)`,
     );
   }
 
@@ -181,11 +183,12 @@ export function freshnessReport(
         updated: doc.updated,
         confidence: doc.confidence,
         ageDays,
-        // Yaşı hesaplanamayan bir belge taze SAYILMAZ. Bilinmeyeni "sorun yok"
-        // yönünde yorumlamak, bu dosyadaki her garantinin tersidir.
-        // `!(x <= n)` NaN için true'dur; `x > n` ise false — fark budur.
-        // Gelecek tarihli bir belge de (negatif yaş) `confidence` ne olursa
-        // olsun eskimiş sayılır: bir şey yanlış ve kullanıcı bunu görmelidir.
+        // A document whose age cannot be computed does NOT count as fresh.
+        // Reading the unknown as "nothing wrong" is the opposite of every
+        // guarantee in this file. `!(x <= n)` is true for NaN; `x > n` is false —
+        // that is the difference. A future-dated document (negative age) also
+        // counts as stale whatever its `confidence`: something is wrong and the
+        // user should see it.
         stale: doc.confidence === 'volatile'
           ? !(ageDays <= VOLATILE_MAX_AGE_DAYS)
           : ageDays < 0,

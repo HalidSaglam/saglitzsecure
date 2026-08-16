@@ -5,7 +5,7 @@ import type { ScannedFile } from '../types.js';
 const LOCKFILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'bun.lock'];
 const DEPENDENCY_BLOCK = /"(?:dependencies|devDependencies|peerDependencies)"\s*:\s*\{\s*"/;
 
-/** Bir kilit dosyası, bulunduğu dizini ve altındaki her şeyi kapsar. */
+/** A lockfile covers the directory it sits in and everything beneath it. */
 function lockfileDirectories(files: readonly ScannedFile[]): Set<string> {
   const directories = new Set<string>();
   for (const file of files) {
@@ -18,10 +18,11 @@ function lockfileDirectories(files: readonly ScannedFile[]): Set<string> {
 }
 
 /**
- * Manifestin bulunduğu dizinden köke doğru yürüyerek kapsayan bir kilit
- * dosyası arar. Basename'e bakıp "ağaçta bir yerde kilit var" demek iki yönde
- * birden yanılır: fixture dizinindeki eski bir kilit gerçek kökü susturur,
- * kökte bağımlılığı olmayan bir monorepo ise alt paketini hiç denetletmez.
+ * Walks from the manifest's directory up to the root looking for a lockfile that
+ * covers it. Matching on basename and concluding "there is a lockfile somewhere
+ * in the tree" is wrong in both directions: a stale lockfile in a fixture
+ * directory would silence the real root, and a monorepo with no dependencies at
+ * the root would leave its sub-packages unaudited.
  */
 function isCoveredByLockfile(manifestPath: string, lockDirs: ReadonlySet<string>): boolean {
   const parts = manifestPath.split('/');
@@ -35,7 +36,7 @@ function isCoveredByLockfile(manifestPath: string, lockDirs: ReadonlySet<string>
 
 const lockfileMissing: Rule = {
   id: 'deps/lockfile-missing',
-  title: 'Bağımlılık kilit dosyası yok',
+  title: 'No dependency lockfile',
   scope: 'shared',
   requires: ['text'],
   knowledgeId: 'doctrine/supply-chain',
@@ -48,7 +49,7 @@ const lockfileMissing: Rule = {
 
     for (const manifest of ctx.files) {
       if ((manifest.path.split('/').pop() ?? '') !== 'package.json') continue;
-      // Bağımlılığı olmayan bir manifestin kilitlenecek bir şeyi yoktur.
+      // A manifest with no dependencies has nothing to lock.
       if (!DEPENDENCY_BLOCK.test(manifest.source)) continue;
       if (isCoveredByLockfile(manifest.path, lockDirs)) continue;
 
@@ -61,15 +62,15 @@ const lockfileMissing: Rule = {
         severity: 'medium',
         confidence: 'certain',
         evidence: [evidenceAt(manifest.path, manifest.source, at,
-          'Bağımlılıklar tanımlı ama hiçbir kilit dosyası bulunamadı.')],
+          'Dependencies are declared but no lockfile was found.')],
         cwe: lockfileMissing.cwe,
         asvs: lockfileMissing.asvs,
         knowledgeId: lockfileMissing.knowledgeId,
         remediationHint:
-          'Kilit dosyasını üretip (`npm install`, `pnpm install`, `yarn install`) depoya ekleyin. ' +
-          'Kilit dosyası olmadan her kurulum farklı sürümler çekebilir: bir bağımlılığın ele ' +
-          'geçirilmiş bir yaması sizin sürümünüz olmadan sizin derlemenize girebilir. CI\'da ' +
-          '`npm ci` gibi kilit dosyasına sadık kurulum komutlarını kullanın.',
+          'Generate the lockfile (`npm install`, `pnpm install`, `yarn install`) and commit it. ' +
+          'Without a lockfile every install can pull different versions: a compromised patch ' +
+          'release of a dependency can enter your build without your version changing. In CI, ' +
+          'use install commands that honour the lockfile, such as `npm ci`.',
         scope: 'shared',
       });
     }

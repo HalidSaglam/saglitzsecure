@@ -67,26 +67,26 @@ describe('parsePlist', () => {
     expect(result.value.A).toBe('a & b <c>');
   });
 
-  // ── başarısızlık, sessiz boşluk değil ──
+  // ── failure, not a silent blank ──
   it('fails loudly on a binary plist rather than returning an empty result', () => {
     const result = parsePlist('bplist00');
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.reason).toContain('(binary) plist');
+    expect(result.reason).toContain('Binary plist is not supported');
   });
 
   it('fails on a file that is not a plist at all', () => {
     const result = parsePlist('{"json": true}');
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.reason).toContain('plist');
+    expect(result.reason).toContain('not an XML plist');
   });
 
   it('fails on a truncated plist instead of returning half a dictionary', () => {
     const result = parsePlist('<plist><dict><key>A</key><string>a');
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.reason).toContain('kapatılmamış');
+    expect(result.reason).toContain('not closed');
   });
 
   it('resolves a key that itself contains dots', () => {

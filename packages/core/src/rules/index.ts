@@ -7,8 +7,8 @@ import { secretRules } from './secrets.js';
 import { transportRules } from './transport.js';
 
 /**
- * Faz 0'ın tamamı. Bir kuralın burada olmaması, hiç çalışmaması demektir —
- * bu yüzden yeni bir kural eklerken tek yapılacak iş onu bu listeye koymaktır.
+ * All of phase 0. A rule that is not here does not run at all — so adding a new
+ * rule means exactly one thing: putting it in this list.
  */
 export const allRules: Rule[] = [
   ...secretRules,

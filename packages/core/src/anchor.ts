@@ -2,9 +2,9 @@ import type { Evidence, ScannedFile } from './types.js';
 import { evidenceAt } from './text.js';
 
 /**
- * "Eksik yapılandırma" bulgularının kanıt sorunu: eksik olan şeyin bir satırı
- * yoktur. Çözüm, o yapılandırmanın *bulunması gereken* dosyayı göstermektir —
- * kullanıcı böylece nereye bakacağını bilir.
+ * The evidence problem with "missing configuration" findings: the thing that is
+ * missing has no line. The fix is to point at the file where that configuration
+ * *should* live — so the user knows where to look.
  */
 const ANCHOR_PREFERENCE = [
   'next.config.ts', 'next.config.mjs', 'next.config.js', 'next.config.cjs',
@@ -21,6 +21,6 @@ export function configAnchor(files: readonly ScannedFile[], note: string): Evide
     file: '.',
     line: 1,
     excerpt: '',
-    note: `${note} (Yapılandırma içerebilecek bir dosya bulunamadı.)`,
+    note: `${note} (No file that could hold this configuration was found.)`,
   };
 }

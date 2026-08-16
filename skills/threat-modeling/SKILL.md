@@ -1,73 +1,74 @@
 ---
 name: threat-modeling
-description: Bir sistemin neye karşı korunması gerektiğini belirlemek için kullanılır — yeni bir projeye başlarken, bir mimari kararı vermeden önce, ya da "bu sistem yeterince güvenli mi" sorusu sorulduğunda. Kod okumaz; varlıkları, güven sınırlarını ve saldırgan modelini çıkarır.
+description: Use to work out what a system needs to be protected against — when starting a new project, before making an architectural decision, or when the question "is this system secure enough?" comes up. Reads no code; derives the assets, the trust boundaries and the attacker model.
 ---
 
-# Tehdit modelleme
+# Threat modelling
 
-Bu skill bir denetim değil, bir çerçevedir: sistemin ne taşıdığını, kimin nereden
-saldırabileceğini ve hangi hedefe göre tasarlanması gerektiğini belirler. Kod
-**yazılmadan** ya da denetim **başlamadan önce** devreye girer.
+This skill is not an audit but a frame: it settles what the system carries, who can attack it
+from where, and which target it should be designed against. It comes in **before** code is
+written or **before** an audit starts.
 
-Kullanıcı yazılmış kodun güvenli olup olmadığını soruyorsa bu skill değil, security-audit
-skill'i devrededir; kod yazmadan önce belirli bir kararın (çerez, CORS, sır saklama gibi)
-güvenli varsayılanını istiyorsa secure-by-default devrededir. Bu skill ikisinden de önce
-gelir: hangi varlığın önemli olduğunu ve hangi sınırın korunması gerektiğini belirler,
-sonra diğer ikisi o bilgiyle çalışır.
+If the user is asking whether code that has been written is secure, the skill in play is
+security-audit, not this one; if they want the secure default for a specific decision (cookies,
+CORS, storing a secret) before writing code, secure-by-default is in play. This skill comes
+before both: it settles which asset matters and which boundary needs protecting, and the other
+two then work with that.
 
-## 1. `threat_model` çağır
+## 1. Call `threat_model`
 
-`path` olarak projenin mutlak kök dizinini ver. Dönen sonuç şunları taşır:
+Give the project's absolute root directory as `path`. The result carries:
 
-- **`assets`** — sistemin taşıdığı değerli şeyler (kullanıcı hesapları, sunucu tarafı sırlar,
-  cihazda saklanan veri).
-- **`trustBoundaries`** — hangi tarafın diğerine güvenmediği sınırlar (tarayıcı ↔ sunucu,
-  uygulama ↔ ağ).
-- **`attacker`** — modellenen saldırgan tipleri (kimliği doğrulanmamış kullanıcı, yetkisiz
-  ama kimliği doğrulanmış kullanıcı, depoyu okuyabilen biri).
-- **`targetLevel`** — önerilen ASVS seviyesi.
-- **`path`** — her biri bir bilgi bölümüne (`knowledgeId`) ve o bölümün neden bu sırada
-  geldiğine (`why`) bağlı, okunacak sıralı adımlar.
+- **`assets`** — the valuable things the system holds (user accounts, server-side secrets, data
+  stored on the device).
+- **`trustBoundaries`** — the boundaries where one side does not trust the other (browser ↔
+  server, app ↔ network).
+- **`attacker`** — the attacker types being modelled (an unauthenticated user, an authenticated
+  but unauthorised user, someone who can read the repository).
+- **`targetLevel`** — the suggested ASVS level.
+- **`path`** — ordered steps to read, each tied to a knowledge section (`knowledgeId`) and to why
+  it comes at that point in the order (`why`).
 
-Proje tipi tespit edilemezse (`kinds` boş döner) araç yine de tür bağımsız bir çekirdek model
-verir (sırlar, yetkilendirme, bağımlılıklar); `notes` alanı bunun projeye özgü varlık ve
-sınırlarla elle tamamlanması gerektiğini söyler — bu notu atlama.
+If the project type cannot be detected (`kinds` comes back empty) the tool still gives a
+type-independent core model (secrets, authorization, dependencies); the `notes` field says that
+this has to be completed by hand with the project's own assets and boundaries — do not skip that
+note.
 
-## 2. Seviye kararı kullanıcınındır
+## 2. The level decision is the user's
 
-Araç `targetLevel` olarak L2 önerir, çünkü sistemin gerçek değerini bilemez: L1 yalnızca
-düşük riskli, veri taşımayan uygulamalar için savunulabilir; L3 düzenlemeye tabi ya da yüksek
-değerli sistemler içindir. L1 mi L3 mü daha uygun olduğunu kullanıcıya sor — sistemin ne
-taşıdığını, kimin kullandığını, hangi düzenlemeye tabi olduğunu bilen odur. Aracın önerdiği
-L2'yi sorgusuzca kabul edip kararı kullanıcı adına verme.
+The tool suggests L2 as the `targetLevel` because it cannot know the system's real value: L1 is
+defensible only for low-risk applications that carry no data; L3 is for regulated or high-value
+systems. Ask the user whether L1 or L3 fits better — they are the one who knows what the system
+carries, who uses it and which regulation it falls under. Do not accept the tool's L2 without
+question and make the decision on the user's behalf.
 
-## 3. Yol adımlarını `security_guide` ile derinleştir
+## 3. Deepen the path steps with `security_guide`
 
-`path` içindeki her adım bir `knowledgeId`'ye bağlıdır ama o bölümün tam metnini taşımaz.
-Kullanıcı bir adımı derinleştirmek istediğinde ya da adımı somut bir tavsiyeye çevirmen
-gerektiğinde `security_guide`'ı o bölümün konusuyla çağır (`explain_finding` ilgili kuralın
-bağlı olduğu bölümü de verir, bir bulgudan geliyorsan onu kullan). Bölümün tarihini ve
-birincil kaynağını aktar; hafızadan tavsiye verme.
+Every step in `path` is tied to a `knowledgeId` but does not carry that section's full text. When
+the user wants to go deeper on a step, or when you need to turn a step into concrete advice, call
+`security_guide` with that section's topic (`explain_finding` also gives the section a rule is
+tied to; if you came from a finding, use that). Pass on the section's date and primary source; do
+not give advice from memory.
 
-## 4. Motorun ulaşamadığı alanlar için `deep_review_protocol`'e geç
+## 4. For the areas the engine cannot reach, move to `deep_review_protocol`
 
-Tehdit modeli, statik olarak denetlenemeyen bir riski işaret ediyorsa (yetkilendirme mantığı,
-tenant izolasyonu, iş mantığı istismarı, oturum yönetimi) bu skill orada durur ve
-`deep_review_protocol`'e geçilir. Alan adı olarak yalnızca şu dördü kullanılır: `authz`,
-`tenant`, `business-logic`, `session`. Protokol o alan için hangi dosyalara hangi sırayla
-bakılacağını ve kanıtsız bulgu yazma yasağını verir; bulguları bu skill değil, o protokol
-üretir.
+If the threat model points at a risk that cannot be audited statically (authorization logic,
+tenant isolation, business logic abuse, session management), this skill stops there and hands
+over to `deep_review_protocol`. Only these four area names are used: `authz`, `tenant`,
+`business-logic`, `session`. The protocol gives, for that area, which files to look at in which
+order and the ban on writing a finding without evidence; the findings are produced by that
+protocol, not by this skill.
 
-## Yasaklar
+## Prohibitions
 
-- **Tehdit modeli bir bulgu listesi değildir.** Bu skill hiçbir açığın var olduğunu iddia
-  etmez; neye bakılması gerektiğini söyler. "Muhtemelen burada bir açık var" bir bulgu değil,
-  `deep_review_protocol` ya da `scan_project` ile doğrulanacak bir varsayımdır.
-- **Bulgu iddiası kanıtsız yapılmaz.** Bir bulgu iddiası yalnızca `scan_project`'in ürettiği
-  ya da `deep_review_protocol`'ün dosya+satır kanıtıyla desteklediği bir sonuçtan gelir; bu
-  skill'in kendisi hiçbirini üretmez.
-- **Seviye kararı varsayılmaz.** `targetLevel` bir öneridir, nihai karar değildir; kullanıcıya
-  sorulmadan L1 ya da L3'e atlanmaz.
-- **Kapsanmayan bir alan için yöntem uydurma.** `deep_review_protocol` dört alan dışında bir
-  şey kabul etmez; kullanıcının kastettiği alanı bu dörde eşle, karşılığı yoksa aracın verdiği
-  reddi olduğu gibi aktar.
+- **A threat model is not a finding list.** This skill never claims that any vulnerability
+  exists; it says what needs to be looked at. "There is probably a hole here" is not a finding
+  but an assumption to be verified with `deep_review_protocol` or `scan_project`.
+- **A finding is never claimed without evidence.** A finding claim comes only from a result
+  produced by `scan_project` or backed by `deep_review_protocol` with file+line evidence; this
+  skill itself produces neither.
+- **The level decision is never assumed.** `targetLevel` is a suggestion, not a final decision;
+  do not jump to L1 or L3 without asking the user.
+- **Never invent a method for an area that is not covered.** `deep_review_protocol` accepts
+  nothing outside its four areas; map what the user meant onto those four, and if there is no
+  counterpart, pass the tool's refusal on as it is.

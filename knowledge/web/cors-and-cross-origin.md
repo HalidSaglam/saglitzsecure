@@ -1,13 +1,13 @@
 ---
 id: web/cors-and-cross-origin
-title: CORS ve kaynaklar arası erişim
+title: CORS and cross-origin access
 updated: 2026-08-14
 confidence: stable
 sources:
   - title: "MDN — Cross-Origin Resource Sharing (CORS)"
     url: https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS
     checked: 2026-08-14
-  - title: "WHATWG Fetch Living Standard — CORS protokolü"
+  - title: "WHATWG Fetch Living Standard — the CORS protocol"
     url: https://fetch.spec.whatwg.org/
     checked: 2026-08-14
   - title: "CWE-942: Permissive Cross-domain Security Policy with Untrusted Domains"
@@ -15,18 +15,18 @@ sources:
     checked: 2026-08-14
 ---
 
-## Kısa cevap
+## Short answer
 
-İzin verilen kaynaklar (origin) açık ve sonlu bir listeye bağlanır; gelen `Origin` başlığı doğrulanmadan yanıta yansıtılmaz. Kimlik bilgisi taşıyan uç noktalarda (`Access-Control-Allow-Credentials: true`) joker `*` tarayıcı tarafından zaten reddedilir — asıl tehlike, o `*`'ın yerine **gelen Origin'in körlemesine yansıtılmasıdır**, çünkü bu kombinasyon reddedilmez ve tam yetkiyle çalışır. Kaynak yansıtan her yanıt `Vary: Origin` taşımalıdır.
+Permitted origins are bound to an explicit, finite list; the incoming `Origin` header is never reflected into the response without being validated. On endpoints that carry credentials (`Access-Control-Allow-Credentials: true`) the wildcard `*` is already rejected by the browser — the real danger is **blindly reflecting the incoming Origin** in its place, because that combination is not rejected and works with full privileges. Every response that reflects an origin must carry `Vary: Origin`.
 
-## Neden önemli
+## Why it matters
 
-CORS'un mantığı çoğu zaman ters anlaşılır: CORS bir **kısıtlama** mekanizması değil, tarayıcının varsayılan kısıtlamasını **gevşetme** mekanizmasıdır. Yani bir CORS başlığı eklemek daima güvenliği azaltır; soru yalnızca ne kadar azalttığıdır.
+The logic of CORS is usually understood backwards: CORS is not a **restriction** mechanism but a mechanism for **relaxing** the browser's default restriction. That is, adding a CORS header always reduces security; the only question is by how much.
 
-Somut senaryo — "geliştirme sırasında CORS hatası alıyorduk, düzelttik":
+A concrete scenario — "we were getting CORS errors during development, so we fixed it":
 
 ```ts
-// Bir uç noktada, hatayı susturmak için yazılmış hâli
+// What gets written at an endpoint to silence the error
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', req.headers.origin ?? '*');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -34,34 +34,34 @@ app.use((req, res, next) => {
 });
 ```
 
-Bu üç satır şunu yapar:
+Those three lines do this:
 
-1. Saldırgan `https://kotu-site.example` adresinde bir sayfa yayınlar ve kurbanı oraya çeker (bir reklam, bir forum bağlantısı, bir e-posta yeter).
-2. Sayfa, kurbanın tarayıcısından `fetch('https://app.sirket.example/api/me', { credentials: 'include' })` çağrısını yapar. Tarayıcı kurbanın oturum çerezini ekler — çünkü istek kurbanın tarayıcısından gidiyor ve çerez o alana ait.
-3. Sunucu `Origin: https://kotu-site.example` başlığını görür, onu **olduğu gibi** `Access-Control-Allow-Origin` olarak geri yazar ve `Allow-Credentials: true` ekler.
-4. Tarayıcı bu kombinasyonu geçerli sayar ve yanıtı saldırganın script'ine **okutur**. Kurbanın e-postası, adresi, API token'ı, ne varsa saldırganın sunucusuna gider.
+1. The attacker publishes a page at `https://evil-site.example` and lures the victim there (an ad, a forum link or an email is enough).
+2. The page calls `fetch('https://app.company.example/api/me', { credentials: 'include' })` from the victim's browser. The browser attaches the victim's session cookie — because the request comes from the victim's browser and the cookie belongs to that domain.
+3. The server sees the `Origin: https://evil-site.example` header, writes it back **as-is** as `Access-Control-Allow-Origin`, and adds `Allow-Credentials: true`.
+4. The browser considers this combination valid and **lets the attacker's script read** the response. The victim's email, address, API token — whatever is there goes to the attacker's server.
 
-Kritik ayrım burada: `Allow-Origin: *` + `Allow-Credentials: true` yazıldığında tarayıcı isteği **reddeder** ve geliştirici hemen fark eder. Yansıtma yapıldığında ise hiçbir hata çıkmaz; sistem sorunsuz çalışıyor görünür. Yani daha "düzgün" görünen çözüm, daha tehlikeli olanıdır.
+The critical distinction is here: when `Allow-Origin: *` and `Allow-Credentials: true` are written together, the browser **rejects** the request and the developer notices immediately. With reflection, no error appears at all; the system looks like it is working fine. That is, the solution that looks "cleaner" is the more dangerous one.
 
-`Vary: Origin` eksikliğinin senaryosu ise önbellekten gelir: bir CDN ya da ara vekil sunucu, `Origin: https://ortak.example` için üretilmiş `Access-Control-Allow-Origin: https://ortak.example` yanıtını önbelleğe alır ve aynı yanıtı **başka bir origin'den** gelen isteğe servis eder. Sunucu doğru davranmıştır; önbellek yanlış eşleştirmiştir.
+The scenario for a missing `Vary: Origin` comes from caching: a CDN or intermediate proxy caches the `Access-Control-Allow-Origin: https://partner.example` response produced for `Origin: https://partner.example` and serves that same response to a request from **a different origin**. The server behaved correctly; the cache matched incorrectly.
 
-## Doğru yapılandırma
+## Correct configuration
 
-Beyaz liste kesin ve kapalıdır; eşleşme yoksa CORS başlığı **hiç gönderilmez**:
+The allow-list is exact and closed; if there is no match, the CORS header is **not sent at all**:
 
 ```ts
 const ALLOWED_ORIGINS = new Set([
-  'https://app.sirket.example',
-  'https://admin.sirket.example',
+  'https://app.company.example',
+  'https://admin.company.example',
 ]);
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
 
-  // Vary daima gönderilir: yanıt Origin'e göre değişiyorsa, önbellek bunu bilmelidir.
-  // `res.vary()` mevcut Vary değerine EKLER; `res.setHeader('Vary', …)` ise
-  // başka bir katmanın (sıkıştırma için `Accept-Encoding` gibi) yazdığı değeri
-  // sessizce siler ve yeni bir önbellek hatası açar.
+  // Vary is always sent: if the response varies by Origin, the cache must know it.
+  // `res.vary()` APPENDS to the existing Vary value; `res.setHeader('Vary', …)`
+  // silently deletes a value written by another layer (such as `Accept-Encoding`
+  // for compression) and opens a new cache defect.
   res.vary('Origin');
 
   if (origin !== undefined && ALLOWED_ORIGINS.has(origin)) {
@@ -77,17 +77,17 @@ app.use((req, res, next) => {
 });
 ```
 
-Kimlik bilgisi taşımayan, gerçekten herkese açık bir uç nokta (örneğin bir fiyat listesi) sade kalır — burada `*` doğru cevaptır:
+An endpoint that carries no credentials and really is public (a price list, say) stays simple — here `*` is the right answer:
 
 ```ts
 res.setHeader('Access-Control-Allow-Origin', '*');
-// Allow-Credentials YOK. Çerez YOK. Authorization YOK.
+// NO Allow-Credentials. NO cookies. NO Authorization.
 ```
 
-Next.js Route Handler için aynı yapı:
+The same structure for a Next.js Route Handler:
 
 ```ts
-const ALLOWED = new Set(['https://app.sirket.example']);
+const ALLOWED = new Set(['https://app.company.example']);
 
 export async function GET(request: Request) {
   const origin = request.headers.get('origin');
@@ -102,25 +102,25 @@ export async function GET(request: Request) {
 }
 ```
 
-## Sık yapılan hatalar
+## Common mistakes
 
-- **Gelen `Origin`'i doğrulamadan yansıtmak.** Bu, "her kaynağa izin ver" ile aynı şeydir — üstelik `credentials` ile birlikte çalıştığı için daha kötüsüdür.
-- **Alan adını `endsWith` veya `includes` ile kontrol etmek.** `origin.endsWith('sirket.example')` kontrolünü `https://kotusirket.example` geçer; `origin.includes('sirket.example')` kontrolünü `https://sirket.example.kotu.example` geçer. Karşılaştırma tam dizge eşitliğiyle, şema ve port dahil yapılmalıdır.
-- **Alt alan adlarını düzenli ifadeyle açmak.** `^https://.*\.sirket\.example$` gibi bir desen, ele geçirilmiş ya da kullanıcı içeriği barındıran her alt alanı (`musteri123.sirket.example`) API'nize tam erişimle bağlar.
-- **`null` origin'e izin vermek.** `Origin: null` bir kimlik değildir; `data:` URI'leri, sandbox'lı iframe'ler ve `file://` sayfaları bu değeri gönderir. Beyaz listeye `'null'` eklemek, saldırganın kolayca üretebileceği bir bağlamı yetkilendirir.
-- **`Vary: Origin` göndermemek.** Sunucu doğru çalışsa bile önbellek yanlış origin'e doğru yanıtı servis eder; bu bir önbellek zehirlenmesidir.
-- **Ön kontrol (preflight) isteğini yetkilendirme noktası sanmak.** `OPTIONS` yanıtı yalnızca tarayıcıya bilgi verir; asıl isteği yetkilendiren şey sunucudaki oturum kontrolüdür.
+- **Reflecting the incoming `Origin` without validating it.** This is the same as "allow every origin" — and worse, because it works together with `credentials`.
+- **Checking the domain with `endsWith` or `includes`.** `https://evilcompany.example` passes an `origin.endsWith('company.example')` check; `https://company.example.evil.example` passes an `origin.includes('company.example')` check. The comparison must be exact string equality, including scheme and port.
+- **Opening up subdomains with a regular expression.** A pattern like `^https://.*\.company\.example$` connects every subdomain that is compromised or hosts user content (`customer123.company.example`) to your API with full access.
+- **Allowing the `null` origin.** `Origin: null` is not an identity; `data:` URIs, sandboxed iframes and `file://` pages send this value. Adding `'null'` to the allow-list authorizes a context the attacker can trivially produce.
+- **Not sending `Vary: Origin`.** Even when the server behaves correctly, the cache serves the right response to the wrong origin; this is cache poisoning.
+- **Mistaking the preflight request for an authorization point.** The `OPTIONS` response only informs the browser; what authorizes the actual request is the session check on the server.
 
-## Sınırlar
+## Limits
 
-**CORS bir yetkilendirme mekanizması değildir ve bu bölümdeki hiçbir tavsiye sunucu tarafı yetkilendirmenin yerine geçmez.** CORS'u uygulayan taraf tarayıcıdır; tarayıcı olmayan hiçbir istemci onu uygulamaz. `curl`, Postman, bir Python betiği, bir mobil uygulama, bir sunucudan sunucuya çağrı ya da başka bir sunucudaki basit bir vekil — hepsi CORS başlıklarını tamamen yok sayar ve uç noktanıza doğrudan erişir. Yani bir uç noktayı "CORS ile kapattık" demek, yalnızca "tarayıcıdaki başka sayfaların script'lerine kapattık" demektir; verinin kendisi hâlâ kimlik doğrulama ve yetkilendirmeyle korunmalıdır.
+**CORS is not an authorization mechanism, and nothing in this section replaces server-side authorization.** The party that implements CORS is the browser; no non-browser client implements it. `curl`, Postman, a Python script, a mobile app, a server-to-server call or a simple proxy on another server — all of them ignore CORS headers entirely and reach your endpoint directly. So saying an endpoint has been "closed off with CORS" only means "closed off to scripts on other pages in a browser"; the data itself must still be protected by authentication and authorization.
 
-İkinci sınır: CORS yalnızca **yanıtın okunmasını** sınırlar, isteğin **gönderilmesini** değil. Basit bir istek (örneğin `POST` + `application/x-www-form-urlencoded`) ön kontrol tetiklemez ve sunucuya ulaşır; tarayıcı yalnızca yanıtı script'ten gizler. Yan etkisi olan bir uç nokta için bu hiçbir şey ifade etmez — CSRF savunması (`SameSite` çerezleri ve CSRF token'ları) ayrıca gereklidir.
+Second limit: CORS restricts only **reading the response**, not **sending the request**. A simple request (for example `POST` + `application/x-www-form-urlencoded`) triggers no preflight and reaches the server; the browser only hides the response from the script. For an endpoint with side effects that means nothing — CSRF defence (`SameSite` cookies and CSRF tokens) is required as well.
 
-Üçüncü sınır tespitle ilgilidir: CORS yapılandırması sıklıkla uygulama kodunda değil, bir API gateway'de, bir CDN kuralında, bir `vercel.json` dosyasında ya da bir bulut sağlayıcının konsol ayarında durur. Kaynak kodda görünen bir `cors()` çağrısı, üretimde geçerli olan tek yapılandırma olmayabilir.
+The third limit concerns detection: CORS configuration frequently lives not in application code but in an API gateway, a CDN rule, a `vercel.json` file or a cloud provider's console setting. A `cors()` call visible in the source may not be the only configuration in effect in production.
 
-## Kaynaklar
+## Sources
 
-- **MDN — Cross-Origin Resource Sharing (CORS)** — basit ve ön kontrollü istekler, kimlik bilgili istekler ve `Access-Control-*` başlıklarının davranışı; kimlik bilgili isteklerde joker `*` kullanılamayacağı. <https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS> (kontrol: 2026-08-14)
-- **WHATWG Fetch Living Standard — CORS protokolü** — CORS'un normatif tanımı; hangi isteklerin ön kontrol tetiklediği ve kimlik bilgisi modu kuralları (Living Standard, son güncelleme 2 Temmuz 2026). <https://fetch.spec.whatwg.org/> (kontrol: 2026-08-14)
-- **CWE-942: Permissive Cross-domain Security Policy with Untrusted Domains** — aşırı geniş kaynaklar arası politika zayıflığının kanonik tanımı. <https://cwe.mitre.org/data/definitions/942.html> (kontrol: 2026-08-14)
+- **MDN — Cross-Origin Resource Sharing (CORS)** — simple and preflighted requests, credentialed requests and the behaviour of the `Access-Control-*` headers; that the wildcard `*` cannot be used with credentialed requests. <https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS> (checked: 2026-08-14)
+- **WHATWG Fetch Living Standard — the CORS protocol** — the normative definition of CORS; which requests trigger a preflight, and the credentials-mode rules (Living Standard, last updated 2 July 2026). <https://fetch.spec.whatwg.org/> (checked: 2026-08-14)
+- **CWE-942: Permissive Cross-domain Security Policy with Untrusted Domains** — the canonical definition of the overly permissive cross-origin policy weakness. <https://cwe.mitre.org/data/definitions/942.html> (checked: 2026-08-14)

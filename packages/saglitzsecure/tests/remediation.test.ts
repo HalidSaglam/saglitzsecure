@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { scanProject } from '../src/scan.js';
 import { saveScan } from '../src/scanstore.js';
 import { remediationPlan, sectionOf, applyTailoredInvariant } from '../src/remediation.js';
+import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 
 async function project(files: Record<string, string>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'sgs-rem-'));
@@ -34,6 +35,7 @@ describe('remediationPlan', () => {
     expect(step.rationale.knowledgeId).toBe('doctrine/secrets-management');
     expect(step.rationale.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(step.rationale.sources.length).toBeGreaterThan(0);
+    expect(step.rationale.text).toMatch(/\S/);
     expect(step.knowledgeLimits).toMatch(/\S/);
     expect(step.target.file).toBe('src/a.ts');
   });
@@ -46,12 +48,13 @@ describe('remediationPlan', () => {
 
     const [step] = (await remediationPlan(root, report.scanId, [target.fingerprint])).steps;
     expect(step.change.tailored).toBe(true);
-    // Bu test yalnızca kalıp TESPİTİNİ sınar: `idiom`un projenin gerçek çerez yazımını
-    // (`res.cookie`) taşıdığını doğrular. `snippet`in kendisinin bu yazıma UYARLANDIĞINI
-    // sınamaz — çünkü uyarlamıyor: `snippet` her zaman bilgi belgesinin `## Doğru
-    // yapılandırma` bölümüdür, hangi proje olursa olsun bayt bayt aynıdır (bkz. spec §5.1,
-    // Faz 1a tamamlanma kontrolü kriter 4). Aşağıdaki `toMatch(/\S/)` yalnızca snippet'in
-    // boş olmadığını doğrular, projeye uyduğunu değil — snippet fitting bu sürümde YOK.
+    // This test checks idiom DETECTION only: that `idiom` carries the project's real
+    // cookie idiom (`res.cookie`). It does NOT check that `snippet` itself was FITTED to
+    // that idiom — because it is not: `snippet` is always the knowledge document's
+    // `## Correct configuration` section, byte for byte the same whatever the project (see
+    // spec §5.1, phase 1a completion check criterion 4). The `toMatch(/\S/)` below only
+    // verifies the snippet is non-empty, not that it fits the project — snippet fitting
+    // does NOT exist in this release.
     expect(step.change.idiom.join(' ')).toContain('res.cookie');
     expect(step.change.snippet).toMatch(/\S/);
   });
@@ -67,9 +70,9 @@ describe('remediationPlan', () => {
     expect(step.change.idiom.join(' ')).toContain('next.config.js');
   });
 
-  // ── uydurma yasağı: kalıp okunamadığında bunu SÖYLEMEK zorunda ──
+  // ── no invention: when the idiom cannot be read, it has to SAY so ──
   it('says a step is generic when it cannot read the project’s idiom', async () => {
-    // `next.config.js` YOK: header'ların nerede yapılandırıldığı bilinmiyor.
+    // NO `next.config.js`: where the headers are configured is unknown.
     const root = await project(BASE);
     const report = await scanProject({ root });
     await saveScan(root, report);
@@ -77,7 +80,7 @@ describe('remediationPlan', () => {
 
     const plan = await remediationPlan(root, report.scanId, [target.fingerprint]);
     expect(plan.steps[0]!.change.tailored).toBe(false);
-    expect(plan.notes.join(' ')).toContain('geneldir');
+    expect(plan.notes.join(' ')).toContain('the suggested code is generic');
   });
 
   it('orders a gitignore fix before rotating the key it would otherwise re-leak', async () => {
@@ -116,12 +119,12 @@ describe('remediationPlan', () => {
     expect(await readFile(join(root, 'src/a.ts'), 'utf8')).toBe(before);
   });
 
-  // ── Fix round 1 — C1: secret/* bulguları koşulsuzca "uyarlandı" DEĞİLDİR ──
+  // ── Fix round 1 — C1: secret/* findings are NOT unconditionally "tailored" ──
   it('does not present the generic secrets snippet as project-fitted when no framework is detected (Vault-shaped project)', async () => {
-    // `BASE` içinde `package.json` "next"e bağımlı görünse de framework
-    // yalnızca `next.config.*` gibi işaretçi dosyalarından okunur — burada
-    // yok. `.env.example` de yok. Bu, Express + node-vault kullanan, hiçbir
-    // proje kalıbı okunamayan bir depoyu taklit eder.
+    // Even though the `package.json` in `BASE` looks like it depends on "next", the
+    // framework is read only from marker files such as `next.config.*` — and there is
+    // none here. Nor is there a `.env.example`. This imitates a repository using
+    // Express + node-vault, where no project idiom can be read at all.
     const root = await project({ ...BASE, 'src/vault.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
     const report = await scanProject({ root });
     await saveScan(root, report);
@@ -131,56 +134,95 @@ describe('remediationPlan', () => {
     expect(plan.steps[0]!.change.tailored).toBe(false);
     expect(plan.steps[0]!.change.idiom).toEqual([]);
     expect(plan.notes.join(' ')).toContain('secret/hardcoded-api-key');
-    expect(plan.notes.join(' ')).toContain('geneldir');
+    expect(plan.notes.join(' ')).toContain('the suggested code is generic');
   });
 
   it('the tailored invariant forces false whenever a step would claim tailoring with zero supporting facts', () => {
-    // Kural tablosu (`isTailored`) ileride kayabilir; bu denetim doğrudan
-    // kanıtlanır, bir kuralın bugün bu durumu üretip üretmediğine bağlı kalınmaz.
+    // The per-rule table (`isTailored`) may drift later; this check is proved
+    // directly rather than depending on whether some rule produces this state today.
     expect(applyTailoredInvariant(true, [])).toBe(false);
     expect(applyTailoredInvariant(true, ['framework: next'])).toBe(true);
     expect(applyTailoredInvariant(false, [])).toBe(false);
     expect(applyTailoredInvariant(false, ['framework: next'])).toBe(false);
   });
 
-  // ── Fix round 1 — I1: sectionOf satır başına demirlenir, çitleri atlar ──
+  // ── Fix round 1 — I1: sectionOf is anchored to the line start and skips fences ──
   it('sectionOf ignores a heading-shaped line that only appears inside an earlier code fence', () => {
     const body = [
-      '## Kısa cevap',
+      '## Short answer',
       'a',
       '```md',
-      '## Doğru yapılandırma',
-      'BU BİR ÖRNEKTİR, gerçek bölüm değil',
+      '## Correct configuration',
+      'THIS IS AN EXAMPLE, not the real section',
       '```',
-      '## Doğru yapılandırma',
-      'gerçek içerik burada',
-      '## Sınırlar',
-      'sınır metni',
+      '## Correct configuration',
+      'the real content is here',
+      '## Limits',
+      'limits text',
     ].join('\n');
 
-    expect(sectionOf(body, '## Doğru yapılandırma')).toBe('gerçek içerik burada');
+    expect(sectionOf(body, '## Correct configuration')).toBe('the real content is here');
   });
 
   it('sectionOf does not truncate a section at a heading-shaped line inside its own code fence', () => {
     const body = [
-      '## Doğru yapılandırma',
+      '## Correct configuration',
       '```ts',
       'const x = 1;',
-      '## bu satır çit içinde, başlık değildir',
+      '## this line is inside a fence, it is not a heading',
       'const y = 2;',
       '```',
-      'çitten sonraki düz metin',
-      '## Sınırlar',
-      'sınır metni',
+      'plain text after the fence',
+      '## Limits',
+      'limits text',
     ].join('\n');
 
-    const section = sectionOf(body, '## Doğru yapılandırma');
+    const section = sectionOf(body, '## Correct configuration');
     expect(section).toContain('const y = 2;');
-    expect(section).toContain('çitten sonraki düz metin');
-    expect(section).not.toContain('sınır metni');
+    expect(section).toContain('plain text after the fence');
+    expect(section).not.toContain('limits text');
   });
 
-  // ── Fix round 1 — M2: yinelenen parmak izleri tekilleştirilir ──
+  // ── Nothing used to assert that `rationale.text` is non-empty. `sectionOf`
+  // returns '' rather than throwing when a heading is not found, so renaming one
+  // knowledge heading — or changing the string passed here — silently empties the
+  // rationale of EVERY step while the whole suite stays green: the plan still has
+  // its steps, its knowledgeId, its date and its sources, and only the sentence
+  // saying WHY the change matters is gone. These two tests close that. ──
+  it('gives every knowledge section a non-empty "Why it matters" body for the rationale to quote', async () => {
+    const docs = await loadKnowledge(KNOWLEDGE_DIR);
+    expect(docs.size).toBeGreaterThan(0);
+    for (const doc of docs.values()) {
+      expect(sectionOf(doc.body, '## Why it matters'), doc.id).toMatch(/\S/);
+    }
+  });
+
+  it('carries a non-empty rationale text on every step of a multi-rule plan', async () => {
+    const root = await project({
+      ...BASE,
+      'next.config.js': 'module.exports = {};',
+      '.env': "STRIPE_SECRET_KEY=sk_live_51HABCDEFGHIJKLMN\n",
+      'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';",
+      'src/auth.ts': "res.cookie('session', t, { maxAge: 1 });",
+      'src/api.ts': "fetch('http://api.example.com/v1');",
+    });
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+
+    const plan = await remediationPlan(
+      root,
+      report.scanId,
+      report.findings.map((f) => f.fingerprint),
+    );
+    // More than one rule must be represented, or a single empty section could
+    // still hide behind the others.
+    expect(new Set(plan.steps.map((s) => s.ruleId)).size).toBeGreaterThan(3);
+    for (const step of plan.steps) {
+      expect(step.rationale.text, `${step.ruleId} → rationale.text`).toMatch(/\S/);
+    }
+  });
+
+  // ── Fix round 1 — M2: repeated fingerprints are deduplicated ──
   it('deduplicates a repeated fingerprint into a single step and a single note', async () => {
     const root = await project(BASE);
     const report = await scanProject({ root });

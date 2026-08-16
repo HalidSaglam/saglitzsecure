@@ -12,15 +12,15 @@ import {
 } from '@saglitz/security-core';
 
 /**
- * Sabit bir dize yerine `package.json`dan okunur: sürüm tek bir kaynakta
- * (package.json) yaşar, burada ikinci bir kopyası tutulmaz. `dist/scan.js`
- * ve `src/scan.ts` paket kökünden aynı derinliktedir (`dist/`, `src/` ile
- * kardeş), bu yüzden `../package.json` ikisinde de aynı dosyaya çözümlenir —
- * derlenmiş pakette de, testte doğrudan kaynaktan çalışırken de. Bu rapora
- * damgalanan sürümün gerçekten paketin sürümü olduğunu build zamanı bir
- * eşleşme değil, tek kaynaktan okuma garanti eder; yine de gelecekte biri
- * bunu tekrar bir sabite çevirirse diye `scripts/preflight-release.mjs`
- * bunu ayrıca doğrular.
+ * Read from `package.json` rather than hard-coded: the version lives in one
+ * place (package.json) and no second copy is kept here. `dist/scan.js` and
+ * `src/scan.ts` sit at the same depth from the package root (`dist/` is a
+ * sibling of `src/`), so `../package.json` resolves to the same file in both —
+ * in the built package and when tests run straight from source. What guarantees
+ * that the version stamped into a report really is the package's version is this
+ * single-source read, not a build-time match; even so, in case someone turns it
+ * back into a constant one day, `scripts/preflight-release.mjs` verifies it
+ * separately.
  */
 const PACKAGE_JSON = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -32,31 +32,32 @@ export interface ScanOptions {
   root: string;
   target?: 'auto' | 'web' | 'apple';
   maxFileBytes?: number;
-  /** Gitignore söz dizimli, kullanıcının bilinçli olarak dışladığı desenler. */
+  /** Patterns the user deliberately excluded, in gitignore syntax. */
   exclude?: string[];
 }
 
-/** Faz 0'da yalnızca metin yeteneği vardır; 'ir' ve 'taint' sonraki fazlarda gelir. */
+/** In phase 0 only the text capability exists; 'ir' and 'taint' arrive in later phases. */
 const CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>(['text']);
 
 export interface InternalScanResult {
   report: ScanReport;
   /**
-   * Bu taramada gerçekten okunan dosyaların yolu (`discovery.files`'ın aynısı,
-   * yalnızca `.path`). `ScanReport.coverage` bunu yalnızca sayı (`scannedFileCount`)
-   * olarak taşır — tam listeyi her `scan_project` yanıtına eklemek her çağrının
-   * yükünü (ve MCP'ye giden metni) projenin boyutuyla şişirir. `verifyFixes` bir
-   * bulgunun dosyasının BU taramada okunup okunmadığını bilmek zorunda olduğu için
-   * (ör. `.gitignore`'a eklenip görünmez olmuş bir dosya), zaten bellekte duran bu
-   * listeye paket-içi bir yoldan erişir; ikinci bir keşif taraması yapılmaz.
+   * The paths of the files actually read in this scan (the same as
+   * `discovery.files`, just `.path`). `ScanReport.coverage` carries only the
+   * count (`scannedFileCount`) — putting the full list into every `scan_project`
+   * response would inflate the payload of every call (and the text sent over MCP)
+   * with the size of the project. Because `verifyFixes` has to know whether a
+   * finding's file was read in THIS scan (a file added to `.gitignore` and thus
+   * gone invisible, say), it reaches this already-in-memory list through an
+   * in-package path; no second discovery pass is run.
    */
   scannedFiles: string[];
 }
 
 /**
- * `scanProject`'in gövdesi. Ayrı tutulmasının tek sebebi: `verifyFixes`'in
- * `discovery.files`'ın yol listesine ihtiyacı var ama bunu genel `ScanReport`
- * sözleşmesine (ve dolayısıyla her `scan_project` yanıtına) eklemeden.
+ * The body of `scanProject`. The only reason it is kept separate: `verifyFixes`
+ * needs the path list from `discovery.files`, without adding it to the public
+ * `ScanReport` contract (and therefore to every `scan_project` response).
  */
 async function runScan(options: ScanOptions): Promise<InternalScanResult> {
   const startedAt = new Date().toISOString();
@@ -88,8 +89,8 @@ async function runScan(options: ScanOptions): Promise<InternalScanResult> {
       notes: [...STANDING_COVERAGE_NOTES, ...DISCOVERY_LIMITATIONS],
       excluded: discovery.excluded,
     },
-    // `verifyFixes`'in bu taramayı bir sonraki doğrulama için AYNEN
-    // tekrarlayabilmesi için (bkz. `ScanReport.scanOptions` belgesi).
+    // So `verifyFixes` can repeat this scan EXACTLY for the next verification
+    // (see the docs on `ScanReport.scanOptions`).
     scanOptions: {
       target,
       exclude: [...(options.exclude ?? [])],
@@ -101,8 +102,8 @@ async function runScan(options: ScanOptions): Promise<InternalScanResult> {
 }
 
 /**
- * Paket-içi kullanım için: rapor YANINDA taranan dosya yollarını da döner.
- * Dışa (index.ts üzerinden) açılmaz — yalnızca `verify.ts` kullanır.
+ * For in-package use: returns the scanned file paths ALONGSIDE the report. Not
+ * exported publicly (via index.ts) — only `verify.ts` uses it.
  */
 export async function scanProjectInternal(options: ScanOptions): Promise<InternalScanResult> {
   return runScan(options);

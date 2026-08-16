@@ -10,14 +10,14 @@ import type { Finding } from '../src/types.js';
 function finding(over: Partial<Finding> = {}): Finding {
   return {
     ruleId: 'secret/hardcoded-api-key',
-    title: 'Kaynakta gömülü API anahtarı',
+    title: 'API key embedded in source',
     severity: 'critical',
     confidence: 'certain',
     evidence: [{ file: 'src/a.ts', line: 3, excerpt: "const k = 'sk_live_51***'" }],
     cwe: ['CWE-798'],
     asvs: ['V6.4.1'],
     knowledgeId: 'doctrine/secrets-management',
-    remediationHint: 'Anahtarı ortam değişkenine taşıyın.',
+    remediationHint: 'Move the key to an environment variable.',
     scope: 'shared',
     fingerprint: '0000000000000000',
     ...over,
@@ -35,10 +35,10 @@ function report(findings: Finding[]): ScanReport {
     counts: countBySeverity(findings),
     coverage: {
       scannedFileCount: 12,
-      skipped: [{ path: 'big.ts', reason: 'Dosya boyut sınırını aşıyor.' }],
-      rulesNotRun: [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'ir yok' }],
+      skipped: [{ path: 'big.ts', reason: 'File exceeds the size limit.' }],
+      rulesNotRun: [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'no ir' }],
       ranRuleIds: ['secret/hardcoded-api-key'],
-      notes: ['Bu denetim ağ isteği yapmaz.'],
+      notes: ['This audit makes no network requests.'],
       excluded: { count: 0, patterns: [] },
     },
   };
@@ -85,7 +85,7 @@ describe('hasRuleFailure', () => {
 
   it('is false when diagnostics are only missing-capability — an honest scope limit, not an error', () => {
     const r = report([]);
-    r.coverage.rulesNotRun = [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'ir yok' }];
+    r.coverage.rulesNotRun = [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'no ir' }];
     expect(hasRuleFailure(r)).toBe(false);
   });
 
@@ -105,22 +105,25 @@ describe('toJson', () => {
 describe('toMarkdown', () => {
   it('ends with a coverage statement naming what was not covered', () => {
     const md = toMarkdown(report([finding()]));
-    expect(md).toContain('## Kapsama beyanı');
+    expect(md).toContain('## Coverage statement');
     expect(md).toContain('big.ts');
     expect(md).toContain('a/deep');
-    expect(md).toContain('Bu denetim ağ isteği yapmaz.');
+    expect(md).toContain('This audit makes no network requests.');
   });
 
   it('states plainly when nothing was found rather than implying safety', () => {
     const md = toMarkdown(report([]));
-    expect(md).toContain('Bulgu yok');
-    expect(md).toContain('## Kapsama beyanı');
-    expect(md).toContain('kapsanmayan alanlar için aşağıdaki beyanı okuyun');
-    // Yalnızca özet bölümü denetlenir. Kapsama beyanındaki "temiz değildir"
-    // bir olumsuzlamadır ve tam da bu yüzden orada durmalıdır; güvence
-    // iddiası aranacak yer, bulgu sayısının duyurulduğu özettir.
-    const summary = md.split('## Kapsama beyanı')[0] ?? '';
-    expect(summary).not.toMatch(/güvenlidir|güvendesiniz|temizdir|sorun yok|her şey yolunda/i);
+    expect(md).toContain('No findings');
+    expect(md).toContain('## Coverage statement');
+    expect(md).toContain('read the coverage statement below for the areas that were not covered');
+    // Only the summary section is checked. The "they are not clean" in the
+    // coverage statement is a negation and belongs exactly there; the place a
+    // reassurance claim would do damage is the summary, where the finding count
+    // is announced.
+    const summary = md.split('## Coverage statement')[0] ?? '';
+    expect(summary).not.toMatch(
+      /is secure|you(?:'re| are) safe|is clean|no (?:problems|issues)|all (?:good|clear)|everything (?:is )?(?:fine|ok)/i,
+    );
   });
 
   it('shows severity, confidence and evidence location for each finding', () => {
@@ -145,14 +148,14 @@ describe('toMarkdown', () => {
 
   it('warns that rules which could not run leave their areas unexamined', () => {
     const md = toMarkdown(report([]));
-    expect(md).toContain('Çalıştırılamayan kurallar');
-    expect(md).toContain('denetlenmemiştir, temiz değildir');
+    expect(md).toContain('Rules that could not run');
+    expect(md).toContain('these areas were not audited; they are not clean');
   });
 
   // ── fix round 2, I3: the coverage statement must say which rules actually ran ──
   it('renders how many rules ran out of the total registered rules', () => {
     const md = toMarkdown(report([]));
-    expect(md).toContain('Çalıştırılan kural sayısı: 1 / 15');
+    expect(md).toContain('Rules run: 1 / 15');
   });
 
   // ── fix round 2, C2: a zero-file scan must not read as a clean bill of health ──
@@ -161,18 +164,18 @@ describe('toMarkdown', () => {
     r.coverage.scannedFileCount = 0;
     r.coverage.ranRuleIds = [];
     const md = toMarkdown(r);
-    expect(md).toContain('Hiçbir dosya okunmadı');
+    expect(md).toContain('No files were read');
   });
 
   it('does not show the "nothing was read" warning when files were scanned', () => {
     const md = toMarkdown(report([]));
-    expect(md).not.toContain('Hiçbir dosya okunmadı');
+    expect(md).not.toContain('No files were read');
   });
 
   // ── user-configured exclusion must be visible, never silent ──
   it('does not mention exclusions when none are configured', () => {
     const md = toMarkdown(report([]));
-    expect(md).not.toContain('dışlanan');
+    expect(md).not.toContain('excluded');
   });
 
   it('reports the count and the patterns when exclusions are configured', () => {

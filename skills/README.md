@@ -1,32 +1,32 @@
-# SaglitzSecure skill'leri
+# SaglitzSecure skills
 
-MCP araç açıklaması Claude'a *ne çağırabileceğini* söyler; skill *ne zaman, hangi sırayla* ve
-sonuçla *ne yapmasının yasak olduğunu* söyler. Bu dizindeki her skill bir `SKILL.md`
-dosyasıdır ve içindeki her araç adı, kural kimliği ve bilgi bölümü kimliği
-`packages/saglitzsecure/tests/skills.test.ts` tarafından doğrulanır: var olmayan bir yeteneğe
-yönlendiren skill, hiç skill olmamasından kötüdür.
+An MCP tool description tells Claude *what it can call*; a skill tells it *when and in which
+order*, and *what it is forbidden to do* with the result. Every skill in this directory is a
+`SKILL.md` file, and every tool name, rule id and knowledge section id inside it is verified by
+`packages/saglitzsecure/tests/skills.test.ts`: a skill that points at a capability which does not
+exist is worse than no skill at all.
 
-## Faz 0 + Faz 1a'da yayınlananlar
+## Shipped in phase 0 + phase 1a
 
-| Skill | Ne zaman devreye girer |
+| Skill | When it comes into play |
 |---|---|
-| `threat-modeling` | Yeni bir projeye başlarken, bir mimari kararı vermeden önce, ya da "bu sistem yeterince güvenli mi" sorusu sorulduğunda. Kod okumaz; varlıkları, güven sınırlarını, saldırgan modelini ve hedeflenecek ASVS seviyesi için kullanıcıya sorulacak soruyu çıkarır. |
-| `secure-by-default` | Kullanıcı kodu **yazmadan önce**: oturum akışı, API uç noktası, dosya yükleme, çerez, Keychain, dış servis çağrısı. Konuyu bilgi tabanına bağlar, kapsanmayan konuda uydurmaz, yazılan kodu taramayla doğrular. |
-| `security-audit` | Kullanıcı yazılmış bir projenin güvenlik analizini, denetimini ya da "güvenli mi" sorusunun cevabını istediğinde. Tarar, önce kapsama beyanını okur, bulguları güven düzeyine sadık kalarak kanıtla sunar, neye bakılmadığını söyleyerek bitirir. |
-| `remediation` | Kullanıcı bulunan açıkların düzeltilmesini istediğinde — bir denetim raporundan sonraki her düzeltme isteği. Planı sırasıyla uygular ve `verify_fixes` ile düzeltmenin gerçekten işe yaradığını, yeni bir açık açmadığını kanıtlar — `closed` kümesinde görünmesi ve `notProvenFixed` işareti taşımaması koşuluyla; taşıyorsa kanıt eksiktir, skill'in kendisi bunu söyler. |
+| `threat-modeling` | When starting a new project, before making an architectural decision, or when the question "is this system secure enough?" comes up. Reads no code; derives the assets, the trust boundaries, the attacker model and the question to put to the user about which ASVS level to target. |
+| `secure-by-default` | **Before** the user writes the code: session flow, API endpoint, file upload, cookies, Keychain, a call to an external service. Ties the topic to the knowledge base, invents nothing on an uncovered topic, and verifies the code that was written with a scan. |
+| `security-audit` | When the user wants a security analysis or audit of a project that has been written, or an answer to "is this safe?". Scans, reads the coverage statement first, presents findings with evidence and stays faithful to the confidence level, and finishes by saying what was not looked at. |
+| `remediation` | When the user wants found vulnerabilities fixed — every fix request that follows an audit report. Applies the plan in order and uses `verify_fixes` to prove that the fix actually worked and opened no new hole — provided the finding shows up in the `closed` set and carries no `notProvenFixed` flag; if it carries one, the proof is incomplete, and the skill itself says so. |
 
-Sıra genelde şöyle işler: `threat-modeling` neye bakılacağına karar verir, `secure-by-default`
-yazılacak kodun varsayılanını belirler, `security-audit` yazılmış olanı denetler,
-`remediation` denetimde bulunanı kapatır. Bir istek birden fazlasına benziyorsa bu sıra
-korunur — örneğin düzeltme isteği önce denetimle başlar, çünkü düzeltilecek bulgunun kanıtı
-oradan gelir.
+The order usually runs like this: `threat-modeling` decides what to look at, `secure-by-default`
+settles the default for the code about to be written, `security-audit` audits what has been
+written, and `remediation` closes what the audit found. If a request looks like more than one of
+them, this order is kept — a fix request, for example, starts with an audit, because that is
+where the evidence for the finding to be fixed comes from.
 
-## Sonraki fazda gelecek
+## Coming in the next phase
 
-| Skill | Faz | Neyi getirir |
+| Skill | Phase | What it brings |
 |---|---|---|
-| `apple-app-hardening` | Faz 2 | iOS/macOS uygulamalarına özgü sertleştirme: hak (entitlement) yüzeyi, Keychain sınıfları, dağıtım yapılandırması. |
+| `apple-app-hardening` | Phase 2 | Hardening specific to iOS/macOS apps: the entitlement surface, Keychain classes, distribution configuration. |
 
-Bu skill bu depoda **yoktur** ve bu fazda yazılmaz; kendi spec'i ve planıyla gelir. Test
-`skills/` altında tam olarak dört dizin bulunmasını şart koşar, yani buraya erkenden eklenen
-bir taslak testi kırar.
+This skill does **not** exist in this repository and is not written in this phase; it comes with
+its own spec and plan. The test requires exactly four directories under `skills/`, so a draft
+added here early breaks the test.

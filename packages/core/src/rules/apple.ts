@@ -8,20 +8,21 @@ function infoPlists(ctx: RuleContext): ScannedFile[] {
 }
 
 /**
- * Ayrıştırılamayan bir plist, kuralın çökmesi değil, kuralın karşılaşmayı
- * beklediği bir durumdur. Fırlatmak tüm kuralı düşürür ve o koşuda BAŞKA bir
- * `Info.plist`'te gerçekten bulunmuş bir açığı da beraberinde götürür — bir
- * uygulama + eklenti hedefi taşıyan sıradan bir Apple projesinde bu yaygın.
+ * A plist that cannot be parsed is not a crash in the rule; it is a case the
+ * rule expects to meet. Throwing would take the whole rule down and carry away
+ * with it a vulnerability genuinely found in ANOTHER `Info.plist` in the same
+ * run — common in an ordinary Apple project with an app target plus an
+ * extension target.
  *
- * Bunun yerine okunamayan her dosya `info` şiddetinde bir bulgu olarak
- * bildirilir: kullanıcı raporda dosya adını ve neden okunamadığını görür,
- * diğer dosyalardan gelen gerçek bulgular da yerinde kalır. "Bakılmadı" ile
- * "temiz" yine ayrı kalır — ayrım artık raporun içindedir.
+ * Instead every unreadable file is reported as an `info`-severity finding: the
+ * user sees the file name and why it could not be read, and the real findings
+ * from the other files stay in place. "Not looked at" and "clean" remain
+ * separate — the distinction is now inside the report.
  */
 function reportUnreadable(ctx: RuleContext, rule: Rule, file: ScannedFile, reason: string): void {
   ctx.report({
     ruleId: rule.id,
-    title: `${rule.title} — dosya okunamadı`,
+    title: `${rule.title} — file could not be read`,
     severity: 'info',
     confidence: 'certain',
     evidence: [{ file: file.path, line: 1, excerpt: '', note: reason }],
@@ -29,9 +30,9 @@ function reportUnreadable(ctx: RuleContext, rule: Rule, file: ScannedFile, reaso
     asvs: rule.asvs,
     knowledgeId: rule.knowledgeId,
     remediationHint:
-      'Bu dosya çözümlenemediği için bu kural onun üzerinde çalışmadı — sonucu "temiz" ' +
-      'sayılamaz. XML plist ise biçimini düzeltin; ikili plist ise `plutil -convert xml1` ' +
-      'ile dönüştürüp yeniden tarayın.',
+      'This rule did not run over this file because the file could not be parsed — its result ' +
+      'cannot count as "clean". If it is an XML plist, fix its format; if it is a binary ' +
+      'plist, convert it with `plutil -convert xml1` and scan again.',
     scope: 'apple',
   });
 }
@@ -45,7 +46,7 @@ function keyEvidence(file: ScannedFile, parsed: PlistOk, path: string, note: str
 
 const atsArbitraryLoads: Rule = {
   id: 'apple/ats-arbitrary-loads',
-  title: 'App Transport Security tamamen devre dışı',
+  title: 'App Transport Security disabled entirely',
   scope: 'apple',
   requires: ['text'],
   knowledgeId: 'apple/ats-and-networking',
@@ -68,14 +69,14 @@ const atsArbitraryLoads: Rule = {
         severity: 'high',
         confidence: 'certain',
         evidence: [keyEvidence(file, parsed, 'NSAppTransportSecurity.NSAllowsArbitraryLoads',
-          'Bu ayar, uygulamanın tüm ağ trafiğinde şifrelenmemiş HTTP bağlantılarına izin verir.')],
+          'This setting permits unencrypted HTTP connections across all of the app\'s network traffic.')],
         cwe: atsArbitraryLoads.cwe,
         asvs: atsArbitraryLoads.asvs,
         knowledgeId: atsArbitraryLoads.knowledgeId,
         remediationHint:
-          '`NSAllowsArbitraryLoads` değerini kaldırın. Belirli bir alan adı gerçekten HTTPS ' +
-          'sunamıyorsa yalnızca o alan için `NSExceptionDomains` altında dar bir istisna tanımlayın ' +
-          've gerekçesini belgeleyin — App Store incelemesi bu gerekçeyi isteyebilir.',
+          'Remove `NSAllowsArbitraryLoads`. If one specific domain genuinely cannot serve HTTPS, ' +
+          'declare a narrow exception for that domain alone under `NSExceptionDomains` and ' +
+          'document the reason — App Store review may ask for it.',
         scope: 'apple',
       });
     }
@@ -83,27 +84,35 @@ const atsArbitraryLoads: Rule = {
 };
 
 export const PERMISSION_APIS: ReadonlyArray<{ api: RegExp; key: string; label: string }> = [
-  { api: /\bAVCaptureDevice\b|\bAVCaptureSession\b/, key: 'NSCameraUsageDescription', label: 'kamera' },
-  { api: /\bAVAudioRecorder\b|\brequestRecordPermission\b/, key: 'NSMicrophoneUsageDescription', label: 'mikrofon' },
-  { api: /\bCLLocationManager\b/, key: 'NSLocationWhenInUseUsageDescription', label: 'konum' },
-  { api: /\bPHPhotoLibrary\b|\bPHPickerViewController\b/, key: 'NSPhotoLibraryUsageDescription', label: 'fotoğraf kitaplığı' },
-  { api: /\bCNContactStore\b/, key: 'NSContactsUsageDescription', label: 'kişiler' },
-  { api: /\bEKEventStore\b/, key: 'NSCalendarsUsageDescription', label: 'takvim' },
+  { api: /\bAVCaptureDevice\b|\bAVCaptureSession\b/, key: 'NSCameraUsageDescription', label: 'camera' },
+  { api: /\bAVAudioRecorder\b|\brequestRecordPermission\b/, key: 'NSMicrophoneUsageDescription', label: 'microphone' },
+  { api: /\bCLLocationManager\b/, key: 'NSLocationWhenInUseUsageDescription', label: 'location' },
+  { api: /\bPHPhotoLibrary\b|\bPHPickerViewController\b/, key: 'NSPhotoLibraryUsageDescription', label: 'photo library' },
+  { api: /\bCNContactStore\b/, key: 'NSContactsUsageDescription', label: 'contacts' },
+  { api: /\bEKEventStore\b/, key: 'NSCalendarsUsageDescription', label: 'calendar' },
   { api: /\bCBCentralManager\b|\bCBPeripheralManager\b/, key: 'NSBluetoothAlwaysUsageDescription', label: 'Bluetooth' },
   { api: /\bLAContext\b/, key: 'NSFaceIDUsageDescription', label: 'Face ID' },
 ];
 
+/**
+ * Matched against a value the USER wrote in their own `Info.plist`, not against
+ * anything this tool emits — so the alternatives are input tolerance, the same
+ * category as the alias table in `advisory.ts`. `açıklama` is Turkish for
+ * "description" and stays for that reason: dropping it would only lose a
+ * detection for a Turkish-speaking developer, and costs nothing to keep.
+ */
 const PLACEHOLDER_DESCRIPTION = /^(?:|todo|tbd|xxx+|\.{2,}|description|açıklama|placeholder|n\/a|-)$/i;
 
 /**
- * Bir Swift dosyasının dizininden köke doğru yürüyerek KAPSAYAN en yakın
- * `Info.plist`'i arar — `deps.ts`'teki `isCoveredByLockfile` ile aynı yerellik
- * modeli. Tüm depodaki bildirilen anahtarları birleştirmek, bir uygulama
- * hedefinin bildirdiği `NSCameraUsageDescription`'ın, kendi `Info.plist`'inde
- * hiçbir şey bildirmeyen bir eklenti hedefini susturmasına yol açar.
+ * Walks from a Swift file's directory up to the root looking for the nearest
+ * `Info.plist` that COVERS it — the same locality model as `isCoveredByLockfile`
+ * in `deps.ts`. Merging the declared keys across the whole repository would let
+ * an app target's `NSCameraUsageDescription` silence an extension target that
+ * declares nothing in its own `Info.plist`.
  *
- * Bir Swift dosyasının üstünde hiç `Info.plist` yoksa `undefined` döner: bu
- * bir bulgu değil, kapsam sınırıdır — mevcut davranış korunur.
+ * If there is no `Info.plist` anywhere above a Swift file, `undefined` is
+ * returned: that is a limit of coverage, not a finding — the existing behaviour
+ * is preserved.
  */
 function nearestDeclaredKeys(
   swiftPath: string,
@@ -122,7 +131,7 @@ function nearestDeclaredKeys(
 
 const missingUsageDescription: Rule = {
   id: 'apple/missing-usage-description',
-  title: 'İzin gerekçesi eksik veya anlamsız',
+  title: 'Permission justification missing or meaningless',
   scope: 'apple',
   requires: ['text'],
   knowledgeId: 'apple/privacy-manifest-and-permissions',
@@ -130,11 +139,11 @@ const missingUsageDescription: Rule = {
   asvs: ['V14.1.1'],
   run(ctx) {
     const plists = infoPlists(ctx);
-    // Karşılaştırılacak bir Info.plist yoksa ikinci tespit yapılamaz. Bu bir
-    // bulgu değil, bir kapsam sınırıdır.
+    // With no Info.plist to compare against, the second detection cannot run.
+    // That is a limit of coverage, not a finding.
     if (plists.length === 0) return;
 
-    /** Her `Info.plist`'in kendi dizininde bildirdiği izin anahtarları. */
+    /** The permission keys each `Info.plist` declares, keyed by its own directory. */
     const declaredByDir = new Map<string, Set<string>>();
 
     for (const file of plists) {
@@ -162,14 +171,14 @@ const missingUsageDescription: Rule = {
           severity: 'medium',
           confidence: 'certain',
           evidence: [keyEvidence(file, parsed, key,
-            `\`${key}\` tanımlı ama kullanıcıya gösterilecek bir gerekçe içermiyor.`)],
+            `\`${key}\` is declared but carries no justification to show the user.`)],
           cwe: missingUsageDescription.cwe,
           asvs: missingUsageDescription.asvs,
           knowledgeId: missingUsageDescription.knowledgeId,
           remediationHint:
-            'Kullanıcının izin isteminde göreceği metni yazın: hangi veriye, ne için, hangi ' +
-            'somut özellik uğruna eriştiğinizi bir cümlede söyleyin. Boş veya genel bir metin ' +
-            'hem App Store incelemesinde reddedilir hem de izin verme oranını düşürür.',
+            'Write the text the user will see in the permission prompt: say in one sentence ' +
+            'what data you access, what for, and for which specific feature. Empty or generic ' +
+            'text gets rejected in App Store review, and it lowers your grant rate.',
           scope: 'apple',
         });
       }
@@ -180,9 +189,10 @@ const missingUsageDescription: Rule = {
       const using = swift.find((f) => entry.api.test(f.source));
       if (using === undefined) continue;
 
-      // En yakın kapsayan Info.plist'e bakılır — depodaki BAŞKA bir hedefin
-      // bildirimi bu hedefi susturamaz. Üstünde hiç Info.plist yoksa bu bir
-      // kapsam sınırıdır, bildirilmez.
+      // Only the nearest covering Info.plist is consulted — a declaration by
+      // ANOTHER target in the repository cannot silence this one. If there is no
+      // Info.plist above it at all, that is a limit of coverage and nothing is
+      // reported.
       const nearest = nearestDeclaredKeys(using.path, declaredByDir);
       if (nearest === undefined) continue;
       if (nearest.has(entry.key)) continue;
@@ -190,22 +200,22 @@ const missingUsageDescription: Rule = {
       const at = using.source.search(entry.api);
       ctx.report({
         ruleId: missingUsageDescription.id,
-        title: `${missingUsageDescription.title} (${entry.label} izni)`,
+        title: `${missingUsageDescription.title} (${entry.label} permission)`,
         severity: 'medium',
         confidence: 'firm',
         evidence: [evidenceAt(using.path, using.source, at,
-          `${entry.label} erişimi kullanılıyor ama Info.plist'te \`${entry.key}\` yok.`)],
+          `${entry.label} access is used but \`${entry.key}\` is absent from Info.plist.`)],
         cwe: missingUsageDescription.cwe,
         asvs: missingUsageDescription.asvs,
         knowledgeId: missingUsageDescription.knowledgeId,
         remediationHint:
-          `Info.plist'e \`${entry.key}\` anahtarını ve kullanıcıya gösterilecek gerekçeyi ekleyin. ` +
-          'Bu anahtar olmadan iOS, izin istendiği anda uygulamayı sonlandırır — bu bir uyarı değil, ' +
-          'çalışma zamanında kesin çökmedir.',
+          `Add the \`${entry.key}\` key to Info.plist along with the justification shown to the ` +
+          'user. Without this key iOS terminates the app the moment permission is requested — ' +
+          'not a warning, a certain crash at runtime.',
         scope: 'apple',
         limitations: [
-          'Eşleşme API adının kaynakta geçmesine dayanır; kod ölü bir dalda ise izin hiç istenmiyor olabilir.',
-          'Aynı izni kullanan birden fazla dosya varsa yalnızca ilki gösterilir.',
+          'The match rests on the API name occurring in the source; if the code sits in a dead branch, the permission may never be requested.',
+          'If more than one file uses the same permission, only the first is shown.',
         ],
       });
     }

@@ -16,9 +16,9 @@ export function lineTextAt(source: string, line: number): string {
 }
 
 /**
- * Kanıt üretmenin tek yolu. Maskeleme ve uzunluk kırpma burada yapılır,
- * her kuralda ayrı ayrı değil — bir kuralın maskelemeyi unutması, sırrın
- * rapora düşmesi demektir (spec §5.2).
+ * The only way to produce evidence. Masking and length trimming happen here, not
+ * separately in every rule — one rule forgetting to mask means a secret lands in
+ * the report (spec §5.2).
  */
 export function evidenceAt(
   file: string,
@@ -30,14 +30,14 @@ export function evidenceAt(
   const line = lineNumberAt(source, index);
   const raw = lineTextAt(source, line);
 
-  // `maskSecrets` yalnızca tanınan sağlayıcı biçimlerini maskeler. Ad-tabanlı
-  // tespitin yakaladığı değerler tanım gereği o biçimlere uymaz — kural, sırrın
-  // tam metnini bildiği için burada veriyor. Verilmezse rapor sırrın ikinci
-  // kopyası olur (spec §5.2).
+  // `maskSecrets` only masks recognised provider formats. Values caught by
+  // name-based detection do not, by definition, match those formats — the rule
+  // passes the secret's exact text here because it knows it. Without it the
+  // report becomes a second copy of the secret (spec §5.2).
   //
-  // Sağlayıcı biçimindeki anahtarlarda `redact` KULLANILMAZ: orada `maskSecrets`
-  // okunabilir bir önek bırakır ve kullanıcı hangi anahtardan söz edildiğini
-  // anlar. Biçimsiz bir değerde ise gösterilecek bir kimlik yoktur; tamamı gider.
+  // `redact` is NOT used for provider-format keys: there `maskSecrets` leaves a
+  // readable prefix and the user can tell which key is meant. A value with no
+  // format has no identity worth showing, so all of it goes.
   const redacted =
     redact !== undefined && redact.length > 0 ? raw.split(redact).join('***') : raw;
 

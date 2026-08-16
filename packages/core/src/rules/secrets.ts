@@ -13,9 +13,9 @@ const KNOWN_TOKENS: readonly RegExp[] = [
 ];
 
 /**
- * Dokümantasyon örnekleri gerçek sır değildir. AWS'in `AKIAIOSFODNN7EXAMPLE`
- * anahtarı her AWS eğitiminde geçer; onu bildirmek raporun ilk cümlesini
- * yanlış yapar ve geri kalanını okunmaz kılar.
+ * Documentation examples are not real secrets. AWS's `AKIAIOSFODNN7EXAMPLE` key
+ * appears in every AWS tutorial; reporting it makes the report's first sentence
+ * wrong and the rest of it unreadable.
  */
 const DOC_EXAMPLE = /EXAMPLE|SAMPLE|XXXXXX|000000/i;
 
@@ -25,13 +25,13 @@ const PLACEHOLDER =
 const SECRET_NAME =
   /\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:SECRET|PRIVATE_KEY|API_KEY|ACCESS_KEY|AUTH_TOKEN|PASSWORD|PASSWD|CREDENTIALS)|(?:SECRET|PRIVATE_KEY|API_KEY|ACCESS_KEY|AUTH_TOKEN|PASSWORD)(?:_[A-Z0-9]+)*)\b/;
 
-/** Adın kendisi örnek/doldurma olduğunu söylüyorsa değere bakmaya gerek yok. */
+/** If the name itself says example/placeholder, there is no need to look at the value. */
 const DECLARED_NON_SECRET = /(?:^|_)(PLACEHOLDER|EXAMPLE|SAMPLE|DUMMY|FAKE|MOCK|TODO)(?:_|$)/;
 
 const ASSIGNMENT = /\b([A-Za-z_][A-Za-z0-9_]*)\s*[:=]\s*(['"`])([^'"`\n]{16,})\2/g;
 const ENV_ASSIGNMENT = /^([A-Z][A-Z0-9_]*)=(.*)$/;
 
-/** `clientSecret` → `CLIENT_SECRET`, böylece tek bir desen her iki yazımı da görür. */
+/** `clientSecret` → `CLIENT_SECRET`, so a single pattern sees both spellings. */
 function normaliseIdentifier(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
 }
@@ -46,18 +46,18 @@ function isRealSecretValue(value: string): boolean {
   if (DOC_EXAMPLE.test(value)) return false;
   if (looksLikeUrl(value)) return false;
   if (/^process\.env\./.test(value)) return false;
-  // Boşluk içeren bir değer parola değil, cümledir. Bu, ASCII olmayan
-  // metinlerde de çalışır — `/^[A-Za-z ]+$/` Türkçe bir arayüz dizesini
-  // sır sanıyordu.
+  // A value containing whitespace is a sentence, not a password. This also
+  // works for non-ASCII text — `/^[A-Za-z ]+$/` used to mistake a non-English
+  // UI string for a secret.
   if (/\s/.test(value)) return false;
-  // Tek karakterin tekrarı bir doldurmadır.
+  // A single repeated character is filler.
   if (/^(.)\1+$/.test(value)) return false;
   return true;
 }
 
 const hardcodedApiKey: Rule = {
   id: 'secret/hardcoded-api-key',
-  title: 'Kaynakta gömülü API anahtarı',
+  title: 'API key embedded in source',
   scope: 'shared',
   requires: ['text'],
   knowledgeId: 'doctrine/secrets-management',
@@ -82,18 +82,18 @@ const hardcodedApiKey: Rule = {
             severity: 'critical',
             confidence: 'certain',
             evidence: [evidenceAt(file.path, file.source, match.index,
-              'Bu değer tanınan bir sağlayıcı anahtarı biçimindedir.')],
+              'This value matches a recognised provider key format.')],
             cwe: hardcodedApiKey.cwe,
             asvs: hardcodedApiKey.asvs,
             knowledgeId: hardcodedApiKey.knowledgeId,
             remediationHint:
-              'Anahtarı kaynaktan çıkarın, sağlayıcı panelinden iptal edip yenisini üretin, ' +
-              'yeni değeri yalnızca sunucu tarafında okunan bir ortam değişkeninde tutun. ' +
-              'Anahtar git geçmişine girdiyse geçmişten de temizlenmelidir.',
+              'Remove the key from the source, revoke it in the provider console and issue a ' +
+              'new one, then keep the new value in an environment variable that is read only ' +
+              'on the server. If the key reached git history, the history must be cleaned too.',
             scope: 'shared',
             limitations: [
-              '`.env.example` gibi örnek dosyalarda yalnızca tanınan sağlayıcı biçimleri aranır; ' +
-                'biçimsiz bir değer orada bildirilmez.',
+              'In example files such as `.env.example` only recognised provider formats are ' +
+                'searched for; a value with no recognised format is not reported there.',
             ],
           });
         }
@@ -117,23 +117,23 @@ const hardcodedApiKey: Rule = {
           severity: 'critical',
           confidence: 'firm',
           evidence: [evidenceAt(file.path, file.source, assign.index,
-            `\`${name}\` adı bir sır taşıdığını, değer ise sabit yazıldığını gösteriyor.`,
+            `The name \`${name}\` says it holds a secret, and the value is written inline.`,
             value)],
           cwe: hardcodedApiKey.cwe,
           asvs: hardcodedApiKey.asvs,
           knowledgeId: hardcodedApiKey.knowledgeId,
           remediationHint:
-            'Değeri ortam değişkenine taşıyın ve yalnızca sunucu tarafında okuyun. ' +
-            'Değer gerçekten bir sır değilse adını sır çağrıştırmayacak şekilde değiştirin.',
+            'Move the value to an environment variable and read it only on the server. ' +
+            'If the value is not actually a secret, rename it so the name stops implying one.',
           scope: 'shared',
           limitations: [
-            'Bu bulgu değişken adına ve değerin biçimine dayanır; değerin gerçekten bir sır olup olmadığı doğrulanamaz.',
+            'This finding rests on the variable name and the shape of the value; whether the value really is a secret cannot be verified.',
           ],
         });
       }
 
-      // .env dosyalarındaki `AD=değer` biçimi yukarıdaki ASSIGNMENT desenine
-      // uymaz (tırnak yoktur), bu yüzden ayrıca taranır.
+      // The `NAME=value` form in .env files does not match the ASSIGNMENT
+      // pattern above (there are no quotes), so it is scanned separately.
       if (!file.path.split('/').pop()!.startsWith('.env')) continue;
       if (isExampleEnv(file.path)) continue;
       file.source.split('\n').forEach((raw, index) => {
@@ -154,14 +154,15 @@ const hardcodedApiKey: Rule = {
           severity: 'critical',
           confidence: 'firm',
           evidence: [evidenceAt(file.path, file.source,
-            file.source.indexOf(raw), 'Ortam dosyasında sabit yazılmış sır değeri.',
+            file.source.indexOf(raw), 'Secret value written inline in an environment file.',
             trimmedValue)],
           cwe: hardcodedApiKey.cwe,
           asvs: hardcodedApiKey.asvs,
           knowledgeId: hardcodedApiKey.knowledgeId,
           remediationHint:
-            'Bu dosya depoya girmemelidir. `.gitignore` ile dışlayın, değeri iptal edip ' +
-            'yenileyin ve dağıtım ortamının sır yönetimine taşıyın.',
+            'This file should not be in the repository. Exclude it with `.gitignore`, revoke ' +
+            'and reissue the value, and move it into your deployment environment\'s secret ' +
+            'management.',
           scope: 'shared',
         });
       });
@@ -179,7 +180,7 @@ const PRIVATE_KEY_EXTENSION = /\.(?:pem|p12|pfx|key|jks|keystore)$/i;
 
 const privateKeyFile: Rule = {
   id: 'secret/private-key-file-in-repo',
-  title: 'Depoda özel anahtar dosyası',
+  title: 'Private key file in the repository',
   scope: 'shared',
   requires: ['text'],
   knowledgeId: 'doctrine/secrets-management',
@@ -197,14 +198,14 @@ const privateKeyFile: Rule = {
         severity: 'critical',
         confidence: 'certain',
         evidence: [evidenceAt(file.path, file.source, Math.max(blockAt, 0),
-          'Özel anahtar başlığı bu dosyada bulundu.')],
+          'A private key header was found in this file.')],
         cwe: privateKeyFile.cwe,
         asvs: privateKeyFile.asvs,
         knowledgeId: privateKeyFile.knowledgeId,
         remediationHint:
-          'Anahtarı depodan çıkarın, geçersiz kılın ve yenisini üretin. Yeni anahtarı bir sır ' +
-          'yöneticisinde (Vault, 1Password, platform sır deposu) tutun ve `.gitignore` ile dışlayın. ' +
-          'Anahtar git geçmişinde kaldıysa geçmiş de temizlenmelidir.',
+          'Remove the key from the repository, revoke it and issue a new one. Keep the new key ' +
+          'in a secret manager (Vault, 1Password, your platform\'s secret store) and exclude it ' +
+          'with `.gitignore`. If the key remains in git history, the history must be cleaned too.',
         scope: 'shared',
       });
     }
@@ -213,7 +214,7 @@ const privateKeyFile: Rule = {
 
 const envFileNotIgnored: Rule = {
   id: 'secret/env-file-not-ignored',
-  title: 'Ortam dosyası sürüm denetiminden dışlanmamış',
+  title: 'Environment file not excluded from version control',
   scope: 'shared',
   requires: ['text'],
   knowledgeId: 'doctrine/secrets-management',
@@ -229,9 +230,10 @@ const envFileNotIgnored: Rule = {
       if (isExampleEnv(file.path)) continue;
       if (isIgnored(file.path, false, rules)) continue;
 
-      // Bu bulgu dosyanın dışlanmadığı hakkındadır, içeriği hakkında değil —
-      // ama kanıt satır 1'i gösterir ve tipik bir `.env` dosyasında ilk
-      // satır zaten bir sırdır. `=` işaretinden sonrasını kanıttan sil.
+      // This finding is about the file not being excluded, not about its
+      // contents — but the evidence points at line 1, and in a typical `.env`
+      // file the first line is already a secret. Strip everything after the
+      // `=` from the evidence.
       const firstLine = lineTextAt(file.source, 1);
       const equals = firstLine.indexOf('=');
       const firstValue = equals >= 0 ? firstLine.slice(equals + 1).trim() : '';
@@ -243,16 +245,16 @@ const envFileNotIgnored: Rule = {
         confidence: 'certain',
         evidence: [evidenceAt(file.path, file.source, 0,
           gitignore === undefined
-            ? 'Depoda `.gitignore` bulunamadı.'
-            : '`.gitignore` bu dosyayı dışlamıyor.',
+            ? 'No `.gitignore` was found in the repository.'
+            : '`.gitignore` does not exclude this file.',
           firstValue)],
         cwe: envFileNotIgnored.cwe,
         asvs: envFileNotIgnored.asvs,
         knowledgeId: envFileNotIgnored.knowledgeId,
         remediationHint:
-          '`.gitignore` dosyasına `.env` ve `.env.*` satırlarını ekleyin (`!.env.example` ile ' +
-          'örnek dosyayı hariç tutun). Dosya zaten commit edildiyse içindeki her değeri iptal ' +
-          'edip yenileyin — dışlamak, geçmişe girmiş bir sırrı geri almaz.',
+          'Add `.env` and `.env.*` lines to `.gitignore` (keep the example file with ' +
+          '`!.env.example`). If the file has already been committed, revoke and reissue every ' +
+          'value in it — excluding it now does not take back a secret that reached history.',
         scope: 'shared',
       });
     }
@@ -265,16 +267,16 @@ const DANGEROUS_SEGMENT =
   /(?:^|_)(SECRET|PRIVATE|PASSWORD|PASSWD|CREDENTIALS|API_KEY|ACCESS_KEY|ACCESS_TOKEN|AUTH_TOKEN|SERVICE_ROLE)(?:_|$)/;
 
 /**
- * Açıkça yayımlanmak üzere tasarlanmış anahtarlar. `PUBLIC_KEY` bir asimetrik
- * çiftin yayımlanan yarısıdır; `PUBLISHABLE_KEY` Stripe'ın istemci anahtarıdır;
- * `ANON_KEY` Supabase'in RLS arkasında çalışan istemci anahtarıdır. Bunları
- * bildirmek, doğru yapılmış işi hata gibi göstermektir.
+ * Keys designed to be published. `PUBLIC_KEY` is the published half of an
+ * asymmetric pair; `PUBLISHABLE_KEY` is Stripe's client key; `ANON_KEY` is
+ * Supabase's client key that operates behind RLS. Reporting these would present
+ * work done correctly as a mistake.
  */
 const INTENTIONALLY_PUBLIC = /(?:^|_)(PUBLIC_KEY|PUBLISHABLE_KEY|ANON_KEY|CLIENT_ID)(?:_|$)/;
 
 const publicPrefixLeak: Rule = {
   id: 'secret/public-prefix-leak',
-  title: 'Sır, istemciye gönderilen bir ortam değişkeninde',
+  title: 'Secret in an environment variable shipped to the client',
   scope: 'web',
   requires: ['text'],
   knowledgeId: 'doctrine/secrets-management',
@@ -306,18 +308,18 @@ const publicPrefixLeak: Rule = {
           severity: 'critical',
           confidence: 'certain',
           evidence: [evidenceAt(file.path, file.source, match.index,
-            `\`${name}\` derleme sırasında istemci paketine gömülür ve herkes tarafından okunabilir.`,
+            `\`${name}\` is inlined into the client bundle at build time and is readable by anyone.`,
             value)],
           cwe: publicPrefixLeak.cwe,
           asvs: publicPrefixLeak.asvs,
           knowledgeId: publicPrefixLeak.knowledgeId,
           remediationHint:
-            'Genel önekini kaldırın ve değeri yalnızca sunucu tarafında okuyun. İstemcinin bu ' +
-            'yeteneğe ihtiyacı varsa, sırrı taşımak yerine sunucuda bir uç nokta açıp yetkilendirin. ' +
-            'Değer daha önce yayına çıktıysa iptal edilip yenilenmelidir.',
+            'Drop the public prefix and read the value only on the server. If the client needs ' +
+            'this capability, expose an authorised endpoint on the server rather than shipping ' +
+            'the secret. If the value has already shipped, it must be revoked and reissued.',
           scope: 'web',
           limitations: [
-            'Eşleşme kaynak metninde geçen ada dayanır; yorum satırında veya belgede geçen bir ad da bildirilebilir.',
+            'The match rests on the name as it occurs in the source text; a name appearing in a comment or in documentation can be reported too.',
           ],
         });
       }

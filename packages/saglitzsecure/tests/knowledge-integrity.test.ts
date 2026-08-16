@@ -4,32 +4,35 @@ import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 import { ADVISORY_SECTIONS } from './advisory-sections.js';
 
 /**
- * Dizin yolu burada elle kurulmaz. `resolveKnowledgeDir()` yayınlanmış pakette
- * `../knowledge`'ı, depoda ise kökteki `knowledge/`'ı seçer; test kendi yolunu
- * kurarsa CLI ve MCP sunucusunun okuduğu dizinden BAŞKA bir dizini doğrular.
- * O durumda `prepack` sonrası depoya sızmış bayat bir kopya kullanıcıya
- * servis edilirken altı test de yemyeşil kalırdı.
+ * The directory path is not built by hand here. `resolveKnowledgeDir()` picks
+ * `../knowledge` in the published package and the root `knowledge/` in the
+ * repository; if the test built its own path it would validate a DIFFERENT
+ * directory from the one the CLI and the MCP server read. In that case a stale
+ * copy that leaked into the repository after `prepack` could be served to users
+ * while all six tests stayed green.
  */
 const REQUIRED_HEADINGS = [
-  '## Kısa cevap',
-  '## Neden önemli',
-  '## Doğru yapılandırma',
-  '## Sık yapılan hatalar',
-  '## Sınırlar',
-  '## Kaynaklar',
+  '## Short answer',
+  '## Why it matters',
+  '## Correct configuration',
+  '## Common mistakes',
+  '## Limits',
+  '## Sources',
 ];
 
 /**
- * `split(başlık)[1]` ilk eşleşmeden sonrasını alır; başlık metni gövdede daha
- * önce (bir örnekte, bir iç bağlantıda) geçerse pencere sessizce daralır ve
- * kaynak denetimi eksik bir metin üzerinde çalışır. Son eşleşmeden itibaren
- * okumak, "belgenin sonundaki bölüm" niyetini birebir karşılar.
+ * `split(heading)[1]` takes everything after the FIRST match; if the heading text
+ * occurs earlier in the body (in an example, in an inline link) the window
+ * narrows silently and the source check runs over an incomplete text. Reading
+ * from the LAST match matches the intent — "the section at the end of the
+ * document" — exactly.
  */
 /**
- * Kod çitleri içindeki `## `-şeklindeki satırlar başlık değildir. `startsWith`
- * ikisini ayırt edemez, bu yüzden çitli bölgeler taranmadan önce çıkarılır —
- * aksi hâlde doğru konumdaki sahte bir başlık, eksik bir gerçek başlığın
- * yerini doldurur ve yapısal kaymayı fark etmesi gereken iddia sessizce geçer.
+ * `## `-shaped lines inside code fences are not headings. `startsWith` cannot
+ * tell the two apart, so fenced regions are stripped before scanning —
+ * otherwise a fake heading in the right position would stand in for a missing
+ * real one and the assertion meant to notice the structural drift would pass
+ * silently.
  */
 export function headingsOf(body: string): string[] {
   const withoutFences = body.replace(/^```[\s\S]*?^```/gm, '');
@@ -60,55 +63,56 @@ describe('knowledge base', () => {
   it('has no orphan section that no rule and no guide topic uses', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     const used = new Set(allRules.map((r) => r.knowledgeId));
-    // Faz 0'da her bölüm en az bir kurala bağlıdır; bu değişirse bu test
-    // kasıtlı olarak gevşetilmelidir, sessizce değil.
+    // In phase 0 every section is tied to at least one rule; if that changes,
+    // this test should be relaxed deliberately, not silently.
     for (const id of docs.keys()) {
-      expect(used.has(id) || ADVISORY_SECTIONS.has(id), `kullanılmayan bölüm: ${id}`).toBe(true);
+      expect(used.has(id) || ADVISORY_SECTIONS.has(id), `unused section: ${id}`).toBe(true);
     }
   });
 
   it('gives every section the required headings, in order', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     for (const doc of docs.values()) {
-      // Satır başına demirlenir ve çitli bölgeler çıkarılır: `toContain` bir
-      // kod bloğunun içindeki başlığı da kabul eder ve sırayı hiç denetlemez.
+      // Anchored to the start of a line, with fenced regions stripped:
+      // `toContain` would also accept a heading inside a code block and checks
+      // the order not at all.
       expect(headingsOf(doc.body), doc.id).toEqual(REQUIRED_HEADINGS);
     }
   });
 
   it('does not count a heading-shaped line inside a code fence', () => {
     const body = [
-      '## Kısa cevap', 'a',
-      '## Neden önemli', 'b',
-      '## Doğru yapılandırma',
+      '## Short answer', 'a',
+      '## Why it matters', 'b',
+      '## Correct configuration',
       '```md',
-      '## Sık yapılan hatalar',
+      '## Common mistakes',
       '```',
-      '## Sınırlar', 'c',
-      '## Kaynaklar', 'd',
+      '## Limits', 'c',
+      '## Sources', 'd',
     ].join('\n');
-    expect(headingsOf(body)).not.toContain('## Sık yapılan hatalar');
-    // Sahte başlık, eksik gerçek başlığın yerini dolduramaz: doğru konumdaki
-    // bir çit içi satır belgeyi tam listeye eşit GÖSTERMEMELİDİR.
+    expect(headingsOf(body)).not.toContain('## Common mistakes');
+    // A fake heading must not stand in for a missing real one: a fenced line in
+    // the right position must NOT make the document equal the full list.
     expect(headingsOf(body)).not.toEqual(REQUIRED_HEADINGS);
   });
 
   it('states a limit in every section, because unconditional advice misleads', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     for (const doc of docs.values()) {
-      const limits = sectionFromLast(doc.body, '## Sınırlar').split('## Kaynaklar')[0] ?? '';
-      // 40 karakterlik bir taban "Bu tavsiye bazı durumlarda geçerli
-      // olmayabilir." cümlesini geçirir — yani bu bölümün yasakladığı şeyi.
-      // Gerçek bölümler 150–195 kelime; taban buna göre kurulur.
+      const limits = sectionFromLast(doc.body, '## Limits').split('## Sources')[0] ?? '';
+      // A 40-character floor would let "This advice may not apply in some
+      // cases." through — which is precisely what this section forbids. The real
+      // sections run 150–195 words; the floor is set accordingly.
       expect(limits.trim().length, doc.id).toBeGreaterThan(400);
       expect(limits.split(/[.!?]\s/).length, doc.id).toBeGreaterThan(2);
     }
   });
 
-  it('names every frontmatter source inside the Kaynaklar section', async () => {
+  it('names every frontmatter source inside the Sources section', async () => {
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     for (const doc of docs.values()) {
-      const section = sectionFromLast(doc.body, '## Kaynaklar');
+      const section = sectionFromLast(doc.body, '## Sources');
       for (const source of doc.sources) {
         expect(section, `${doc.id} → ${source.title}`).toContain(source.url);
       }

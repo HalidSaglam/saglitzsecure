@@ -1,18 +1,18 @@
 /**
- * XML plist'in yalnızca Faz 0 kurallarının ihtiyaç duyduğu alt kümesini okur:
- * dict, array, string, integer, real, true/false. `@saglitz/security-core`
- * yalnızca `zod`'a bağlı olduğu için (Global Constraints) bir XML kütüphanesi
- * eklenemez.
+ * Reads only the subset of XML plist that the phase 0 rules need: dict, array,
+ * string, integer, real, true/false. `@saglitz/security-core` depends on `zod`
+ * alone (Global Constraints), so no XML library can be added.
  *
- * Ayrıştırılamayan girdi sessizce boş sonuç dönmez; başarısızlık açıkça
- * bildirilir ve çağıran onu "atlandı" listesine yazar (spec §9).
+ * Input that cannot be parsed does not quietly return an empty result; the
+ * failure is reported explicitly and the caller records it in the "skipped"
+ * list (spec §9).
  */
 export type PlistValue = string | number | boolean | PlistValue[] | { [key: string]: PlistValue };
 
 export interface PlistOk {
   ok: true;
   value: Record<string, PlistValue>;
-  /** Nokta ile birleştirilmiş anahtar yolu → `<key>` etiketinin 1-tabanlı satırı. */
+  /** Dot-joined key path → the 1-based line of the `<key>` tag. */
   keyLines: Map<string, number>;
 }
 
@@ -99,11 +99,11 @@ class Parser {
   expectClose(name: string): void {
     const token = this.next();
     if (token === undefined || token.kind !== 'close' || token.name !== name) {
-      throw new Error(`\`${name}\` etiketi kapatılmamış (satır ${token?.line ?? '?'})`);
+      throw new Error(`The \`<${name}>\` tag was not closed (at line ${token?.line ?? '?'})`);
     }
   }
 
-  /** Bir `<string>` gövdesi boş olabilir; metin belirteci hiç gelmez. */
+  /** A `<string>` body may be empty; then no text token arrives at all. */
   readText(name: string): string {
     const token = this.peek();
     if (token !== undefined && token.kind === 'text') {
@@ -117,7 +117,7 @@ class Parser {
 
   parseValue(path: string): PlistValue {
     const token = this.next();
-    if (token === undefined) throw new Error('Beklenmedik dosya sonu');
+    if (token === undefined) throw new Error('Unexpected end of file');
 
     if (token.kind === 'empty') {
       if (token.name === 'true') return true;
@@ -128,7 +128,7 @@ class Parser {
       return '';
     }
 
-    if (token.kind !== 'open') throw new Error(`Beklenmedik belirteç, satır ${token.line}`);
+    if (token.kind !== 'open') throw new Error(`Unexpected token at line ${token.line}`);
 
     switch (token.name) {
       case 'string':
@@ -138,8 +138,8 @@ class Parser {
       case 'integer':
       case 'real': {
         const raw = this.readText(token.name);
-        // `Number()` `0x1A` gibi bir gövdeyi 26 olarak okur. Plist araçları
-        // ondalık yazar; ondalık olmayan bir gövde sessizce sayıya çevrilmez.
+        // `Number()` reads a body like `0x1A` as 26. Plist tools write decimal;
+        // a non-decimal body is not silently converted to a number.
         const numeric = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw.trim());
         if (!numeric) return raw;
         const parsed = Number(raw);
@@ -155,11 +155,11 @@ class Parser {
         const items: PlistValue[] = [];
         for (;;) {
           const ahead = this.peek();
-          if (ahead === undefined) throw new Error('`array` etiketi kapatılmamış');
+          if (ahead === undefined) throw new Error('The `<array>` tag was not closed');
           if (ahead.kind === 'close' && ahead.name === 'array') { this.index += 1; return items; }
-          // Dizi elemanları yola indeksleriyle katılır; aksi hâlde iki kardeş
-          // `dict` içindeki aynı adlı anahtar tek bir `keyLines` girdisine
-          // çakışır ve bulgu yanlış satırı gösterir.
+          // Array elements join the path by their index; otherwise a key with
+          // the same name in two sibling `dict`s would collide on a single
+          // `keyLines` entry and the finding would point at the wrong line.
           const elementPath = path === '' ? String(items.length) : `${path}.${items.length}`;
           items.push(this.parseValue(elementPath));
         }
@@ -167,7 +167,7 @@ class Parser {
       case 'dict':
         return this.parseDict(path);
       default:
-        throw new Error(`Bilinmeyen plist etiketi \`${token.name}\`, satır ${token.line}`);
+        throw new Error(`Unknown plist tag \`<${token.name}>\` at line ${token.line}`);
     }
   }
 
@@ -175,10 +175,10 @@ class Parser {
     const result: Record<string, PlistValue> = {};
     for (;;) {
       const token = this.next();
-      if (token === undefined) throw new Error('`dict` etiketi kapatılmamış');
+      if (token === undefined) throw new Error('The `<dict>` tag was not closed');
       if (token.kind === 'close' && token.name === 'dict') return result;
       if (token.kind !== 'open' || token.name !== 'key') {
-        throw new Error(`\`dict\` içinde \`key\` bekleniyordu, satır ${token.line}`);
+        throw new Error(`Expected a \`<key>\` inside the \`<dict>\` at line ${token.line}`);
       }
       const keyLine = token.line;
       const key = this.readText('key');
@@ -191,15 +191,15 @@ class Parser {
 
 export function parsePlist(source: string): PlistResult {
   if (source.startsWith('bplist')) {
-    return { ok: false, reason: 'İkili (binary) plist bu sürümde desteklenmiyor.' };
+    return { ok: false, reason: 'Binary plist is not supported in this release.' };
   }
   if (!/<plist\b/.test(source)) {
-    return { ok: false, reason: '`<plist>` kök öğesi bulunamadı; dosya XML plist değil.' };
+    return { ok: false, reason: 'No `<plist>` root element found; the file is not an XML plist.' };
   }
 
   const tokens = tokenize(source);
   const start = tokens.findIndex((t) => t.kind === 'open' && t.name === 'dict');
-  if (start < 0) return { ok: false, reason: '`<plist>` içinde kök `<dict>` bulunamadı.' };
+  if (start < 0) return { ok: false, reason: 'No root `<dict>` found inside `<plist>`.' };
 
   const keyLines = new Map<string, number>();
   const parser = new Parser(tokens.slice(start + 1), keyLines);
@@ -245,15 +245,16 @@ function walkGreedy(
 }
 
 /**
- * Dizi biçimi kesindir ve her anahtarı adresler.
+ * The array form is exact and can address any key.
  *
- * Dize biçimi ergonomiktir ama noktanın iki işi vardır: hem ayırıcıdır hem de
- * anahtarın kendi karakteri olabilir. ATS'in `NSExceptionDomains` sözlüğü alan
- * adlarıyla anahtarlanır (`api.example.com`), yani naif bir `split('.')` o
- * anahtarı üç seviyeye böler ve "yok" der — kuralın görmesi gereken istisnayı
- * sessizce kaçırır. Bu yüzden her seviyede, kalan yolun başına uyan EN UZUN
- * anahtar seçilir. Hem `a` hem `a.b` anahtarı varsa uzun olan kazanır; tam
- * kesinlik gerektiğinde dizi biçimi kullanılır.
+ * The string form is ergonomic, but the dot does two jobs: it is the separator
+ * and it can also be a character inside a key. ATS's `NSExceptionDomains`
+ * dictionary is keyed by domain names (`api.example.com`), so a naive
+ * `split('.')` would break that key into three levels and report "absent" —
+ * silently missing the very exception the rule needs to see. So at each level
+ * the LONGEST key matching the head of the remaining path is chosen. If both
+ * `a` and `a.b` exist, the longer one wins; use the array form when exactness
+ * is required.
  */
 export function plistGet(
   value: Record<string, PlistValue>,

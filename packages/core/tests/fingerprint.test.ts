@@ -16,7 +16,7 @@ describe('fingerprintOf', () => {
     expect(fingerprintOf(base)).toMatch(/^[0-9a-f]{16}$/);
   });
 
-  // ── mekanizmanın tamamı bu üç testtir ──
+  // ── these three tests are the whole mechanism ──
   it('does not change when only surrounding whitespace differs', () => {
     expect(fingerprintOf({ ...base, excerpt: "  const k = 'sk_live_51***';  " }))
       .toBe(fingerprintOf(base));
@@ -35,10 +35,10 @@ describe('fingerprintOf', () => {
   });
 
   it('does not confuse a field boundary with content', () => {
-    // Ayırıcı olmadan `a`+`bc` ile `ab`+`c` aynı diziyi üretirdi.
+    // With no separator, `a`+`bc` and `ab`+`c` would produce the same string.
     expect(fingerprintOf({ ruleId: 'a', file: 'bc', excerpt: 'x' }))
       .not.toBe(fingerprintOf({ ruleId: 'ab', file: 'c', excerpt: 'x' }));
-    // Ve ayırıcı BOŞLUK olsaydı bu ikisi çakışırdı — dosya yolu boşluk içerebilir.
+    // And if the separator were a SPACE, these two would collide — a file path can contain spaces.
     expect(fingerprintOf({ ruleId: 'a', file: 'b c', excerpt: 'x' }))
       .not.toBe(fingerprintOf({ ruleId: 'a b', file: 'c', excerpt: 'x' }));
   });

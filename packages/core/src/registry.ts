@@ -2,11 +2,12 @@ import { fingerprintOf } from './fingerprint.js';
 import type { Finding, FindingInput, ProjectProfile, ScannedFile, Scope } from './types.js';
 
 /**
- * Bir kuralın çalışabilmesi için gereken yetenek. Faz 0'da yalnızca 'text'
- * mevcuttur; 'ir' Faz 1'de, 'taint' Faz 3'te, 'network' Faz 4'te gelir.
+ * A capability a rule needs in order to run. In phase 0 only 'text' exists;
+ * 'ir' arrives in phase 1, 'taint' in phase 3, 'network' in phase 4.
  *
- * Yeteneği olmayan bir kural sessizce atlanmaz — "çalıştırılamadı" olarak
- * raporlanır, çünkü "çalışmadı" ile "temiz" aynı şey değildir (spec §9).
+ * A rule whose capability is missing is not skipped silently — it is reported as
+ * "could not run", because "did not run" and "clean" are not the same thing
+ * (spec §9).
  */
 export type Capability = 'text' | 'ir' | 'taint' | 'network';
 
@@ -54,14 +55,15 @@ export function runRules(
       diagnostics.push({
         ruleId: rule.id,
         reason: 'missing-capability',
-        message: `Gereken yetenek bu koşuda mevcut değil: ${missing.join(', ')}`,
+        message: `Required capability not available in this run: ${missing.join(', ')}`,
       });
       continue;
     }
 
-    // Bulgular önce bir tampona toplanır. Kural yarıda patlarsa ürettikleri
-    // atılır: yarım bir kural koşusunun sonucu eksiktir ve eksik sonucu tam
-    // sonuç gibi raporlamak, aracın yapmaması gereken tek şeydir.
+    // Findings are collected into a buffer first. If the rule throws part-way
+    // through, everything it produced is discarded: a half-finished rule run is
+    // an incomplete result, and reporting an incomplete result as a complete one
+    // is the single thing this tool must never do.
     const buffer: Finding[] = [];
     try {
       rule.run({
@@ -70,11 +72,11 @@ export function runRules(
         report(finding) {
           if (finding.ruleId !== rule.id) {
             throw new Error(
-              `Kural ${rule.id}, başka bir kimlikle bulgu bildirdi: ${finding.ruleId}`,
+              `Rule ${rule.id} reported a finding under another id: ${finding.ruleId}`,
             );
           }
           if (finding.evidence.length === 0) {
-            throw new Error(`Kural ${rule.id} kanıtsız bulgu bildirdi`);
+            throw new Error(`Rule ${rule.id} reported a finding with no evidence`);
           }
           const [first] = finding.evidence;
           buffer.push({
