@@ -112,6 +112,28 @@ export function isIgnored(relPath: string, isDir: boolean, rules: readonly Ignor
   return ignored;
 }
 
+/**
+ * The config-file prefix each framework is recognised by, and the name that goes
+ * into `ProjectProfile.framework`.
+ *
+ * This is a table rather than a chain of `if`s for one reason: `DETECTED_FRAMEWORKS`
+ * below is derived FROM it. Anything downstream that has to enumerate the framework
+ * names this layer can produce — the knowledge base's idiom markers, say — reads that
+ * derived list, so a framework added here cannot be missing there, and a name that
+ * appears there but is never produced here cannot exist.
+ */
+const FRAMEWORK_MARKERS: ReadonlyArray<{ prefix: string; framework: string }> = [
+  { prefix: 'next.config.', framework: 'next' },
+  { prefix: 'vite.config.', framework: 'vite' },
+  { prefix: 'nuxt.config.', framework: 'nuxt' },
+  { prefix: 'svelte.config.', framework: 'sveltekit' },
+  { prefix: 'astro.config.', framework: 'astro' },
+];
+
+/** Every value `detectProject` can put into `ProjectProfile.framework`. Derived, not restated. */
+export const DETECTED_FRAMEWORKS: readonly string[] =
+  FRAMEWORK_MARKERS.map((m) => m.framework).sort();
+
 export function detectProject(root: string, allPaths: readonly string[]): ProjectProfile {
   const kinds = new Set<'web' | 'apple'>();
   const framework = new Set<string>();
@@ -121,11 +143,9 @@ export function detectProject(root: string, allPaths: readonly string[]): Projec
     const base = path.split('/').pop() ?? '';
 
     if (base === 'package.json') kinds.add('web');
-    if (base.startsWith('next.config.')) { kinds.add('web'); framework.add('next'); }
-    if (base.startsWith('vite.config.')) { kinds.add('web'); framework.add('vite'); }
-    if (base.startsWith('nuxt.config.')) { kinds.add('web'); framework.add('nuxt'); }
-    if (base.startsWith('svelte.config.')) { kinds.add('web'); framework.add('sveltekit'); }
-    if (base.startsWith('astro.config.')) { kinds.add('web'); framework.add('astro'); }
+    for (const marker of FRAMEWORK_MARKERS) {
+      if (base.startsWith(marker.prefix)) { kinds.add('web'); framework.add(marker.framework); }
+    }
 
     if (base.endsWith('.xcodeproj') || base.endsWith('.xcworkspace')) kinds.add('apple');
     if (base === 'Package.swift' || base === 'Info.plist') kinds.add('apple');

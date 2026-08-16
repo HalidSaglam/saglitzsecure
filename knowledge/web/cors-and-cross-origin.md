@@ -84,6 +84,7 @@ res.setHeader('Access-Control-Allow-Origin', '*');
 // NO Allow-Credentials. NO cookies. NO Authorization.
 ```
 
+<!-- idiom: framework=next -->
 The same structure for a Next.js Route Handler:
 
 ```ts

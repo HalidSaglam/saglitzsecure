@@ -93,11 +93,20 @@ export interface SkippedFile {
   reason: string;
 }
 
+/**
+ * Every value `ProjectProfile.packageManager` can carry. `PackageManager` is derived
+ * FROM this array rather than restated beside it, so the runtime list and the type
+ * cannot drift: anything that has to enumerate the managers at run time — the
+ * knowledge base's idiom markers, say — reads this and gets exactly the union.
+ */
+export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'] as const;
+export type PackageManager = (typeof PACKAGE_MANAGERS)[number];
+
 export interface ProjectProfile {
   root: string;
   kinds: Array<'web' | 'apple'>;
   framework: string[];
-  packageManager?: 'npm' | 'pnpm' | 'yarn' | 'bun';
+  packageManager?: PackageManager;
 }
 
 /**

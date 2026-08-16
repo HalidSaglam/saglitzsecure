@@ -270,8 +270,13 @@ export function createServer(): McpServer {
       'description of `verify_fixes` itself). Each step\'s `change.tailored` field means only ' +
       '"at least one real fact about this project was read" — it does NOT mean "this snippet ' +
       'fits this project"; which fact was read is written in `change.idiom`, and these two ' +
-      'fields must always be read together. Given a finding id that does not exist, the tool ' +
-      'returns an error rather than a partial plan.',
+      'fields must always be read together. The claim that the code IS written in this ' +
+      'project\'s own idiom is carried by a separate field, `change.snippetSelectedFor`: when ' +
+      'it is present, the knowledge document itself declared that block for the named fact and ' +
+      'value (`cookieApi: res.cookie`, say) and the block was chosen for that reason; when it ' +
+      'is absent, `change.snippet` is the knowledge section as a whole, fitted to nothing — ' +
+      'nothing is ever chosen for being merely close. Given a finding id that does not exist, ' +
+      'the tool returns an error rather than a partial plan.',
     inputSchema: {
       path: z.string().describe('Absolute path of the project directory'),
       scanId: z.string(),

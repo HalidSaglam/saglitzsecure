@@ -151,7 +151,7 @@ Girdi `scanId` ve `findingIds[]` (parmak izleri). Her bulgu için:
 | Alan | İçerik |
 |---|---|
 | `target` | Dosya + satır aralığı |
-| `change` | Güvenli varsayılan kod; hedef, **projenin kendi kalıbına uydurulmuş** olmasıdır (bkz. §5.1'in sonundaki Faz 1a durumu) |
+| `change` | Güvenli varsayılan kod, **projenin kendi kalıbına uydurulmuş** (bkz. §5.1'in sonundaki durum notu) |
 | `rationale` | Bilgi tabanı bölümüne bağlı, tarihli |
 | `knowledgeLimits` (Faz 1a'da `breakingRisk`ten yeniden adlandırıldı) | Bilgi bölümünün kendi epistemik sınırı — bu değişikliğin neyi bozabileceği ve nasıl doğrulanacağı DEĞİL |
 | `order` | Birbirine bağlı düzeltmelerde uygulama sırası |
@@ -166,13 +166,27 @@ olarak doğru ama uygulanamaz bir plandır.
 **Kalıbı okuyamazsa genel bir öneri verir ve bunu söyler.** Uydurmaz. Bu, Faz 0'ın §8.2
 uydurma yasağının remediation'a taşınmış hâlidir.
 
-> **Faz 1a durumu (Task 10 honesty pass):** Yukarıdaki tanımın yalnızca "okuyamazsa söyler"
-> yarısı TESLİM EDİLDİ. "Okuyabildiğinde kodu o kalıba UYDURUR" yarısı teslim EDİLMEDİ:
-> `change.snippet` her projede bilgi belgesinin `## Doğru yapılandırma` bölümüdür, hangi
-> proje olursa olsun bayt bayt aynıdır. `change.tailored`/`change.idiom` yalnızca hangi
-> proje gerçeğinin OKUNDUĞUNU bildirir, snippet'in o gerçeğe göre YAZILDIĞINI değil. Bkz.
-> plan'ın "Faz 1a tamamlanma kontrolü" kriter 4 satırı ve "bilinçli olarak yapılmayanlar"
-> bölümü.
+> **Durum (tailoring turu, 0.4.0 sonrası):** Tanımın iki yarısı da artık TESLİM EDİLDİ.
+>
+> - **"Okuyamazsa söyler"** — Task 10 honesty pass'ten beri geçerli, değişmedi.
+> - **"Okuyabildiğinde kodu o kalıba UYDURUR"** — bilgi belgeleri, `## Correct
+>   configuration` bölümündeki bir bloğun hangi `ProjectIdiom` alanının hangi değeri için
+>   yazıldığını artık makine tarafından okunabilir biçimde BEYAN ediyor:
+>   `<!-- idiom: cookieApi=res.cookie -->`. Bu beyanlardan tam olarak BİRİ projenin
+>   taşıdığı bir değeri adlandırıyorsa `change.snippet` o bloktur (giriş cümlesi dahil) ve
+>   `change.snippetSelectedFor` seçimi hangi olgunun sürüklediğini söyler. Spec'in kendi
+>   örneği artık davranış: `res.cookie` yazan proje `res.cookie` biçimini, `cookies().set`
+>   yazan `cookies().set` biçimini alır (`remediation.test.ts`, "gives two projects that
+>   differ only in their cookie API different code").
+>
+> Hiçbir şey UYDURULMUYOR: seçim, düz yazı benzerliğine değil belgenin kendi beyanına
+> dayanır; sıfır eşleşmede — ya da birden fazla eşleşmede — bölümün tamamı döner ve mevcut
+> dürüstlük mekanizması (`tailored`/`idiom` ve plan notu) eskisi gibi çalışır. `tailored`ın
+> ANLAMI DEĞİŞMEDİ: hâlâ yalnızca "projeye dair gerçek bir olgu okundu" der; "snippet bu
+> projeye uyuyor" iddiasını taşıyan alan ayrı bir alandır, `change.snippetSelectedFor`.
+> Belgelerin yalnızca ikisi işaretlendi (`doctrine/session-and-cookies`,
+> `web/cors-and-cross-origin`); tek bir evrensel cevabı olan bir bölümü işaretlemek, var
+> olmayan bir seçimi ima ederdi. Bkz. plan'ın "Faz 1a tamamlanma kontrolü" kriter 4 satırı.
 
 ### 5.2 Sıra neden bir alan
 

@@ -57,6 +57,20 @@ These two fields are not read apart; one is the evidence for the other.
   to do with the file you are about to change, still do not paste the `snippet` in without going
   over it; `tailored: true` is not an approval, it is a list of what is known.
 
+The claim those two fields deliberately do NOT make is made by a third one,
+`change.snippetSelectedFor`:
+
+- **`snippetSelectedFor` present** — the knowledge document itself declared this block for the
+  named fact and value (`{ "fact": "cookieApi", "value": "res.cookie" }`, say), and `snippet` is
+  that block because this project carries that value. This is the one case in which the code IS
+  written in the project's own idiom; say so, and still read it before pasting it. The block is a
+  part of the section, not the whole of it — the rest of the section may hold material the fix
+  needs (session regeneration, the header on the wire), so open the knowledge section when the
+  step is about more than the lines at `target`.
+- **`snippetSelectedFor` absent** — `snippet` is the whole `## Correct configuration` section,
+  fitted to nothing. That is also what you get when the project's idiom matched no declared
+  block: the tool does not pick the nearest one. Adapt it yourself.
+
 ## 4. Apply
 
 You make the changes; `remediation_plan` writes to no file. It returns only the target

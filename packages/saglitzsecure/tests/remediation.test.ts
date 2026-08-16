@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scanProject } from '../src/scan.js';
 import { saveScan } from '../src/scanstore.js';
-import { remediationPlan, sectionOf, applyTailoredInvariant } from '../src/remediation.js';
+import {
+  remediationPlan,
+  sectionOf,
+  applyTailoredInvariant,
+  tailoredForStep,
+} from '../src/remediation.js';
 import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 
 async function project(files: Record<string, string>): Promise<string> {
@@ -49,14 +54,61 @@ describe('remediationPlan', () => {
     const [step] = (await remediationPlan(root, report.scanId, [target.fingerprint])).steps;
     expect(step.change.tailored).toBe(true);
     // This test checks idiom DETECTION only: that `idiom` carries the project's real
-    // cookie idiom (`res.cookie`). It does NOT check that `snippet` itself was FITTED to
-    // that idiom — because it is not: `snippet` is always the knowledge document's
-    // `## Correct configuration` section, byte for byte the same whatever the project (see
-    // spec §5.1, phase 1a completion check criterion 4). The `toMatch(/\S/)` below only
-    // verifies the snippet is non-empty, not that it fits the project — snippet fitting
-    // does NOT exist in this release.
+    // cookie idiom (`res.cookie`). Whether `snippet` was FITTED to that idiom is a
+    // separate claim with its own test — "gives two projects that differ only in their
+    // cookie API different code" below, which is spec §5.1's own example.
     expect(step.change.idiom.join(' ')).toContain('res.cookie');
     expect(step.change.snippet).toMatch(/\S/);
+  });
+
+  // ── spec §5.1: the safe code comes back in the project's own idiom ──
+  // Two projects identical in every respect EXCEPT the cookie API they write. The
+  // criterion is not "the idiom was detected" (the test above already covers that) but
+  // "the code handed back differs, and each project gets its own form".
+  async function cookieStep(source: string) {
+    const root = await project({ ...BASE, 'src/auth.ts': source });
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+    const target = report.findings.find((f) => f.ruleId.startsWith('config/cookie'))!;
+    const [step] = (await remediationPlan(root, report.scanId, [target.fingerprint])).steps;
+    return step!;
+  }
+
+  it('gives two projects that differ only in their cookie API different code', async () => {
+    const express = await cookieStep("res.cookie('session', t, { maxAge: 1 });");
+    const next = await cookieStep("cookies().set('session', t, { maxAge: 1 });");
+
+    expect(express.change.snippet).not.toBe(next.change.snippet);
+
+    // Each gets ITS OWN form, and not the other project's.
+    expect(express.change.snippet).toContain("res.cookie('session'");
+    expect(express.change.snippet).not.toContain('next/headers');
+    expect(next.change.snippet).toContain('next/headers');
+    expect(next.change.snippet).not.toContain("res.cookie('session'");
+
+    // The prose lead-in travels with the code, so the snippet still reads as an
+    // instruction rather than a bare fence.
+    expect(express.change.snippet).toContain('Express / Node');
+    expect(next.change.snippet).toContain('Next.js');
+
+    // …and each step SAYS which fact drove the choice, in both fields.
+    expect(express.change.snippetSelectedFor).toEqual({ fact: 'cookieApi', value: 'res.cookie' });
+    expect(next.change.snippetSelectedFor).toEqual({ fact: 'cookieApi', value: 'cookies().set' });
+    expect(express.change.idiom.join(' ')).toContain('snippet selected for cookieApi: res.cookie');
+    expect(next.change.idiom.join(' ')).toContain('snippet selected for cookieApi: cookies().set');
+  });
+
+  it('hands back the whole section, and says the code is generic, for a cookie API no block is written for', async () => {
+    // Fastify's `reply.cookie` is a form the DETECTOR knows but the knowledge document
+    // declares no block for. Nothing is invented and nothing "closest" is picked.
+    const step = await cookieStep("reply.cookie('session', t, { maxAge: 1 });");
+    expect(step.change.snippetSelectedFor).toBeUndefined();
+    // The whole section: both variants, plus the material that is in neither block.
+    expect(step.change.snippet).toContain("res.cookie('session'");
+    expect(step.change.snippet).toContain('next/headers');
+    expect(step.change.snippet).toContain('Set-Cookie: session=');
+    // No marker ever reaches the user.
+    expect(step.change.snippet).not.toContain('<!-- idiom');
   });
 
   it('marks a header step tailored when it knows where headers are configured', async () => {
@@ -144,6 +196,19 @@ describe('remediationPlan', () => {
     expect(applyTailoredInvariant(true, ['framework: next'])).toBe(true);
     expect(applyTailoredInvariant(false, [])).toBe(false);
     expect(applyTailoredInvariant(false, ['framework: next'])).toBe(false);
+  });
+
+  it('never lets a step carry a snippet selected for this project AND the "generic code" note', () => {
+    // `isTailored`'s per-rule table and the knowledge base's markers drift
+    // independently. The combination that must not exist is "the document declared a
+    // block for a fact this project carries, the block was selected, and the plan says
+    // the idiom could not be read". Proved directly rather than depending on some rule
+    // producing it today.
+    expect(tailoredForStep(false, true, ['framework: vite'])).toBe(true);
+    expect(tailoredForStep(true, false, ['framework: vite'])).toBe(true);
+    expect(tailoredForStep(false, false, ['framework: vite'])).toBe(false);
+    // …but a selection with no evidence in `idiom` still cannot claim tailoring.
+    expect(tailoredForStep(false, true, [])).toBe(false);
   });
 
   // ── Fix round 1 — I1: sectionOf is anchored to the line start and skips fences ──

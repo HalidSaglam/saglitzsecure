@@ -2,6 +2,7 @@ import { discover, ruleById, type Finding } from './core/index.js';
 import { detectIdiom, type ProjectIdiom } from './idiom.js';
 import { KNOWLEDGE_DIR, loadKnowledge, type KnowledgeSource } from './knowledge.js';
 import { loadScan } from './scanstore.js';
+import { selectSnippet } from './snippet.js';
 
 export interface RemediationStep {
   fingerprint: string;
@@ -10,21 +11,47 @@ export interface RemediationStep {
   target: { file: string; line: number };
   change: {
     /**
-     * The knowledge base's canonical safe configuration — the knowledge section's
-     * `## Correct configuration` heading, AS IS. It is NOT written to fit the project's
-     * idiom: for a given rule it is byte-for-byte the same in every project, even when
-     * `tailored: true`. Fitting the snippet to the project's own idiom (framework, existing
-     * configuration file, cookie API) happens NOT here but by hand, by whoever applies it
-     * (see `tailored`/`idiom`) — that fitting was deliberately DEFERRED in phase 1a; see
-     * spec §5.1 and the plan's "deliberately not done in phase 1a" section.
+     * The safe code. One of exactly two things, and `snippetSelectedFor` says which:
+     *
+     * - **A block SELECTED for this project.** The knowledge document declared, with an
+     *   `<!-- idiom: fact=value -->` marker, which of its `## Correct configuration`
+     *   blocks is written for which value of which `ProjectIdiom` field; exactly one such
+     *   block named a value this project actually has, and this is that block — its
+     *   prose lead-in included, so it still reads as an instruction. `snippetSelectedFor`
+     *   is set and names the fact and value that drove the choice. This is spec §5.1's
+     *   promise: a project that writes `res.cookie` gets the `res.cookie` form.
+     * - **The whole `## Correct configuration` section, AS IS** — byte-for-byte the same
+     *   in every project. This is what comes back when the document declares no blocks,
+     *   or when none of them (or more than one) names a value this project has. Nothing
+     *   is ever picked for being "closest"; `snippetSelectedFor` is then absent and the
+     *   existing honesty machinery (`tailored`, `idiom`, the plan note) applies unchanged.
+     *
+     * Either way the tool writes no file: whoever applies the step still reads it.
      */
     snippet: string;
     /**
+     * Present ONLY when `snippet` is a block the knowledge document declared for a fact
+     * read from THIS project, naming that fact (a `ProjectIdiom` field) and its value.
+     * Absent means `snippet` is the whole section and has not been fitted to anything.
+     *
+     * This — not `tailored` — is the field that claims the code matches the project's own
+     * idiom. The two say different things and neither implies the other's strength; see
+     * `tailored` below.
+     */
+    snippetSelectedFor?: { fact: string; value: string };
+    /**
      * This field claims only this: at least one REAL fact about the project was read, and
      * that fact (or those facts) are listed in `idiom`. It does NOT say "the snippet fits
-     * this project" — for that claim you have to look at the contents of `idiom`. This
-     * field can never be `true` while `idiom` is empty (see `applyTailoredInvariant`), so
-     * it must not be presented apart from `idiom` — one is the evidence for the other.
+     * this project" — for that claim you have to look at `snippetSelectedFor`, and
+     * otherwise at the contents of `idiom`. This field can never be `true` while `idiom`
+     * is empty (see `applyTailoredInvariant`), so it must not be presented apart from
+     * `idiom` — one is the evidence for the other.
+     *
+     * Its MEANING IS UNCHANGED by snippet selection, deliberately. Selecting a block is
+     * strictly stronger evidence than anything `isTailored`'s per-rule table looks at, so
+     * a selection also satisfies this field's existing definition (a real fact was read,
+     * and it is in `idiom`) — which is why `tailoredForStep` folds it in. What a selection
+     * does NOT do is change what a reader may conclude from `tailored: true` on its own.
      */
     tailored: boolean;
     /** The evidence for the `tailored` claim: the real project facts that were read (or left empty because none could be). */
@@ -124,9 +151,9 @@ export function sectionOf(body: string, heading: string): string {
  * cookie idiom is a fact that supports `tailored`; for a header rule, knowing the
  * configuration file is. An unrelated detection does not support `tailored`.
  *
- * This feeds the `tailored`/`idiom` flag alone — it does not change `change.snippet`
- * ITSELF in any way; the snippet is always the knowledge section's text (see `snippet`'s
- * own doc comment).
+ * This feeds the `tailored`/`idiom` flag alone. WHICH BLOCK of the knowledge section
+ * becomes `change.snippet` is decided separately, by `selectSnippet` reading the
+ * document's own markers — not here, and not by any judgement about the rule.
  */
 function idiomFor(ruleId: string, idiom: ProjectIdiom): string[] {
   const facts: string[] = [];
@@ -173,6 +200,30 @@ export function applyTailoredInvariant(tailored: boolean, facts: readonly string
   return tailored && facts.length > 0;
 }
 
+/**
+ * The whole `tailored` decision for one step, in one place.
+ *
+ * `byRule` is `isTailored`'s per-rule judgement. `snippetSelected` is the second, stronger
+ * route to the SAME claim: if the knowledge document declared a block for a fact this
+ * project carries and that block was selected, then a real fact about this project was
+ * read — which is exactly what `tailored` means. Without this `||`, a step could carry a
+ * snippet fitted to the project AND the plan note saying "the project's idiom could not
+ * be read; the suggested code is generic". Both cannot be true at once, and the note is
+ * the one that would be false.
+ *
+ * This does not exist because some rule produces that state today — it exists because
+ * `isTailored`'s table and the corpus's markers drift independently, and one of the two
+ * combinations is a self-contradicting plan. `applyTailoredInvariant` still has the last
+ * word: no claim without evidence in `idiom`.
+ */
+export function tailoredForStep(
+  byRule: boolean,
+  snippetSelected: boolean,
+  facts: readonly string[],
+): boolean {
+  return applyTailoredInvariant(byRule || snippetSelected, facts);
+}
+
 export async function remediationPlan(
   root: string,
   scanId: string,
@@ -206,8 +257,22 @@ export async function remediationPlan(
       throw new Error(`Could not resolve the knowledge section for \`${finding.ruleId}\``);
     }
 
+    const selection = selectSnippet(sectionOf(doc.body, '## Correct configuration'), idiom);
+
     const facts = idiomFor(finding.ruleId, idiom);
-    const tailored = applyTailoredInvariant(isTailored(finding.ruleId, idiom), facts);
+    if (selection.selectedFor !== undefined) {
+      // `change.idiom` has to say which fact DROVE the choice, not merely that the fact
+      // was among those read: `idiomFor` already lists several, and only one of them
+      // picked the block.
+      facts.push(
+        `snippet selected for ${selection.selectedFor.fact}: ${selection.selectedFor.value}`,
+      );
+    }
+    const tailored = tailoredForStep(
+      isTailored(finding.ruleId, idiom),
+      selection.selectedFor !== undefined,
+      facts,
+    );
     if (!tailored) {
       notes.push(
         `The project's idiom could not be read for \`${finding.ruleId}\`; the suggested code ` +
@@ -221,9 +286,10 @@ export async function remediationPlan(
       title: finding.title,
       target: { file: finding.evidence[0].file, line: finding.evidence[0].line },
       change: {
-        snippet: sectionOf(doc.body, '## Correct configuration'),
+        snippet: selection.snippet,
         tailored,
         idiom: facts,
+        ...(selection.selectedFor === undefined ? {} : { snippetSelectedFor: selection.selectedFor }),
       },
       rationale: {
         knowledgeId: doc.id,

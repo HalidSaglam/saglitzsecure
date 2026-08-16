@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+### `remediation_plan` returns the safe code in your project's own idiom
+
+- **A project that writes `res.cookie` now gets `res.cookie`; one that writes `cookies().set`
+  gets that form.** Until now every project received the same `## Correct configuration`
+  section, byte-for-byte — the plan reported which cookie API it had detected and then handed
+  back code written in a different one. The two are now the same answer.
+
+  The selection is not a guess. A knowledge document **declares** which of its blocks is written
+  for which project fact, with a marker that is invisible in the rendered document:
+
+  ```md
+  <!-- idiom: cookieApi=res.cookie -->
+  Express / Node — setting the cookie directly:
+  ```
+
+  `cookieApi` is a field the detector fills in and `res.cookie` is a value it can actually
+  produce; a corpus test holds every marker to both. When exactly one declared block names a
+  value your project carries, that block — its prose lead-in included — becomes
+  `change.snippet`. When none does, or more than one does, you get the whole section exactly as
+  before, and the existing note still says the code is generic and has to be adapted. Nothing is
+  ever chosen for being the closest match.
+
+- **New field: `change.snippetSelectedFor`.** Present only when a block was selected, naming the
+  fact and value that drove the choice (`{ "fact": "cookieApi", "value": "res.cookie" }`). This
+  is the field that claims the code fits your project.
+
+  **`change.tailored` means exactly what it meant before** — "at least one real fact about this
+  project was read", never "this snippet fits this project". It was not widened to cover the new
+  capability; a separate claim got a separate field.
+
+- **Two knowledge documents carry markers** — `doctrine/session-and-cookies` (Express vs. the
+  Next.js cookie API) and `web/cors-and-cross-origin` (Express middleware vs. a Next.js Route
+  Handler). The other nine were surveyed and deliberately left alone: their blocks are the steps
+  of one answer rather than alternative idioms, and marking them would imply a choice that does
+  not exist.
+
 ## 0.4.0 — 2026-08-16
 
 ### Breaking: one package instead of two

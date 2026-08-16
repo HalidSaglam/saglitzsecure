@@ -46,6 +46,7 @@ The moment the victim opens that page the browser sends the request and — with
 
 ## Correct configuration
 
+<!-- idiom: cookieApi=res.cookie -->
 Express / Node — setting the cookie directly:
 
 ```ts
@@ -58,6 +59,7 @@ res.cookie('session', sessionId, {
 });
 ```
 
+<!-- idiom: cookieApi=cookies().set -->
 Next.js — the server-side cookie API:
 
 ```ts

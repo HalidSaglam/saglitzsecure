@@ -1,16 +1,23 @@
 import type { ProjectProfile, ScannedFile } from './core/index.js';
 
 /**
- * The project's own idiom. `remediation_plan` does NOT use this to fit the CODE
- * it produces to the project — no such adaptation exists today. Where it is
- * used: to decide `change.tailored` (`isTailored`) and to list the facts that
- * were read in `change.idiom` (`idiomFor`, `remediation.ts`). It is true that
- * handing a `cookies().set` example to a project that uses `res.cookie` is a
- * technically correct but inapplicable plan — but the thing that would prevent
- * that does NOT exist yet in this release; `change.snippet` is the same in every
- * project today (see the doc comment on `RemediationStep.change.snippet`, spec
- * §5.1). This type PROMISES no lasting capability here; it only carries what was
- * detected.
+ * The project's own idiom: the facts read from THIS project that a remediation step
+ * can legitimately be fitted to. Three uses, and they are separate claims:
+ *
+ *   1. `change.tailored` (`isTailored`, `remediation.ts`) — "a fact relevant to this
+ *      rule was read"; still NOT "the snippet fits";
+ *   2. `change.idiom` (`idiomFor`) — the evidence: which facts were read;
+ *   3. selecting `change.snippet` (`snippet.ts`) — a knowledge document may DECLARE,
+ *      with an `<!-- idiom: fact=value -->` marker, which of its `## Correct
+ *      configuration` blocks is written for which value of which field below. When
+ *      exactly one marked block names a value this project actually has, that block
+ *      becomes the snippet and `change.snippetSelectedFor` records why. When nothing
+ *      matches, nothing is guessed: the whole section is returned, as before.
+ *
+ * The markers name FIELDS OF THIS INTERFACE and values this module can actually
+ * produce — never a free-text label. `COOKIE_APIS`, `HEADER_CONFIG_FILES` and
+ * `ENV_EXAMPLE_FILES` below are those domains (the other two come from the discovery
+ * layer), and `snippet.ts`'s validator holds every marker in the corpus to them.
  *
  * This module only DETECTS. `remediation.ts` makes the decision.
  */
@@ -22,7 +29,8 @@ export interface ProjectIdiom {
   envExampleFile?: string;
 }
 
-const COOKIE_APIS = [
+/** Every value `detectIdiom` can put into `cookieApi`. */
+export const COOKIE_APIS = [
   'res.cookie',
   'reply.cookie',
   'cookies().set',
@@ -31,14 +39,26 @@ const COOKIE_APIS = [
   'response.cookies.set',
 ] as const;
 
-/** The framework-specific file beats the generic one: that is where the user manages this. */
-const HEADER_CONFIG_PREFERENCE = [
+/**
+ * The framework-specific file beats the generic one: that is where the user manages this.
+ * Also the complete set of values `headerConfigFile` can carry.
+ */
+export const HEADER_CONFIG_FILES = [
   'next.config.ts', 'next.config.mjs', 'next.config.js', 'next.config.cjs',
   'middleware.ts', 'proxy.ts', 'middleware.js',
   'vercel.json', 'netlify.toml', '_headers',
 ];
 
-const EXAMPLE_ENV = /^\.env\.(example|sample|template)$/;
+/**
+ * `envExampleFile` carries a PATH, so its values are not enumerable; its BASENAMES
+ * are, and this is that list. The matching regex is built from it so the two cannot
+ * disagree.
+ */
+export const ENV_EXAMPLE_FILES = ['.env.example', '.env.sample', '.env.template'];
+
+const EXAMPLE_ENV = new RegExp(
+  `^(${ENV_EXAMPLE_FILES.map((n) => n.replace(/\./g, '\\.')).join('|')})$`,
+);
 
 function basename(path: string): string {
   return path.split('/').pop() ?? '';
@@ -79,7 +99,7 @@ export function detectIdiom(
   // A project may mix several forms; the dominant one is its idiom.
   const cookieApi = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
 
-  const headerConfigFile = HEADER_CONFIG_PREFERENCE.find((name) =>
+  const headerConfigFile = HEADER_CONFIG_FILES.find((name) =>
     files.some((file) => basename(file.path) === name),
   );
 
