@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countBySeverity, type ScanReport } from '../src/core/index.js';
+import { allRules, countBySeverity, type ScanReport } from '../src/core/index.js';
 import { describe, expect, it, vi } from 'vitest';
 import { runCli } from '../src/cli.js';
 
@@ -199,6 +199,31 @@ describe('runCli explain', () => {
   it('exits 2 for an unknown rule id', async () => {
     const sink = capture();
     expect(await runCli(['explain', 'nope/nope'], sink.write)).toBe(2);
+  });
+
+  // ── Fix round 1: the snippet selector's markers are not product text ──
+  // The idiom markers are invisible in RENDERED markdown, which is how these documents are
+  // read on GitHub. A terminal renders nothing: without stripping, `explain` prints
+  // `<!-- idiom: cookieApi=res.cookie -->` at a human. This rule is asserted on the one rule
+  // bound to the one marked document, and on every rule, so it cannot rot as markers move.
+  it('never prints an idiom marker to the terminal', async () => {
+    const sink = capture();
+    expect(await runCli(['explain', 'config/cookie-missing-secure-httponly-samesite'], sink.write))
+      .toBe(0);
+    const text = sink.out.join('\n');
+    // The document really is the marked one, and its content really did arrive…
+    expect(text).toContain('doctrine/session-and-cookies');
+    expect(text).toContain('Express / Node — setting the cookie directly:');
+    // …with no trace of the selector's declarations.
+    expect(text).not.toContain('<!-- idiom');
+  });
+
+  it('never prints an idiom marker for any rule', async () => {
+    for (const rule of allRules) {
+      const sink = capture();
+      expect(await runCli(['explain', rule.id], sink.write)).toBe(0);
+      expect(sink.out.join('\n'), rule.id).not.toContain('<!-- idiom');
+    }
   });
 });
 

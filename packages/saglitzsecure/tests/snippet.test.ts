@@ -37,8 +37,19 @@ describe('idiom markers in the knowledge base', () => {
 
   it('marks only the documents whose Correct configuration really holds idiom variants', async () => {
     // Marking a document that has ONE universal answer would imply a choice that does not
-    // exist. This pins the survey's outcome: a marker appearing in a third document is a
+    // exist. This pins the survey's outcome: a marker appearing in a second document is a
     // decision someone has to make deliberately, not a side effect.
+    //
+    // ONE document is marked, and the reason the obvious second candidate is not is worth
+    // stating here rather than only in a report. `web/cors-and-cross-origin` does hold two
+    // idioms of one answer (Express middleware, Next.js Route Handler) — but the only fact
+    // that could tell them apart is `framework`, which is read PROJECT-WIDE from
+    // `next.config.*`, while a finding is PER-FILE. A Next.js repository with an Express or
+    // custom server is ordinary, and there a CORS finding in `src/server.ts` would be
+    // answered with a Route Handler. `cookieApi` has no such problem: it is read from source
+    // and tracks how the project actually writes cookies. Selecting on a fact whose grain is
+    // coarser than the finding's needs a file-level fact or a rule-aware selector — a
+    // separate design round, not a marker.
     const docs = await loadKnowledge(KNOWLEDGE_DIR);
     const marked = new Map<string, string[]>();
     for (const knowledge of docs.values()) {
@@ -47,7 +58,6 @@ describe('idiom markers in the knowledge base', () => {
     }
     expect(Object.fromEntries(marked)).toEqual({
       'doctrine/session-and-cookies': ['cookieApi=res.cookie', 'cookieApi=cookies().set'],
-      'web/cors-and-cross-origin': ['framework=next'],
     });
   });
 

@@ -190,19 +190,39 @@ export function markedBlocksOf(section: string): MarkedBlock[] {
     }));
 }
 
+function removeMarkerLines(text: string): string {
+  const lines = text.split('\n');
+  const fenced = fencedLines(lines);
+  return lines
+    // A marker-shaped line inside a fence is part of the safe code and stays.
+    .filter((line, i) => fenced[i] === true || !IDIOM_MARKER.test(line.trim()))
+    .join('\n');
+}
+
 /**
  * The section without its marker lines. This is what makes "an unmarked document behaves
  * exactly as it does now" also true of a MARKED document that matched nothing: the
  * fallback text is byte-identical to the section as it read before any marker was added.
  */
 export function stripIdiomMarkers(section: string): string {
-  const lines = section.split('\n');
-  const fenced = fencedLines(lines);
-  return lines
-    // A marker-shaped line inside a fence is part of the safe code and stays.
-    .filter((line, i) => fenced[i] === true || !IDIOM_MARKER.test(line.trim()))
-    .join('\n')
-    .trim();
+  return removeMarkerLines(section).trim();
+}
+
+/**
+ * A document body as it is PRESENTED — to a terminal by `saglitzsecure explain`, or as JSON
+ * to a model by `explain_finding` and `security_guide`.
+ *
+ * The markers are invisible in RENDERED markdown, which is how the documents are read on
+ * GitHub. It is not how this product ships them: both of its channels are raw text, and a
+ * human reading `<!-- idiom: cookieApi=res.cookie -->` in their terminal is being shown the
+ * tool's internals. The marker is a declaration for the selector and for nobody else, so it
+ * is removed at every boundary where the body leaves for a reader.
+ *
+ * Deliberately does NOT trim, unlike `stripIdiomMarkers`: a body with no markers must come
+ * back byte-identical, leading blank line included.
+ */
+export function presentableBody(body: string): string {
+  return removeMarkerLines(body);
 }
 
 export interface SnippetSelection {

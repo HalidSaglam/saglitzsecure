@@ -9,6 +9,7 @@ import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR, type KnowledgeSource } f
 import { remediationPlan, type RemediationPlan } from './remediation.js';
 import { scanProject, VERSION } from './scan.js';
 import { loadScan, paginate, saveScan } from './scanstore.js';
+import { presentableBody } from './snippet.js';
 import { verifyFixes, type VerifyResult } from './verify.js';
 
 const DEFAULT_LIMIT = 20;
@@ -100,12 +101,23 @@ export function buildToolHandlers(): ToolHandlers {
       return {
         ruleId: rule.id, title: rule.title, cwe: rule.cwe, asvs: rule.asvs,
         knowledgeId: doc.id, updated: doc.updated, confidence: doc.confidence,
-        sources: doc.sources, body: doc.body,
+        // The body goes out as JSON to a model, not as rendered markdown: the idiom
+        // markers would be read as content. They are a declaration for the snippet
+        // selector and for nobody else.
+        sources: doc.sources, body: presentableBody(doc.body),
       };
     },
 
     async security_guide(input) {
-      const docs = await loadKnowledge(KNOWLEDGE_DIR);
+      const loaded = await loadKnowledge(KNOWLEDGE_DIR);
+      // The selector's idiom markers are stripped ONCE, here, before either the search or
+      // the reply sees a body. The body leaves as raw text for a reader, so the markers
+      // must not go with it — and the SEARCH must read the same string it returns, or a
+      // query matching only a marker would return a document whose reply does not contain
+      // the queried text at all.
+      const docs = new Map(
+        [...loaded].map(([id, doc]) => [id, { ...doc, body: presentableBody(doc.body) }]),
+      );
       // `toLocaleLowerCase('tr')` is DELIBERATELY not used: the Turkish locale
       // folds ASCII `I` onto dotless `ı`, so 'SESSION'.toLocaleLowerCase('tr')
       // becomes 'sessıon' and matches no document — a covered topic would be
@@ -275,8 +287,13 @@ export function createServer(): McpServer {
       'it is present, the knowledge document itself declared that block for the named fact and ' +
       'value (`cookieApi: res.cookie`, say) and the block was chosen for that reason; when it ' +
       'is absent, `change.snippet` is the knowledge section as a whole, fitted to nothing — ' +
-      'nothing is ever chosen for being merely close. Given a finding id that does not exist, ' +
-      'the tool returns an error rather than a partial plan.',
+      'nothing is ever chosen for being merely close. A SELECTED snippet is ONE BLOCK of that ' +
+      'section, not the whole of it, so what the section says around it (a rule the block ' +
+      'assumes, a second step, the shape of the header on the wire) is NOT in the reply; read ' +
+      'the whole section through `rationale.knowledgeId` — the id `security_guide` and ' +
+      '`explain_finding` return in full — whenever the fix is about more than the lines at ' +
+      '`target`. Given a finding id that does not exist, the tool returns an error rather than ' +
+      'a partial plan.',
     inputSchema: {
       path: z.string().describe('Absolute path of the project directory'),
       scanId: z.string(),

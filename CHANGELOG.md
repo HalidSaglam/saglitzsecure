@@ -10,7 +10,8 @@
   back code written in a different one. The two are now the same answer.
 
   The selection is not a guess. A knowledge document **declares** which of its blocks is written
-  for which project fact, with a marker that is invisible in the rendered document:
+  for which project fact, with a marker that never reaches you — it is stripped from every
+  reply, including `explain_finding`, `security_guide` and `saglitzsecure explain`:
 
   ```md
   <!-- idiom: cookieApi=res.cookie -->
@@ -32,11 +33,20 @@
   project was read", never "this snippet fits this project". It was not widened to cover the new
   capability; a separate claim got a separate field.
 
-- **Two knowledge documents carry markers** — `doctrine/session-and-cookies` (Express vs. the
-  Next.js cookie API) and `web/cors-and-cross-origin` (Express middleware vs. a Next.js Route
-  Handler). The other nine were surveyed and deliberately left alone: their blocks are the steps
-  of one answer rather than alternative idioms, and marking them would imply a choice that does
-  not exist.
+  A selected snippet is **one block of the section, not the section.** What the document says
+  around it — a rule the block assumes, a second step such as regenerating the session id, the
+  shape of the header on the wire — is not in the reply. The whole section stays one call away
+  and the step names the route: `rationale.knowledgeId`, which `security_guide` and
+  `explain_finding` return in full.
+
+- **One knowledge document carries markers** — `doctrine/session-and-cookies`, for the two
+  cookie APIs. The other ten were surveyed and deliberately left alone. Most hold the steps of
+  one answer rather than alternative idioms. The near miss is `web/cors-and-cross-origin`, whose
+  Express and Next.js blocks *are* two idioms of one answer: the only fact that could tell them
+  apart is the framework, which is read project-wide, while a finding is per-file — so a Next.js
+  repository with an Express server would have been handed Route Handler code for an Express
+  finding. Selecting on a fact coarser than the finding needs a file-level fact or a rule-aware
+  selector, and that is a separate piece of work.
 
 ## 0.4.0 — 2026-08-16
 

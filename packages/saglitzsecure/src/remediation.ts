@@ -20,6 +20,13 @@ export interface RemediationStep {
      *   prose lead-in included, so it still reads as an instruction. `snippetSelectedFor`
      *   is set and names the fact and value that drove the choice. This is spec §5.1's
      *   promise: a project that writes `res.cookie` gets the `res.cookie` form.
+     *
+     *   A selected block is ONE BLOCK OF THE SECTION, not the section — typically a small
+     *   fraction of it. What the section says around it (a normative rule the block
+     *   assumes, a second step such as regenerating the session id, the shape of the
+     *   header on the wire) does NOT travel with it. The whole section stays reachable and
+     *   this step names where: `rationale.knowledgeId` is the document id, which
+     *   `security_guide` and `explain_finding` return in full.
      * - **The whole `## Correct configuration` section, AS IS** — byte-for-byte the same
      *   in every project. This is what comes back when the document declares no blocks,
      *   or when none of them (or more than one) names a value this project has. Nothing
@@ -54,7 +61,17 @@ export interface RemediationStep {
      * does NOT do is change what a reader may conclude from `tailored: true` on its own.
      */
     tailored: boolean;
-    /** The evidence for the `tailored` claim: the real project facts that were read (or left empty because none could be). */
+    /**
+     * The evidence for the `tailored` claim: the real project facts that were read (or left
+     * empty because none could be).
+     *
+     * One entry is not a project fact but a statement about what the tool DID with one:
+     * when a block was selected, `snippet selected for <fact>: <value>` is appended, naming
+     * which of the facts above drove the choice (the others were read and did not). It
+     * deliberately duplicates the fact it refers to — `idiom` is read as a list by humans
+     * and by models, and the machine-readable form of the same statement is
+     * `snippetSelectedFor`.
+     */
     idiom: string[];
   };
   rationale: {

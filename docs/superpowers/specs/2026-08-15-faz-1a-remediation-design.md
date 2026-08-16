@@ -184,9 +184,18 @@ uydurma yasağının remediation'a taşınmış hâlidir.
 > dürüstlük mekanizması (`tailored`/`idiom` ve plan notu) eskisi gibi çalışır. `tailored`ın
 > ANLAMI DEĞİŞMEDİ: hâlâ yalnızca "projeye dair gerçek bir olgu okundu" der; "snippet bu
 > projeye uyuyor" iddiasını taşıyan alan ayrı bir alandır, `change.snippetSelectedFor`.
-> Belgelerin yalnızca ikisi işaretlendi (`doctrine/session-and-cookies`,
-> `web/cors-and-cross-origin`); tek bir evrensel cevabı olan bir bölümü işaretlemek, var
-> olmayan bir seçimi ima ederdi. Bkz. plan'ın "Faz 1a tamamlanma kontrolü" kriter 4 satırı.
+>
+> **On bir belgeden yalnızca BİRİ işaretlendi:** `doctrine/session-and-cookies`. Tek bir
+> evrensel cevabı olan bir bölümü işaretlemek, var olmayan bir seçimi ima ederdi. Bariz
+> ikinci aday `web/cors-and-cross-origin` bilinçli olarak İŞARETLENMEDİ ve gerekçesi bu
+> mekanizmanın sınırını tanımlıyor: iki varyantını (Express middleware / Next.js Route
+> Handler) ayırt edebilecek tek olgu `framework`, ve o olgu `next.config.*`ten okunan
+> PROJE GENELİ bir gerçek — oysa bulgu DOSYA BAZINDA. Express ya da özel sunucu barındıran
+> bir Next.js deposu sıradandır; orada `src/server.ts`teki bir CORS bulgusuna Route Handler
+> kodu verilirdi. `cookieApi`de bu sorun yok: kaynaktan okunur ve projenin cookie'yi
+> gerçekten nasıl yazdığını izler. Bulgudan daha kaba taneli bir olguyla seçim yapmak,
+> dosya seviyesinde bir olgu ya da kural-farkında bir seçici ister — ayrı bir tasarım turu.
+> Bkz. plan'ın "Faz 1a tamamlanma kontrolü" kriter 4 satırı.
 
 ### 5.2 Sıra neden bir alan
 

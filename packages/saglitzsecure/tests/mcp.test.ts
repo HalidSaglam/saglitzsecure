@@ -75,12 +75,42 @@ describe('explain_finding', () => {
   it('refuses an unknown rule instead of inventing an explanation', async () => {
     await expect(handlers.explain_finding({ ruleId: 'made/up' })).rejects.toThrow(/unknown rule/i);
   });
+
+  // ── Fix round 1: the snippet selector's markers never reach a reader ──
+  // This body goes out as JSON to a model, not as rendered markdown, so "invisible when
+  // rendered" buys nothing here. Asserted on the rule bound to the marked document AND
+  // across every rule, so the guarantee does not depend on which document carries markers.
+  it('never returns an idiom marker in a body', async () => {
+    const marked = await handlers.explain_finding({
+      ruleId: 'config/cookie-missing-secure-httponly-samesite',
+    });
+    expect(marked.knowledgeId).toBe('doctrine/session-and-cookies');
+    expect(marked.body).toContain('Express / Node — setting the cookie directly:');
+    expect(marked.body).not.toContain('<!-- idiom');
+
+    for (const rule of allRules) {
+      const result = await handlers.explain_finding({ ruleId: rule.id });
+      expect(result.body, rule.id).not.toContain('<!-- idiom');
+    }
+  });
 });
 
 describe('security_guide', () => {
   it('returns a section for a covered topic', async () => {
     const result = await handlers.security_guide({ topic: 'cookie' });
     expect(result.matches[0]?.id).toBe('doctrine/session-and-cookies');
+  });
+
+  // ── Fix round 1: markers are stripped before the search AND before the reply ──
+  it('never returns an idiom marker, and never matches a document only on one', async () => {
+    const cookie = await handlers.security_guide({ topic: 'cookie' });
+    expect(cookie.matches[0]?.body).toContain('Express / Node — setting the cookie directly:');
+    for (const match of cookie.matches) expect(match.body, match.id).not.toContain('<!-- idiom');
+
+    // The body the search reads is the body it returns. A marker-only query must not
+    // produce a match whose reply does not contain the queried text at all.
+    const phantom = await handlers.security_guide({ topic: '<!-- idiom' });
+    expect(phantom.matches).toHaveLength(0);
   });
 
   it('says the topic is not covered rather than filling the gap', async () => {

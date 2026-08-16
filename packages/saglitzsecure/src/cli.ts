@@ -7,6 +7,7 @@ import { isDirectEntrypoint } from './entrypoint.js';
 import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR } from './knowledge.js';
 import { scanProject } from './scan.js';
 import { saveScan } from './scanstore.js';
+import { presentableBody } from './snippet.js';
 
 type Write = (line: string) => void;
 
@@ -120,7 +121,8 @@ async function explainCommand(argv: string[], write: Write): Promise<0 | 2> {
   write(`\`${rule.id}\` · ${rule.cwe.join(', ')} · ASVS ${rule.asvs.join(', ')} · scope: ${rule.scope}`);
   write(`Knowledge section: \`${doc.id}\` (updated: ${doc.updated}, confidence: ${doc.confidence})`);
   write('');
-  write(doc.body);
+  // A terminal does not render markdown: the idiom markers would print as themselves.
+  write(presentableBody(doc.body));
   return 0;
 }
 
