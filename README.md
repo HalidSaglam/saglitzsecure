@@ -103,8 +103,8 @@ count and the patterns.
 - **`--exclude <pattern>`** — a repeatable CLI flag for one-off use; it can
   override a rule in `.saglitzsecureignore`.
 
-For the detail and examples see
-[`packages/saglitzsecure/README.md`](./packages/saglitzsecure/README.md#excluding-files-from-a-scan).
+For the detail and examples see the
+[package README](./packages/saglitzsecure/README.md#excluding-files-from-a-scan).
 
 ## Repository layout
 
