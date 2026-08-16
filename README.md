@@ -67,13 +67,12 @@ supported route for skills is a plugin, and this repository is itself the
 marketplace that serves it:
 
 ```
-/plugin marketplace add <owner>/<repo>
+/plugin marketplace add HalidSaglam/saglitzsecure
 /plugin install saglitzsecure@saglitzsecure
 ```
 
-Replace `<owner>/<repo>` with this repository's GitHub slug; the two commands
-are run inside Claude Code. From the CLI the same thing reads
-`claude plugin marketplace add <owner>/<repo>`. Installing the plugin brings
+Both commands are run inside Claude Code. From the CLI the same thing reads
+`claude plugin marketplace add HalidSaglam/saglitzsecure`. Installing the plugin brings
 both halves: the four skills, namespaced as `/saglitzsecure:security-audit`,
 `/saglitzsecure:secure-by-default`, `/saglitzsecure:threat-modeling` and
 `/saglitzsecure:remediation`, and the MCP server above, declared inline in the
