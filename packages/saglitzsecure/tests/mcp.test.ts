@@ -307,7 +307,7 @@ describe('remediation_plan', () => {
     ).rejects.toThrow(/deadbeef/);
   });
 
-  // ── karar 2: `tailored` asla `idiom`dan kopuk sunulamaz ──
+  // ── decision 2: `tailored` can never be presented apart from `idiom` ──
   // `idiom` is the EVIDENCE of the real facts read from the project; `tailored`
   // is the summary of that evidence. Neither can stand without the other:
   // `tailored` being true with no evidence (an empty `idiom`), or `idiom` being

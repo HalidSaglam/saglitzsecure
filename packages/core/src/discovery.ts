@@ -190,7 +190,11 @@ async function readExcludeRules(
     // exists to prevent.
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       throw new Error(
-        `Could not read \`${IGNORE_FILENAME}\`: ${error instanceof Error ? error.message : String(error)}`,
+        `Could not read \`${IGNORE_FILENAME}\`: ${error instanceof Error ? error.message : String(error)}. ` +
+          'The scan was stopped rather than run over a scope you did not ask for: this file ' +
+          'decides what is left out, so scanning without it would silently cover a different ' +
+          'set of files. Fix the file\'s permissions, or delete it if you no longer want those ' +
+          'exclusions, then scan again.',
       );
     }
   }
@@ -295,7 +299,9 @@ export async function discover(
         if (info.size > maxFileBytes) {
           skipped.push({
             path: rel,
-            reason: `File exceeds the size limit (${info.size} > ${maxFileBytes} bytes).`,
+            reason:
+              `File exceeds the size limit (${info.size} > ${maxFileBytes} bytes), so it was ` +
+              'not read and no rule ran over it. Raise `maxFileBytes` to include it.',
           });
           continue;
         }

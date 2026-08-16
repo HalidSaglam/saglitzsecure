@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { countBySeverity } from '@saglitz/security-core';
-import { scanProject } from '../src/scan.js';
+import { scanProject, VERSION } from '../src/scan.js';
 import { loadScan, saveScan } from '../src/scanstore.js';
 import { verifyFixes } from '../src/verify.js';
 
@@ -72,7 +72,7 @@ describe('verifyFixes', () => {
     const id = await baseline(root);
     await writeFile(
       join(root, 'src/a.ts'),
-      `// yeni bir yorum\n// ve bir tane daha\nconst k = 'sk_live_51HABCDEFGHIJKLMN';`,
+      `// a new comment\n// and one more\nconst k = 'sk_live_51HABCDEFGHIJKLMN';`,
       'utf8',
     );
 
@@ -317,8 +317,19 @@ describe('verifyFixes', () => {
     const finding = result.closed.find((f) => f.ruleId === 'secret/hardcoded-api-key');
     expect(finding).toBeDefined();
     expect(finding?.notProvenFixed).toBe(true);
-    expect(result.limitations.join(' ')).toContain('secret/hardcoded-api-key');
     expect(result.coverage.rulesNotRun.some((d) => d.reason === 'threw')).toBe(true);
+
+    // Naming the rule is not enough: the entry has to say WHAT the reader should
+    // conclude from it. Pinned as four separate claims, so gutting the wording
+    // while keeping the rule id — which every earlier version of this assertion
+    // survived — turns this red.
+    const crashLimitation = result.limitations.find((l) => l.includes('secret/hardcoded-api-key'));
+    expect(crashLimitation, 'a limitation naming the crashed rule').toBeDefined();
+    // (a) the close is not proven, (b) because the rule never ran, (c) and here
+    // is where to verify that for yourself.
+    expect(crashLimitation).toContain('NOT PROVEN');
+    expect(crashLimitation).toMatch(/never ran|could not RUN|did not run/i);
+    expect(crashLimitation).toContain('coverage.rulesNotRun');
 
     vi.doUnmock('../src/scan.js');
     vi.resetModules();
@@ -355,7 +366,52 @@ describe('verifyFixes', () => {
 
     const result = await verifyFixes(root, report.scanId);
     expect(result.introduced.some((f) => f.ruleId === 'secret/hardcoded-api-key')).toBe(true);
-    expect(result.limitations.join(' ')).toContain('secrets/');
+
+    // Listing the pattern is not enough — the whole point of the entry is to stop
+    // the reader believing the phantom `introduced` above is a hole their fix
+    // opened. Pinned as three claims: the patterns are no longer excluded, the
+    // likely cause is named, and `introduced` is explicitly qualified.
+    const widening = result.limitations.find((l) => l.includes('secrets/'));
+    expect(widening, 'a limitation naming the no-longer-excluded pattern').toBeDefined();
+    expect(widening).toMatch(/no longer excluded/i);
+    expect(widening).toContain('.saglitzsecureignore');
+    expect(widening).toMatch(/introduced/);
+    expect(widening).toMatch(/WIDENING|widen/i);
+  });
+
+  // ── Nothing covered the version-mismatch limitation: deleting the whole block
+  // left all 434 tests green. It is the only signal a caller gets that the two
+  // sides of the comparison may not be like for like. ──
+  it('says so when the baseline was taken by a different tool version, naming both versions', async () => {
+    const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const report = await scanProject({ root });
+    await saveScan(root, report);
+
+    // Rewrite only `tool.version` on disk — the fingerprints stay, so `loadScan`
+    // admits it and the comparison really runs.
+    const path = join(root, '.saglitzsecure', 'scans', `${report.scanId}.json`);
+    const raw = JSON.parse(await readFile(path, 'utf8')) as { tool: { version: string } };
+    raw.tool.version = '0.1.0';
+    await writeFile(path, JSON.stringify(raw, null, 2), 'utf8');
+
+    const result = await verifyFixes(root, report.scanId);
+
+    const mismatch = result.limitations.find((l) => l.includes('0.1.0'));
+    expect(mismatch, 'a limitation naming the baseline tool version').toBeDefined();
+    // Both versions, so the reader can tell which direction the drift went...
+    expect(mismatch).toContain('0.1.0');
+    expect(mismatch).toContain(VERSION);
+    // ...and what could actually differ between them.
+    expect(mismatch).toMatch(/rule set/i);
+    expect(mismatch).toMatch(/fingerprint/i);
+  });
+
+  it('does not claim a version mismatch when both scans came from the same version', async () => {
+    const root = await project({ ...BASE, 'src/a.ts': "const k = 'sk_live_51HABCDEFGHIJKLMN';" });
+    const id = await baseline(root);
+
+    const result = await verifyFixes(root, id);
+    expect(result.limitations.join(' ')).not.toMatch(/rule set/i);
   });
 
   it('does not add the widened-exclusion limitations entry when nothing changed', async () => {

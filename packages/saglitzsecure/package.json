@@ -1,7 +1,7 @@
 {
   "name": "saglitzsecure",
   "version": "0.2.0",
-  "description": "Ayrıştırıcı gerektirmeyen statik güvenlik tarayıcısı: web/backend kaynağı ve Apple platform yapılandırması, hem CLI hem MCP sunucusu olarak.",
+  "description": "Static security scanner that needs no parser: web/backend source and Apple platform configuration, as both a CLI and an MCP server.",
   "mcpName": "io.github.HalidSaglam/saglitzsecure",
   "type": "module",
   "main": "dist/index.js",

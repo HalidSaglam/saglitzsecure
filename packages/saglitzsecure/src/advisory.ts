@@ -84,12 +84,18 @@ export function safeLowerCase(value: string): string {
 }
 
 /**
- * This exists for the NEEDLE side: a query typed in Turkish still has to
- * resolve. The corpus and this package's own copy are English, so nothing on
- * the haystack side carries these letters any more — but the input does.
+ * This exists for the alias table, and it is load-bearing on BOTH sides of it.
  * `AREA_ALIASES` still holds Turkish entries (`yetkilendirme`, `kiracı`,
- * `iş mantığı`, `çerez`) precisely so that someone typing them lands on the
- * right area, and this fold is what makes one table entry enough.
+ * `iş mantığı`, `çerez`) so that someone typing them lands on the right area —
+ * so the table is itself a haystack that carries these letters, and both the
+ * query and the entry are folded through here before they are compared. Take
+ * this fold out of `normalizeAreaName` and a Turkish-typed alias stops
+ * resolving (the `KİRACI` case in `advisory.test.ts` goes red).
+ *
+ * `security_guide` folds its corpus side through here too, but that half is a
+ * no-op today: the knowledge base is English, so removing it changes nothing and
+ * breaks no test. It stays for symmetry — one normalisation path for both
+ * lookups, and a future non-ASCII document does not silently stop matching.
  *
  * The ambiguity it removes: plain `toLowerCase()` is locale-independent and
  * ALWAYS turns ASCII capital `I` into dotted `i`. Someone typing the alias

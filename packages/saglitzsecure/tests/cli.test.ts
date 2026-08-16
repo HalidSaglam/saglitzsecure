@@ -167,7 +167,7 @@ describe('runCli scan', () => {
       coverage: {
         scannedFileCount: 3,
         skipped: [],
-        rulesNotRun: [{ ruleId: 'headers/csp-missing', reason: 'missing-capability', message: 'ir yok' }],
+        rulesNotRun: [{ ruleId: 'headers/csp-missing', reason: 'missing-capability', message: 'no ir' }],
         ranRuleIds: [],
         notes: [],
         excluded: { count: 0, patterns: [] },

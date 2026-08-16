@@ -99,7 +99,7 @@ class Parser {
   expectClose(name: string): void {
     const token = this.next();
     if (token === undefined || token.kind !== 'close' || token.name !== name) {
-      throw new Error(`\`${name}\` tag was not closed (line ${token?.line ?? '?'})`);
+      throw new Error(`The \`<${name}>\` tag was not closed (at line ${token?.line ?? '?'})`);
     }
   }
 
@@ -128,7 +128,7 @@ class Parser {
       return '';
     }
 
-    if (token.kind !== 'open') throw new Error(`Unexpected token, line ${token.line}`);
+    if (token.kind !== 'open') throw new Error(`Unexpected token at line ${token.line}`);
 
     switch (token.name) {
       case 'string':
@@ -155,7 +155,7 @@ class Parser {
         const items: PlistValue[] = [];
         for (;;) {
           const ahead = this.peek();
-          if (ahead === undefined) throw new Error('`array` tag was not closed');
+          if (ahead === undefined) throw new Error('The `<array>` tag was not closed');
           if (ahead.kind === 'close' && ahead.name === 'array') { this.index += 1; return items; }
           // Array elements join the path by their index; otherwise a key with
           // the same name in two sibling `dict`s would collide on a single
@@ -167,7 +167,7 @@ class Parser {
       case 'dict':
         return this.parseDict(path);
       default:
-        throw new Error(`Unknown plist tag \`${token.name}\`, line ${token.line}`);
+        throw new Error(`Unknown plist tag \`<${token.name}>\` at line ${token.line}`);
     }
   }
 
@@ -175,10 +175,10 @@ class Parser {
     const result: Record<string, PlistValue> = {};
     for (;;) {
       const token = this.next();
-      if (token === undefined) throw new Error('`dict` tag was not closed');
+      if (token === undefined) throw new Error('The `<dict>` tag was not closed');
       if (token.kind === 'close' && token.name === 'dict') return result;
       if (token.kind !== 'open' || token.name !== 'key') {
-        throw new Error(`Expected \`key\` inside \`dict\`, line ${token.line}`);
+        throw new Error(`Expected a \`<key>\` inside the \`<dict>\` at line ${token.line}`);
       }
       const keyLine = token.line;
       const key = this.readText('key');

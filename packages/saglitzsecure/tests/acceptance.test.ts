@@ -21,7 +21,7 @@ const SARIF_SCHEMA = JSON.parse(readFileSync(
 /**
  * The official SARIF 2.1.0 schema carries two root keys from the draft-04 era: `id`
  * (which became `$id` in draft-06) and a `$schema` pointing at the draft-04 meta-schema.
- * Ajv v8 ikisini de derleyemez (bkz. `packages/core/tests/sarif.test.ts`).
+ * Ajv v8 can compile neither (see `packages/core/tests/sarif.test.ts`).
  * They are stripped from the IN-MEMORY copy only; the fixture on disk stays a
  * byte-for-byte copy of the official file.
  */

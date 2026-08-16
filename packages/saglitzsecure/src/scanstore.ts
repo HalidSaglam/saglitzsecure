@@ -14,7 +14,12 @@ const SCAN_ID = /^scan_[0-9a-f]{16}$/;
 
 function assertScanId(scanId: string): void {
   if (!SCAN_ID.test(scanId)) {
-    throw new Error(`Invalid scan id: ${scanId}`);
+    throw new Error(
+      `Invalid scan id: ${scanId}. A scan id is \`scan_\` followed by 16 lowercase hex ` +
+        'characters, exactly as `scan_project` returned it — anything else is refused rather ' +
+        'than resolved as a path. Use the `scanId` from the scan you want, or call ' +
+        '`scan_project` again to take a fresh one.',
+    );
   }
 }
 
@@ -52,7 +57,8 @@ function assertFingerprinted(report: ScanReport, scanId: string): void {
   const version = report.tool?.version ?? 'unknown';
   throw new Error(
     `Could not read scan: ${scanId} (tool version: ${version}). ${unfingerprinted.length} ` +
-      'finding(s) have no `fingerprint` field. That field became MANDATORY in saglitzsecure ' +
+      `${unfingerprinted.length === 1 ? 'finding has' : 'findings have'} no \`fingerprint\` ` +
+      'field. That field became MANDATORY in saglitzsecure ' +
       '0.2.0; this scan was probably written by a version BEFORE that. Such a report is NEVER ' +
       'admitted to a comparison — missing fingerprints collapse onto a single `undefined` key, ' +
       'most findings vanish silently from both the "closed" and the "introduced" set, and the ' +

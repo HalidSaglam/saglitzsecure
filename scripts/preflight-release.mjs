@@ -59,7 +59,7 @@ export function auditVerdict(report) {
   if (total > 0) {
     return {
       ok: false,
-      message: `npm audit --omit=dev reports ${total} vulnerabilities — the published packages ship with them. Run \`npm audit --omit=dev\` and fix them.`,
+      message: `npm audit --omit=dev reports ${total} ${total === 1 ? "vulnerability" : "vulnerabilities"} — the published packages ship with ${total === 1 ? "it" : "them"}. Run \`npm audit --omit=dev\` and fix ${total === 1 ? "it" : "them"}.`,
     };
   }
   return { ok: true, message: "npm audit --omit=dev — 0 vulnerabilities" };
@@ -215,7 +215,7 @@ async function main() {
         // adding a tool should be a deliberate act, not silent growth.
         const { tools } = await client.listTools();
         if (tools.length !== 8) {
-          fail(`expected 8 tools on the MCP server, ${tools.length} are registered: ${tools.map((t) => t.name).join(", ")}`);
+          fail(`expected 8 tools on the MCP server, ${tools.length} ${tools.length === 1 ? "is" : "are"} registered: ${tools.map((t) => t.name).join(", ")}`);
         } else {
           pass(`MCP server — 8 tools`);
         }
@@ -325,7 +325,7 @@ async function main() {
         "Update server.json by hand and commit it.",
       );
     } else {
-      pass(`server.json — ${manifestVersions.length} version field(s) match ${secureVersion}`);
+      pass(`server.json — ${manifestVersions.length} version ${manifestVersions.length === 1 ? "field matches" : "fields match"} ${secureVersion}`);
     }
 
     const expectedMcpName = manifest.name;
@@ -386,7 +386,7 @@ async function main() {
   for (const line of errors) console.log(`  ✗ ${line}`);
 
   if (errors.length) {
-    console.error(`\npreflight-release — ${errors.length} problem(s). Nothing was published.`);
+    console.error(`\npreflight-release — ${errors.length} ${errors.length === 1 ? "problem" : "problems"}. Nothing was published.`);
     process.exit(1);
   }
   console.log(`\npreflight-release — ok. @saglitz/security-core@${coreVersion} and saglitzsecure@${secureVersion} are consistent.`);

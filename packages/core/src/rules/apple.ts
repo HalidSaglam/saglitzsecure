@@ -177,8 +177,8 @@ const missingUsageDescription: Rule = {
           knowledgeId: missingUsageDescription.knowledgeId,
           remediationHint:
             'Write the text the user will see in the permission prompt: say in one sentence ' +
-            'what data you access, what for, and for which concrete feature. Empty or generic ' +
-            'text is both rejected in App Store review and lowers your grant rate.',
+            'what data you access, what for, and for which specific feature. Empty or generic ' +
+            'text gets rejected in App Store review, and it lowers your grant rate.',
           scope: 'apple',
         });
       }

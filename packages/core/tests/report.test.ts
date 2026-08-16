@@ -85,7 +85,7 @@ describe('hasRuleFailure', () => {
 
   it('is false when diagnostics are only missing-capability — an honest scope limit, not an error', () => {
     const r = report([]);
-    r.coverage.rulesNotRun = [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'ir yok' }];
+    r.coverage.rulesNotRun = [{ ruleId: 'a/deep', reason: 'missing-capability', message: 'no ir' }];
     expect(hasRuleFailure(r)).toBe(false);
   });
 

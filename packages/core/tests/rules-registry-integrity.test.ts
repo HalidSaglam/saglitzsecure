@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { allRules, ruleById } from '../src/rules/index.js';
 
 describe('allRules', () => {
-  it('contains exactly the fifteen Faz 0 rules', () => {
+  it('contains exactly the fifteen phase 0 rules', () => {
     expect(allRules).toHaveLength(15);
   });
 

@@ -133,8 +133,11 @@ async function knowledgeCommand(argv: string[], write: Write): Promise<0 | 2> {
   const rows = freshnessReport(await loadKnowledge(KNOWLEDGE_DIR), new Date());
   write('Knowledge base freshness (oldest first):');
   for (const row of rows) {
+    // `1 day`, not `1 days` — the column is fixed-width, so the unit is padded
+    // rather than the number+unit pair, and the plural is chosen per row.
+    const unit = Math.abs(row.ageDays) === 1 ? 'day ' : 'days';
     write(`  ${row.stale ? '!' : ' '} ${row.id.padEnd(46)} ${row.updated}  ` +
-      `${String(row.ageDays).padStart(4)} days  ${row.confidence}`);
+      `${String(row.ageDays).padStart(4)} ${unit}  ${row.confidence}`);
   }
   return 0;
 }

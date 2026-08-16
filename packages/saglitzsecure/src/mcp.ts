@@ -111,18 +111,21 @@ export function buildToolHandlers(): ToolHandlers {
       // refused as "not in scope yet".
       //
       // But `safeLowerCase` is not enough ON ITS OWN. The fold that follows is
-      // there for the NEEDLE: the corpus is English, so nothing on the haystack
-      // side carries Turkish letters any more, but a query typed on a Turkish
-      // keyboard still does — and locale-independent `toLowerCase()` maps ASCII
-      // `I` to dotted `i` while leaving a genuine dotless `ı` alone, so the two
-      // spellings of the same query never meet. `foldTurkishDiacritics` REMOVES
-      // that ambiguity by folding both onto the same ASCII `i` (see its docs in
-      // `advisory.ts`). It is applied to both sides here so the comparison stays
-      // symmetric and a future non-ASCII document does not silently stop
-      // matching. Both helpers are SHARED with `normalizeAreaName`; a third
-      // variant is NOT rewritten here. Separator (space/hyphen/underscore)
-      // stripping is DELIBERATELY not inherited — it breaks a multi-word topic
-      // search (see `normalizeAreaName`'s docs).
+      // there for the NEEDLE: a query typed on a Turkish keyboard carries these
+      // letters, and locale-independent `toLowerCase()` maps ASCII `I` to dotted
+      // `i` while leaving a genuine dotless `ı` alone, so the two spellings of
+      // the same query never meet. `foldTurkishDiacritics` REMOVES that
+      // ambiguity by folding both onto the same ASCII `i` (see its docs in
+      // `advisory.ts`, where the fold is load-bearing on BOTH sides because the
+      // alias table itself is Turkish).
+      //
+      // THIS knowledge base is English, so the corpus side of the fold below is
+      // a no-op today — removing it breaks no test. It is applied anyway so the
+      // comparison stays symmetric and a future non-ASCII document does not
+      // silently stop matching. Both helpers are SHARED with
+      // `normalizeAreaName`; a third variant is NOT rewritten here. Separator
+      // (space/hyphen/underscore) stripping is DELIBERATELY not inherited — it
+      // breaks a multi-word topic search (see `normalizeAreaName`'s docs).
       const needle = foldTurkishDiacritics(safeLowerCase(input.topic.trim()));
 
       // An empty (or whitespace-only) topic matches every document
@@ -175,7 +178,7 @@ export function buildToolHandlers(): ToolHandlers {
         // Filling the gap is forbidden (spec §8.2): plausible-looking wrong
         // security advice is strictly worse than no advice at all.
         message: matches.length > 0
-          ? `${matches.length} section(s) found.`
+          ? `${matches.length} ${matches.length === 1 ? 'section' : 'sections'} found.`
           : 'This topic is not in scope in the knowledge base yet. The titles below are ' +
             'available; this tool produces no advice on a topic it does not cover.',
         availableTopics: [...docs.keys()].sort(),
