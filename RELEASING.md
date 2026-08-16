@@ -144,6 +144,13 @@ later, moving to SaglitzDesign's `.github/workflows/release.yml` with
 
 ### 7. Verify the published package
 
+Verify the ARTIFACT, not the repository, and reach it the way a user does — **through the installed
+bin, never with `node path/to/dist/cli.js`**. Those two are not the same invocation: npm installs a
+bin as a symlink, and 0.1.0 and 0.2.0 both shipped an entrypoint guard that was false through a
+symlink, so the CLI printed nothing and exited 0 while direct `node dist/cli.js` worked perfectly
+(fixed in 0.3.0; see the CHANGELOG entry and `entrypoint.test.ts`). A verification that runs the
+file by its own path proves nothing about what the user gets.
+
 In a directory independent of the repository, do what a real user would do:
 
 ```bash

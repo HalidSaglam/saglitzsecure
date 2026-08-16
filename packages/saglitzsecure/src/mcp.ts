@@ -4,6 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ruleById, type CoverageStatement, type Finding } from '@saglitz/security-core';
 import { z } from 'zod';
 import { deepReviewProtocol, foldTurkishDiacritics, safeLowerCase, threatModel, type ReviewProtocol, type ThreatModel } from './advisory.js';
+import { isDirectEntrypoint } from './entrypoint.js';
 import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR, type KnowledgeSource } from './knowledge.js';
 import { remediationPlan, type RemediationPlan } from './remediation.js';
 import { scanProject, VERSION } from './scan.js';
@@ -314,6 +315,11 @@ export function createServer(): McpServer {
   return server;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === `file://${process.argv[1]}`) {
+// Resolved through `isDirectEntrypoint` rather than compared as raw strings: npm installs
+// this bin as a symlink, and a raw comparison is false for every client that starts the
+// server through `npx -y --package=saglitzsecure saglitzsecure-mcp` — which is the command
+// in the README — leaving the process to exit without ever speaking. See the note on the
+// function.
+if (isDirectEntrypoint(import.meta.url, process.argv[1])) {
   await createServer().connect(new StdioServerTransport());
 }

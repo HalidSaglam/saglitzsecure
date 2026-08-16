@@ -2,9 +2,22 @@
 
 ## 0.3.0 — 2026-08-16
 
-Everything a user reads is now English. This release changes no rule, no finding model and no
-report schema; what it changes is the language of the text that comes out of the tool — and that
-text is data for anything that consumes it.
+Everything a user reads is now English, and the two bins actually start. This release changes no
+rule, no finding model and no report schema; what it changes is the language of the text that comes
+out of the tool — and that text is data for anything that consumes it.
+
+- **Fix: the CLI and the MCP server did nothing when installed.** Both entrypoints guarded their
+  `main` with ``import.meta.url === `file://${process.argv[1]}` ``. npm installs a bin as a SYMLINK
+  (`node_modules/.bin/saglitzsecure` → `../saglitzsecure/dist/cli.js`) and node does not resolve
+  that symlink in `process.argv[1]`, while `import.meta.url` is always the real path — so through
+  the symlink, which is the only path `npx saglitzsecure` and
+  `npx -y --package=saglitzsecure saglitzsecure-mcp` ever take, the guard was false. `npx
+  saglitzsecure scan .` printed nothing and exited 0; `saglitzsecure-mcp` exited without answering
+  `initialize`. Both looked like success from the outside. Running the file directly
+  (`node dist/cli.js`) was the one case where the comparison held, which is why every test and
+  every in-repo check stayed green. Both guards now resolve each side to a real path
+  (`isDirectEntrypoint`), and `packages/saglitzsecure/tests/entrypoint.test.ts` spawns both bins
+  through a symlink. This affects 0.1.0 and 0.2.0 as published.
 
 - **Breaking change (text):** the knowledge base was rewritten in English. Every section's six
   headings changed — `## Kısa cevap` → `## Short answer`, `## Neden önemli` → `## Why it matters`,

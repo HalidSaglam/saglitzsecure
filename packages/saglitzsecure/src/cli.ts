@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import {
   exitCodeFor, hasRuleFailure, ruleById, toJson, toMarkdown, toSarif, type Severity,
 } from '@saglitz/security-core';
+import { isDirectEntrypoint } from './entrypoint.js';
 import { freshnessReport, loadKnowledge, KNOWLEDGE_DIR } from './knowledge.js';
 import { scanProject } from './scan.js';
 import { saveScan } from './scanstore.js';
@@ -161,6 +162,9 @@ export async function runCli(argv: string[], write: Write): Promise<0 | 1 | 2> {
   }
 }
 
-if (process.argv[1] !== undefined && import.meta.url === `file://${process.argv[1]}`) {
+// Resolved through `isDirectEntrypoint` rather than compared as raw strings: npm installs
+// this bin as a symlink, and a raw comparison is false for every user who reaches the CLI
+// through `npx saglitzsecure` — see the note on the function.
+if (isDirectEntrypoint(import.meta.url, process.argv[1])) {
   process.exitCode = await runCli(process.argv.slice(2), (line) => { process.stdout.write(`${line}\n`); });
 }
