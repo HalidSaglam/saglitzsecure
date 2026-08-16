@@ -102,13 +102,17 @@ describe('skills', () => {
     }
   });
 
-  // The skills under `skills/` are still Turkish — converting them is a separate task.
-  // These two assertions read that content, so they stay in Turkish until it lands:
-  // `kanıt` = evidence, `kapsama beyanı` = coverage statement. Retarget them in the same
-  // commit that translates `skills/security-audit/SKILL.md`.
+  // These two assertions pin the two RULES the audit skill exists to enforce, not their
+  // wording: a finding may not be claimed without evidence, and the coverage statement is
+  // reported on every run. Both are looked for inside the prohibitions section, where the
+  // skill states them as bans — merely mentioning "evidence" or "coverage" somewhere in the
+  // prose would not satisfy them. The alternatives in each pattern are there so a rewrite
+  // may rephrase the ban without having to touch this test, while deleting the ban fails it.
   it('makes the evidence rule and the coverage statement mandatory in the audit skill', () => {
     const audit = skillFiles().find((s) => s.name === 'security-audit')!;
-    expect(audit.text).toContain('kanıt');
-    expect(audit.text).toContain('kapsama beyanı');
+    expect(audit.text).toContain('## Prohibitions');
+    const bans = audit.text.slice(audit.text.indexOf('## Prohibitions'));
+    expect(bans).toMatch(/\bno (?:claim|finding)\b[^.\n]*\bwithout evidence\b/i);
+    expect(bans).toMatch(/\bcoverage statement is never (?:skipped|omitted|dropped|left out)\b/i);
   });
 });

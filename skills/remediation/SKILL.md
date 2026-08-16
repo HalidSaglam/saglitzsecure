@@ -1,112 +1,120 @@
 ---
 name: remediation
-description: Kullanıcı bulunan güvenlik açıklarının düzeltilmesini istediğinde kullanılır — "şunları düzelt", "bunu nasıl kapatırım", bir denetim raporundan sonraki her düzeltme isteği. Düzeltmeyi uygular ve düzeltmenin gerçekten işe yaradığını KANITLAR.
+description: Use when the user wants found vulnerabilities fixed — "fix these", "how do I close this", every fix request that follows an audit report. Applies the fix and PROVES that the fix actually worked.
 ---
 
-# Düzeltme
+# Remediation
 
-Bu skill üç aşamalı bir döngüdür: plan al, uygula, kanıtla. Aşama atlanmaz — özellikle
-sonuncusu. Bir düzeltme yalnızca dosyaya yazılmışsa değil, yeniden taramada bulgunun
-kapandığı gösterilmişse tamamlanmıştır.
+This skill is a three-stage loop: get the plan, apply it, prove it. No stage is skipped — least
+of all the last one. A fix is not finished when it has been written to a file; it is finished
+when a rescan has shown the finding closed.
 
-Kod **yazılmadan önce** "bunu nasıl güvenli yaparım" sorusu geldiyse bu skill devrede
-değildir; o soru secure-by-default skill'ine, yazılmış olanı denetlemek ise security-audit
-skill'ine aittir. Bu skill zaten bulunmuş bulguları kapatır.
+If the question arrived **before** the code was written — "how do I build this safely?" — this
+skill is not the one in play; that question belongs to the secure-by-default skill, and auditing
+what has been written belongs to the security-audit skill. This skill closes findings that have
+already been found.
 
-## 1. Temel taramayı al
+## 1. Get the baseline scan
 
-Elde kullanılabilir bir `scanId` yoksa önce `scan_project` çağır. Düzeltmeden önceki durum
-kaydedilmeden doğrulama yapılamaz — neyin kapandığını söyleyebilmek için "öncesi" diye bir
-referans nokta gerekir.
+If you do not have a usable `scanId`, call `scan_project` first. Verification is impossible
+unless the state before the fix was recorded — to be able to say what closed, you need a "before"
+to point back at.
 
-`remediation_plan` ve `verify_fixes` **aynı `scanId`'ye** bakar. Eski bir konuşmadan kalma ya
-da elle hatırlanan bir `scanId` kullanma; en güncel `scan_project` çağrısının döndürdüğü
-kimliği kullan. Proje bu taramadan sonra değiştiyse (başka bir düzeltme, başka bir commit)
-o `scanId` artık geçerli bir "öncesi" değildir — yeniden tara.
+`remediation_plan` and `verify_fixes` look at the **same `scanId`**. Do not use a `scanId` left
+over from an older conversation or remembered by hand; use the id returned by the most recent
+`scan_project` call. If the project changed after that scan (another fix, another commit), that
+`scanId` is no longer a valid "before" — scan again.
 
-## 2. Plan iste
+## 2. Ask for a plan
 
-`remediation_plan`'ı, düzeltilecek bulguların `fingerprint` değerleriyle (`findingIds`) ve
-1. adımdaki `scanId` ile çağır. Bu parmak izleri **aynı taramadan** gelmelidir: `remediation_plan`
-taramada bulunmayan bir parmak izi verildiğinde kısmi bir plan döndürmez, hata fırlatır. Eski
-bir taramadan kopyalanmış ya da elle yazılmış bir parmak izini asla verme; her zaman az önce
-aldığın `scan_project` çıktısındaki `fingerprint` alanlarını kullan. Hata alırsan taramayı
-yenile ve parmak izlerini oradan tekrar al — plan yarım bırakılıp devam edilmez.
+Call `remediation_plan` with the `fingerprint` values of the findings to be fixed (`findingIds`)
+and the `scanId` from step 1. Those fingerprints must come from **the same scan**: given a
+fingerprint that is not in the scan, `remediation_plan` does not return a partial plan, it
+throws. Never pass a fingerprint copied from an older scan or typed out by hand; always use the
+`fingerprint` fields from the `scan_project` output you just took. If you get an error, refresh
+the scan and take the fingerprints from it again — a plan is not left half-done and carried on
+with.
 
-Dönen `steps` listesi `order` alanına göre sıralıdır ve **o sıra korunur**. Sıra keyfi değil:
-`.env`'i `.gitignore`'a eklemeden içindeki anahtarı iptal etmek, anahtarın bir sonraki
-commit'te tekrar sızmasına izin verir. Adımları şiddete, dosya adına ya da kendi tercihine
-göre yeniden sıralama.
+The returned `steps` list is sorted by the `order` field, and **that order is kept**. The order
+is not arbitrary: revoking the key inside `.env` without having added `.env` to `.gitignore`
+lets the key leak again in the next commit. Do not reorder the steps by severity, by file name
+or by your own preference.
 
-## 3. Her adımın `change.tailored` ve `change.idiom` alanlarına birlikte bak
+## 3. Read each step's `change.tailored` and `change.idiom` together
 
-Bu iki alan ayrı okunmaz; biri diğerinin kanıtıdır.
+These two fields are not read apart; one is the evidence for the other.
 
-- **`tailored: false`** — proje hakkında hiçbir gerçek okunamadı, önerilen `snippet` geneldir.
-  Bunu kullanıcıya söyle ve kodu uygulamadan önce projenin kendi yazımına (framework, mevcut
-  yapılandırma dosyası, çerez API'si) sen uyarlayarak uygula.
-- **`tailored: true`** — bu, "projeye ait en az bir gerçek vakıa okundu" demektir, "snippet bu
-  projeye tam oturur" demek DEĞİLDİR. Bu durumda `change.idiom` içindeki vakıaları oku: hangi
-  gerçek okunmuş (ör. framework adı, header yapılandırma dosyası, çerez yazımı, paket
-  yöneticisi). `idiom` boşsa ya da okunan vakıa uygulanacak dosyayla ilgisizse `snippet`'i
-  yine de gözden geçirmeden yapıştırma; `tailored: true` bir onay değil, neyin bilindiğinin
-  bir listesidir.
+- **`tailored: false`** — no real fact about the project could be read, and the suggested
+  `snippet` is generic. Tell the user so, and before applying it adapt the code yourself to the
+  project's own way of writing things (framework, the configuration file it already has, its
+  cookie API).
+- **`tailored: true`** — this means "at least one real fact about this project was read". It does
+  NOT mean "this snippet fits this project". In that case read the facts inside `change.idiom`:
+  which fact was read (the framework name, say, or the header configuration file, the way cookies
+  are written, the package manager). If `idiom` is empty, or the fact that was read has nothing
+  to do with the file you are about to change, still do not paste the `snippet` in without going
+  over it; `tailored: true` is not an approval, it is a list of what is known.
 
-## 4. Uygula
+## 4. Apply
 
-Değişiklikleri sen yaparsın; `remediation_plan` hiçbir dosyaya yazmaz, yalnızca hedef
-(`target.file`, `target.line`), önerilen kod ve gerekçeyi döner.
+You make the changes; `remediation_plan` writes to no file. It returns only the target
+(`target.file`, `target.line`), the suggested code and the rationale.
 
-## 5. Doğrula
+## 5. Verify
 
-Değişiklikleri uyguladıktan sonra `verify_fixes`'i 1. adımdaki `scanId` ile çağır. Bu araç
-o taramayı temel alıp yeniden tarar; `scan_project`'i yeniden çağırıp elle karşılaştırma
-yapmaya gerek yoktur ve elle yapılan karşılaştırma parmak izi mantığını kaçırabilir.
+Once the changes are applied, call `verify_fixes` with the `scanId` from step 1. That tool takes
+that scan as its baseline and rescans; there is no need to call `scan_project` again and compare
+by hand, and a comparison done by hand can miss the fingerprint logic.
 
-## 6. Üç kümeyi de aktar
+## 6. Report all three sets
 
-`verify_fixes` `closed`, `stillOpen`, `introduced`, `limitations` ve `coverage` döner;
-hepsi aktarılır.
+`verify_fixes` returns `closed`, `stillOpen`, `introduced`, `limitations` and `coverage`; all of
+them are passed on.
 
-- **`closed`** — artık üretilmeyen bulgular. "Düzeltildi" denebilecek TEK küme budur — ama
-  aşağıdaki `notProvenFixed` yasağına bakmadan bu kümeyi olduğu gibi "düzeltildi" diye
-  raporlama.
-- **`stillOpen`** — hâlâ üretilen bulgular. Düzeltme uygulanmamış ya da işe yaramamış demektir.
-- **`introduced`** — temel taramada yoktu, şimdi var. Bir düzeltmenin kendi açtığı yeni açık.
-  Bu küme özellikle vurgulanır: bir bulguyu kapatırken bir başkasını açmak, bu döngünün var
-  olma sebebi olan hatadır.
-- **`coverage`** — bu doğrulama taramasının tam kapsama beyanı (`scan_project`'in döndürdüğüyle
-  aynı şekil). `rulesNotRun`da `reason: 'threw'` taşıyan bir kayıt varsa bir kural bu turda
-  ÇÖKMÜŞ demektir; bu, CLI'ı çıkış kodu 2 yapan sinyalin ta kendisidir ve `closed`'daki
-  `notProvenFixed` bulgularının bir kısmının NEDENİNİ açıklar (aşağıya bakın).
+- **`closed`** — findings that are no longer produced. This is the ONLY set of which "fixed" may
+  be said — but do not report this set as "fixed" as it stands without first looking at the
+  `notProvenFixed` prohibition below.
+- **`stillOpen`** — findings that are still produced. It means the fix was not applied, or did
+  not work.
+- **`introduced`** — absent from the baseline scan, present now. A hole a fix opened itself. Put
+  particular emphasis on this set: opening one hole while closing another is the mistake this
+  whole loop exists because of.
+- **`coverage`** — the full coverage statement of this verification scan (the same shape
+  `scan_project` returns). If `rulesNotRun` holds an entry carrying `reason: 'threw'`, a rule
+  CRASHED this round; that is the very signal that makes the CLI exit with code 2, and it
+  explains WHY some of the `notProvenFixed` findings in `closed` are there (see below).
 
-## Yasaklar
+## Prohibitions
 
-- **`closed` kümesinde olmayan bir bulgu için "düzeltildi" denmez.** Motorun o bulguyu artık
-  üretmediği gösterilmeden yapılan düzeltme iddiası, kullanıcının kapandığını sandığı bir
-  açıkla yaşamasına yol açar.
-- **Bir `closed` bulgu `notProvenFixed` işaretiyle geldiyse, kapanışı tek başına "düzeltildi"
-  saymadan önce NEDENİNİ ayır.** İki farklı kaynaktan gelebilir, ikisi de `limitations`de
-  adıyla anılır:
-  - **Dosya taranmadı.** Bir dosya `.gitignore`'a eklendiğinde ya da bir dışlama desenine
-    girdiğinde bir sonraki taramada hiç okunmaz; içindeki bulgu de bu yüzden `closed`'a
-    düşer — sızan kimlik bilgisi hâlâ dosyada, hâlâ geçerli olsa bile. Taranmayı bırakmış bir
-    dosya düzeltilmiş bir dosya değildir. `limitations` dosyayı adıyla anar; "kapandı" demeden
-    önce dosyanın gerçekten silindiğini ya da (sır bulgularında) anahtarın gerçekten
-    döndürüldüğünü kullanıcıya sor ya da doğrula.
-  - **Kural çöktü.** Bu, dosya türünden BAĞIMSIZDIR ve YALNIZCA sır bulgularıyla sınırlı
-    değildir — herhangi bir bulgu, kendi kuralı bu doğrulama turunda çöktüğü için `closed`'a
-    düşmüş olabilir (bkz. `coverage`). `limitations` bu durumda bir dosya yolu değil bir
-    `ruleId` anar; o kural bu turda bulguyu HİÇ DEĞERLENDİREMEDİ, düzeltmeyi görüp onaylamadı.
-- **`introduced` kümesi asla atlanmaz**, boş olsa bile "yeni bir açık oluşmadı" diye açıkça
-  söylenir. Bir düzeltme sıklıkla yeni bir açık açar; bunu göstermeyen bir doğrulama yarımdır.
-- **`verify_fixes`'in `limitations` alanı aktarılır.** İki tanesi özellikle yanıltıcı
-  sonuçlara yol açar: yeniden adlandırılan bir dosyanın bulguları hem `closed` hem
-  `introduced` kümesinde görünür (dosya taşındı, açık kapanmadı); ve sabit yazılı bir sırrı
-  yalnızca döndürüp koddan çıkarmamak bulguyu KAPATMAZ — sorun anahtarın değeri değil, sabit
-  yazılmış olmasıdır. Bu iki durumu gördüğünde `closed`/`introduced` sayısını olduğu gibi
-  okuyup yorumsuz aktarma; `limitations`'daki açıklamayla birlikte ver.
-- **Taramadan bağımsız parmak izi uydurma ya da eski bir taramadan taşıma.** `remediation_plan`
-  bunu kısmi bir planla değil hatayla karşılar; hatayı yutup eldeki bulgularla devam etme,
-  taramayı yenile.
-- **Uygulama sırası değiştirilmez.** `order` alanı bağımlılık taşır, öncelik değil.
+- **"Fixed" is not said of a finding that is not in the `closed` set.** A fix claimed without
+  showing that the engine no longer produces the finding leaves the user living with a hole they
+  believe is closed.
+- **If a `closed` finding arrived carrying the `notProvenFixed` flag, work out WHY before
+  counting that close as "fixed" on its own.** It can come from two different sources, and
+  `limitations` names both of them:
+  - **The file was not scanned.** Once a file is added to `.gitignore` or matches an exclusion
+    pattern, the next scan never reads it; the finding inside it drops into `closed` for that
+    reason — even though the leaked credential is still in the file and still valid. A file that
+    has stopped being scanned is not a file that has been fixed. `limitations` names the file;
+    before saying "closed", ask the user or verify yourself that the file really was deleted, or
+    (for secret findings) that the key really was rotated.
+  - **A rule crashed.** This is INDEPENDENT of the file type and is NOT limited to secret
+    findings — any finding may have dropped into `closed` because its own rule threw during this
+    verification round (see `coverage`). Here `limitations` names a `ruleId`, not a file path;
+    that rule DID NOT EVALUATE the finding at all this round, so it never saw the fix and never
+    confirmed it.
+- **The `introduced` set is never skipped**; even when it is empty, say explicitly that no new
+  hole was opened. A fix often opens a new hole; a verification that does not show that is half
+  a verification.
+- **`verify_fixes`'s `limitations` field is passed on.** Two of them lead to particularly
+  misleading conclusions: the findings of a renamed file appear in both the `closed` and the
+  `introduced` set (the file moved, the hole did not close); and rotating a hard-coded secret
+  without taking it out of the code does NOT CLOSE the finding — the problem is not the key's
+  value, it is that it is written into the code. When you see either of these, do not read the
+  `closed` / `introduced` counts off as they stand and pass them on without comment; give them
+  together with the explanation in `limitations`.
+- **Never invent a fingerprint independently of the scan, or carry one over from an old scan.**
+  `remediation_plan` meets that with an error, not with a partial plan; do not swallow the error
+  and carry on with the findings you have — refresh the scan.
+- **The order of application is not changed.** The `order` field carries dependency, not
+  priority.
