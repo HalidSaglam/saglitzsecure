@@ -146,10 +146,11 @@ later, moving to SaglitzDesign's `.github/workflows/release.yml` with
 
 Verify the ARTIFACT, not the repository, and reach it the way a user does — **through the installed
 bin, never with `node path/to/dist/cli.js`**. Those two are not the same invocation: npm installs a
-bin as a symlink, and 0.1.0 and 0.2.0 both shipped an entrypoint guard that was false through a
-symlink, so the CLI printed nothing and exited 0 while direct `node dist/cli.js` worked perfectly
-(fixed in 0.3.0; see the CHANGELOG entry and `entrypoint.test.ts`). A verification that runs the
-file by its own path proves nothing about what the user gets.
+bin as a symlink, and 0.2.0 — the only version ever published — shipped an entrypoint guard that
+was false through a symlink, so the CLI printed nothing and exited 0 while direct
+`node dist/cli.js` worked perfectly (fixed in 0.3.0; see the CHANGELOG entry and
+`entrypoint.test.ts`). A verification that runs the file by its own path proves nothing about what
+the user gets.
 
 In a directory independent of the repository, do what a real user would do:
 
@@ -191,10 +192,15 @@ git push && git push --tags   # once a remote is connected
 Learned while publishing 0.2.0, and it is worth reading before the next release.
 
 This account's npm token is a **granular access token**. A granular token bypasses 2FA — that is
-why it works at all for a non-interactive publish from this machine. But npm now **refuses**
-`npm access`, `npm unpublish` and `npm deprecate` when the request is authenticated with such a
-token, while still allowing `npm publish`. The commands fail with an authentication/2FA error, not
-with a permission error, which makes the cause easy to misdiagnose.
+why it works at all for a non-interactive publish from this machine. `npm publish` is allowed. What
+was actually observed with that token, stated as observed:
+
+- **`npm access` and `npm unpublish` were refused**, with an explicit 2FA-bypass error rather than
+  a permission error — which makes the cause easy to misdiagnose.
+- **`npm deprecate` appeared to do nothing** and was written off at the time as refused too. It was
+  not: the deprecation **did take effect**, and `saglitzsecure@0.2.0` carries it on the registry
+  today. The read side simply lagged behind the write. Do not repeat that inference — check the
+  registry again later before concluding a deprecation failed.
 
 The consequence is specific and nasty: **a scoped package can be published and then be impossible
 to make public from the CLI.** `@saglitz/security-core` is scoped, so it defaults to private. If
@@ -209,10 +215,19 @@ Practical rules that follow:
 - Never remove `publishConfig.access: "public"` from `packages/core/package.json`. Access is
   decided AT publish time, and publish time is the only moment this token has any authority over
   it.
-- Do not plan a release on the assumption that a mistake can be cleaned up with `npm unpublish` or
-  `npm deprecate` afterwards. With this token, it cannot.
-- If a package really must be changed after the fact (access, deprecation), do it from the npm
-  website with an interactive login, not from the CLI.
+- Do not plan a release on the assumption that a mistake can be cleaned up with `npm unpublish`
+  afterwards. With this token, it cannot. `npm deprecate` does work, but deprecating is a label on
+  a broken version, not a fix for it.
+- If access must be changed after the fact, do it from the npm website with an interactive login,
+  not from the CLI.
+
+### Outstanding: re-deprecate 0.2.0 in English
+
+The live deprecation message on `saglitzsecure@0.2.0` is itself ASCII-spelled Turkish
+(`gecici: … registry'de okunamiyor; kurulum basarisiz olur`), and npm prints a deprecation message
+on stderr to **every** installer. Once 0.3.0 is out, re-run `npm deprecate` on 0.2.0 with an
+English message pointing at 0.3.0. It is a one-line command and it is the only Turkish string left
+anywhere in the product's user-facing surface.
 
 ## The `npm audit` decision
 
@@ -235,8 +250,9 @@ only and do not stop a release.
 ## If something goes wrong
 
 A published npm version cannot be changed; it can only be marked with `npm deprecate` and
-superseded by the next patch — and with this account's granular token, even `npm deprecate` is
-refused from the CLI (see "The granular-token trap"). The same immutability applies to the MCP
-Registry. That is why the gates (step 2) run BEFORE publishing, and why the order — `core`, then
-`saglitzsecure`, then the registry — is never reversed: a release is not something that happens, it
-is something that is decided.
+superseded by the next patch. `npm deprecate` does work with this account's token — `npm unpublish`
+and `npm access` do not (see "The granular-token trap") — but a deprecation notice is a label, not
+a repair: everyone who already installed the bad version keeps it. The same immutability applies to
+the MCP Registry. That is why the gates (step 2) run BEFORE publishing, and why the order — `core`,
+then `saglitzsecure`, then the registry — is never reversed: a release is not something that
+happens, it is something that is decided.

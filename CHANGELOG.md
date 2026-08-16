@@ -7,17 +7,25 @@ rule, no finding model and no report schema; what it changes is the language of 
 out of the tool — and that text is data for anything that consumes it.
 
 - **Fix: the CLI and the MCP server did nothing when installed.** Both entrypoints guarded their
-  `main` with ``import.meta.url === `file://${process.argv[1]}` ``. npm installs a bin as a SYMLINK
+  `main` with ``import.meta.url === `file://${process.argv[1]}` ``, a raw string comparison that
+  was wrong on three independent counts. (1) npm installs a bin as a SYMLINK
   (`node_modules/.bin/saglitzsecure` → `../saglitzsecure/dist/cli.js`) and node does not resolve
   that symlink in `process.argv[1]`, while `import.meta.url` is always the real path — so through
-  the symlink, which is the only path `npx saglitzsecure` and
-  `npx -y --package=saglitzsecure saglitzsecure-mcp` ever take, the guard was false. `npx
-  saglitzsecure scan .` printed nothing and exited 0; `saglitzsecure-mcp` exited without answering
-  `initialize`. Both looked like success from the outside. Running the file directly
-  (`node dist/cli.js`) was the one case where the comparison held, which is why every test and
-  every in-repo check stayed green. Both guards now resolve each side to a real path
+  the symlink, which is the only route `npx saglitzsecure` and
+  `npx -y --package=saglitzsecure saglitzsecure-mcp` ever take, the guard was false. (2) The
+  template literal is string concatenation, not a URL constructor, so an install path containing a
+  space, `&` or `#` failed the guard with no symlink involved at all — plain `node dist/cli.js`
+  included. (3) On Windows ``  `file://${'C:\\…'}` `` can never equal `file:///C:/…`, so the guard
+  was false there for every install method. `npx saglitzsecure scan .` printed nothing and exited
+  0; `saglitzsecure-mcp` exited without answering `initialize`. Both looked like success from the
+  outside, and running the file by its own path from a clean directory — the way it was tested —
+  was the one shape that held, which is why every in-repo check stayed green. Both guards now
+  resolve each side to a real path through `fileURLToPath` and `realpathSync`
   (`isDirectEntrypoint`), and `packages/saglitzsecure/tests/entrypoint.test.ts` spawns both bins
-  through a symlink. This affects 0.1.0 and 0.2.0 as published.
+  through a symlink. **This affects 0.2.0, the only version published**: as installed from npm it
+  does not run. The failure is npm-specific — pnpm and Yarn PnP run the same 0.2.0 tarball, since
+  npm is the only one of the three that symlinks the bin — but npm is the install route this
+  product documents.
 
 - **Breaking change (text):** the knowledge base was rewritten in English. Every section's six
   headings changed — `## Kısa cevap` → `## Short answer`, `## Neden önemli` → `## Why it matters`,

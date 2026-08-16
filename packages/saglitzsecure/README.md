@@ -120,8 +120,10 @@ This release **does not cover**:
 - **Live target testing** — no network request is made; only the files in the repository are read as
   text.
 - **Other languages such as Python, Go, Ruby, PHP and Java** — only the extension list in the
-  coverage statement is read; a project in those languages ends with exit code `0` having produced
-  no findings, but that does not mean "clean" — no source file was examined at all.
+  coverage statement is read. A project written entirely in those languages produces no findings
+  and ends with exit code **`2`**, not `0`: no source file was examined at all, and the tool says
+  so loudly ("no files of a supported kind were found … this does not mean 'clean'") rather than
+  reporting a clean run. See the exit-code table above.
 
 Findings cover test and fixture files too: this release cannot deliberately tell a knowingly
 insecure example apart from a real vulnerability. Set your CI thresholds accordingly.
