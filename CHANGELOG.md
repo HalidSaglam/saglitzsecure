@@ -2,6 +2,57 @@
 
 ## Unreleased
 
+### A cookie flag has three states, and the scanner no longer flags its own advice
+
+- **`secure: process.env.NODE_ENV === 'production'` is no longer reported as missing.** The
+  flag table demanded a literal `true`, so the environment-gated form was read as absent —
+  and that form is the one `doctrine/session-and-cookies` explicitly recommends, in the very
+  block `remediation_plan` hands you as the safe code to paste. The loop this release exists
+  to deliver could not close on the tool's own advice: you applied the fix, re-scanned, and
+  `verify_fixes` reported a fresh `Missing flags: secure.` against the code the tool had just
+  given you. Measured on a fixture through a real MCP session, before and after:
+
+  | | after applying the returned snippet |
+  |---|---|
+  | before | `closed: [missing secure, sameSite]`, `introduced: [missing secure]` |
+  | now | `closed: [missing secure, sameSite]`, `introduced: []` |
+
+  A regression test now runs the cookie rule over **every block the knowledge base declares as
+  safe code**, and requires zero findings. It reads the corpus rather than a copy of it, so a
+  block that starts failing fails the build — whichever side changed.
+
+- **A flag now has three states rather than two, and the third is reported at `tentative`.**
+
+  - a literal `true` (and, for `secure` only, `process.env.NODE_ENV === 'production'` in
+    either operand order) — satisfied, nothing is said;
+  - the key absent, **or written as a literal `false`** — genuinely missing, reported exactly
+    as before, at `firm`;
+  - the key present with a computed value (`secure: isProd`, `sameSite: mode`) — **not
+    determined**. This tool does not evaluate expressions, so it reports the fact rather than
+    a verdict: *"Set from a computed value, which this tool does not evaluate — not
+    determined: secure."* at `tentative` confidence, which does not close the CI gate unless
+    you pass `--fail-on-tentative`.
+
+  Loosening the flag to bare presence would have been the easy fix and wrong in the other
+  direction: `secure: false` would have read as hardened. A finding that mixes a genuinely
+  absent flag with an undetermined one stays `firm` and names both — certainty about the one
+  is not diluted by uncertainty about the other. Severity is unchanged by any of this:
+  severity is the cost if the flag really is absent, confidence is whether it is.
+
+- **`sameSite: false` is now reported.** It was not. That row of the table matched on presence
+  alone, so `sameSite: false` — which in Express means "do not send the attribute at all" —
+  passed as satisfied. It now satisfies on the values that actually set the attribute
+  (`'lax'`, `'strict'`, `'none'`, and `true`, which Express maps to `Strict`), reports a
+  literal `false`, and leaves a computed value undetermined like the other two. **This is a
+  tightening: code that scanned clean may now produce a finding.**
+
+- **The finding's `limitations` say all of this**, including the one exception for
+  `NODE_ENV === 'production'`, and the Next.js binding disclosure now names its condition
+  precisely enough to recognise yourself in it: in a file that binds `cookies()` to `store`,
+  a *different* `store` in another function — a `Map`, a cache, anything with a `.set` method
+  — is also read as a cookie write, because bindings are matched by name across the file with
+  no understanding of block scope.
+
 ### Cookies written the way Next.js documents them are seen at last
 
 - **`const store = await cookies(); store.set(…)` now produces a finding.** It did not before,

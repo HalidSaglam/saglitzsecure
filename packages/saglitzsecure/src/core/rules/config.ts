@@ -113,11 +113,110 @@ function cookieWritePattern(source: string): RegExp {
 
 const SET_COOKIE_HEADER = /['"]Set-Cookie['"]\s*,/g;
 
+/**
+ * The one expression this rule reads as a `secure: true` rather than as a value it cannot
+ * evaluate — and the reason it is here is not convenience.
+ *
+ * `doctrine/session-and-cookies` names this exact form as the CORRECT answer to "`secure`
+ * breaks my development environment": *"Making it conditional on the environment
+ * (`process.env.NODE_ENV === 'production'`) is the right approach; deleting the flag from
+ * the code altogether leaves production exposed too."* The document's own Next.js block —
+ * the block `remediation_plan` hands the user as the safe code to paste — is written that
+ * way. A scanner that then reports that code as a problem the user cannot resolve (the only
+ * way to silence it would be to ignore its own advice and hard-code `true`) is not being
+ * careful, it is being incoherent.
+ *
+ * This is an EXACT form, not a similarity test: the comparison operand must be the literal
+ * `'production'` and the subject must be `process.env.NODE_ENV`, in either order. Nothing
+ * else qualifies — `NODE_ENV !== 'development'` is a different claim (it is also true under
+ * `test`), and a variable named `isProd` says nothing a reader of this file can check.
+ * Everything else that is not a literal `true` stays UNKNOWN, which is what `tentative` is
+ * for.
+ *
+ * It applies to `secure` alone. `httpOnly: process.env.NODE_ENV === 'production'` is not
+ * the same thing gated the same way — there is no environment in which a session cookie
+ * should be readable by JavaScript — so it stays unknown.
+ */
+const ENVIRONMENT_GATED_PRODUCTION = String.raw`(?:process\.env\.NODE_ENV\s*={2,3}\s*['"]production['"]|['"]production['"]\s*={2,3}\s*process\.env\.NODE_ENV)`;
+
+/**
+ * A cookie option has THREE states in source, not two, and collapsing the third into
+ * either of the others is a defect that has now been paid for in both directions:
+ *
+ *   - `satisfied` — a literal the reader of this file can check. Say nothing.
+ *   - `missing`   — the key is absent, or written as a literal `false`. A literal `false`
+ *                   is a DECISION, not an unknown, so it is reported exactly like an
+ *                   absent key: at the rule's normal confidence.
+ *   - `unknown`   — the key is there and its value is computed (`secure: isProd`,
+ *                   `sameSite: mode`). This tool does not evaluate expressions. Reporting
+ *                   it as missing declares a cookie insecure on no evidence; treating it
+ *                   as satisfied hides a real `secure: false` behind one indirection.
+ *                   It is reported at `tentative` — the confidence level this product
+ *                   already uses for "the engine could not see" — which by default does
+ *                   not close the CI gate (`--fail-on-tentative` opts in).
+ *
+ * Why `sameSite` gets the same treatment even though it was already presence-only: that
+ * spelling made `sameSite: false` — which in Express means "do not send the attribute at
+ * all" — read as hardened. One row of this table saying "present is enough" while the other
+ * two demanded a literal was not a deliberate distinction; it was the same conflation
+ * pointing the other way. It now satisfies on the values that actually set the attribute
+ * (`'lax'`/`'strict'`/`'none'`, and `true`, which Express maps to `Strict`), reports
+ * `false`, and leaves a computed value unknown. This TIGHTENS the rule: `sameSite: false`
+ * used to pass silently and no longer does.
+ *
+ * `header` is the raw `Set-Cookie` spelling and has only two states: an attribute in a
+ * string literal is written or it is not. There is no expression to fail to evaluate.
+ */
 const FLAGS = [
-  { key: 'httpOnly', object: /\bhttpOnly\s*:\s*true\b/i, header: /;\s*HttpOnly\b/i },
-  { key: 'secure', object: /\bsecure\s*:\s*true\b/i, header: /;\s*Secure\b/i },
-  { key: 'sameSite', object: /\bsameSite\s*:/i, header: /;\s*SameSite\s*=/i },
+  {
+    key: 'httpOnly',
+    present: /\bhttpOnly\s*:/i,
+    satisfied: /\bhttpOnly\s*:\s*true\b/i,
+    disabled: /\bhttpOnly\s*:\s*false\b/i,
+    header: /;\s*HttpOnly\b/i,
+  },
+  {
+    key: 'secure',
+    present: /\bsecure\s*:/i,
+    satisfied: new RegExp(String.raw`\bsecure\s*:\s*(?:true\b|${ENVIRONMENT_GATED_PRODUCTION})`, 'i'),
+    disabled: /\bsecure\s*:\s*false\b/i,
+    header: /;\s*Secure\b/i,
+  },
+  {
+    key: 'sameSite',
+    present: /\bsameSite\s*:/i,
+    satisfied: /\bsameSite\s*:\s*(?:true\b|['"](?:lax|strict|none)['"])/i,
+    disabled: /\bsameSite\s*:\s*false\b/i,
+    header: /;\s*SameSite\s*=/i,
+  },
 ] as const;
+
+type FlagState = 'satisfied' | 'missing' | 'unknown';
+
+/**
+ * Which of the three states this flag is in at this write site.
+ *
+ * The satisfied check tries BOTH spellings at every site, which is the behaviour that was
+ * here before this round: an object call can carry a raw `Set-Cookie` string and a header
+ * value can sit next to an options object.
+ *
+ * `present`/`disabled` are deliberately NOT tried at a header site. A header site's slice
+ * is a fixed 600-character lookahead that can run past the end of the string and into the
+ * code below it; letting a `secure:` from an unrelated call two lines down reclassify THIS
+ * finding would import a neighbouring call's text into this one's verdict. At a header site
+ * the old two-state reading therefore stands unchanged.
+ */
+function stateOf(
+  flag: (typeof FLAGS)[number],
+  site: { slice: string; isHeader: boolean },
+): FlagState {
+  if (flag.satisfied.test(site.slice) || flag.header.test(site.slice)) return 'satisfied';
+  if (site.isHeader) return 'missing';
+  // A literal `false` is an answer, not a silence.
+  if (flag.disabled.test(site.slice)) return 'missing';
+  if (flag.present.test(site.slice)) return 'unknown';
+  return 'missing';
+}
 
 /** Cookie names that carry a session — a missing flag on one of these is session theft. */
 const SESSION_COOKIE_NAME = /\b(?:session|sess|sid|token|auth|jwt|refresh|csrf|remember)\b/i;
@@ -210,12 +309,11 @@ const cookieFlags: Rule = {
       }
 
       for (const site of sites) {
-        const missing = FLAGS.filter((flag) =>
-          !(site.isHeader ? flag.header : flag.object).test(site.slice) &&
-          !(site.isHeader ? flag.object : flag.header).test(site.slice),
-        ).map((flag) => flag.key);
+        const states = FLAGS.map((flag) => ({ key: flag.key, state: stateOf(flag, site) }));
+        const missing = states.filter((f) => f.state === 'missing').map((f) => f.key);
+        const undetermined = states.filter((f) => f.state === 'unknown').map((f) => f.key);
 
-        if (missing.length === 0) continue;
+        if (missing.length === 0 && undetermined.length === 0) continue;
 
         const name = cookieNameFrom(site);
         // When the name cannot be read, the cautious direction is `high`: we do
@@ -223,26 +321,49 @@ const cookieFlags: Rule = {
         // would be an error in the wrong direction.
         const severity = name === undefined || SESSION_COOKIE_NAME.test(name) ? 'high' : 'medium';
 
+        // Severity says what it would cost if the flag really is absent; confidence says
+        // whether it is. They are separate axes and this rule now uses both. A finding made
+        // up ONLY of flags whose value could not be evaluated is not the claim "this cookie
+        // is insecure" — it is the claim "this tool could not tell", and `tentative` is the
+        // word this product already uses for that (see `header/*`). One genuinely absent
+        // flag alongside them is still a `firm` finding: the certainty about THAT flag is
+        // not diluted by the uncertainty about another.
+        const confidence = missing.length === 0 ? 'tentative' : 'firm';
+
+        const note = [
+          missing.length > 0 ? `Missing flags: ${missing.join(', ')}.` : undefined,
+          undetermined.length > 0
+            ? `Set from a computed value, which this tool does not evaluate — not determined: ` +
+              `${undetermined.join(', ')}.`
+            : undefined,
+        ].filter((part) => part !== undefined).join(' ');
+
         ctx.report({
           ruleId: cookieFlags.id,
           title: cookieFlags.title,
           severity,
-          confidence: 'firm',
-          evidence: [evidenceAt(file.path, file.source, site.index,
-            `Missing flags: ${missing.join(', ')}.`)],
+          confidence,
+          evidence: [evidenceAt(file.path, file.source, site.index, note)],
           cwe: cookieFlags.cwe,
           asvs: cookieFlags.asvs,
           knowledgeId: cookieFlags.knowledgeId,
           remediationHint:
             'Add `httpOnly: true` (JavaScript cannot read it), `secure: true` (HTTPS only) and ' +
             '`sameSite: "lax"` or `"strict"` (CSRF defence) to session cookies. If a cookie used ' +
-            'in a third-party context needs `sameSite: "none"`, then `secure` is mandatory.',
+            'in a third-party context needs `sameSite: "none"`, then `secure` is mandatory.' +
+            (undetermined.length === 0
+              ? ''
+              : ' The flags named as not determined are set from an expression rather than a ' +
+                'literal: read that expression and confirm it is true wherever the cookie is ' +
+                'sent over the network. `secure: process.env.NODE_ENV === \'production\'` is ' +
+                'recognised and needs no change.'),
           scope: 'web',
           limitations: [
             'The flags are looked for in this call\'s argument list; if they are added centrally in a shared helper, they cannot be seen.',
             'A very long call expression (more than 4000 characters) cannot be parsed and is not reported.',
             'If the `Set-Cookie` value comes from a helper function, its contents cannot be seen and it is not reported.',
-            'For the Next.js two-step form (`const store = await cookies()` then `store.set(...)`), the binding is matched by name across the whole file, not per block scope: if the same name is later bound to something else with a `.set` method, that call is read as a cookie write too.',
+            'A flag whose value is an expression rather than a literal is reported as NOT DETERMINED, at `tentative` confidence — this tool does not evaluate expressions. The one exception is `secure: process.env.NODE_ENV === \'production\'` (in either operand order), which is read as satisfied. A literal `false` is not an unknown: it is reported as missing.',
+            'For the Next.js two-step form (`const store = await cookies()` then `store.set(...)`), the binding is matched by NAME across the whole file, with no understanding of block scope. So in a file that binds `cookies()` to `store` in one function, a DIFFERENT `store` in another function — a `Map`, a cache, any object with a `.set` method — is also read as a cookie write. If a finding points at a `.set(...)` call that has nothing to do with cookies, this is why.',
             'A cookie store obtained some other way — destructured, passed in as a parameter, or returned by your own wrapper around `cookies()` — is not recognised, and its `.set(...)` calls are not reported.',
           ],
         });

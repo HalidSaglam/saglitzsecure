@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { runRules } from '../src/core/registry.js';
 import { configRules } from '../src/core/rules/config.js';
 import type { ProjectProfile, ScannedFile } from '../src/core/types.js';
+import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
+import { sectionOf } from '../src/remediation.js';
+import { markedBlocksOf } from '../src/snippet.js';
 
 const project: ProjectProfile = { root: '/r', kinds: ['web'], framework: [] };
 
@@ -316,6 +319,182 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
       "const s = store.get('session');",
       "store.delete('session');",
     ].join('\n') }], 'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
+  });
+
+  // ── fix round 1: a flag is not a two-state thing ───────────────────────────
+  // `secure: process.env.NODE_ENV === 'production'` was reported as MISSING — and that is
+  // the exact form `doctrine/session-and-cookies` recommends, in the very block
+  // `remediation_plan` hands the user as safe code. The user applied the tool's own fix and
+  // got the same finding back. A false positive on our own advice costs more than a miss,
+  // because the correct response to it is to stop believing the tool.
+
+  /** The `ts` code inside a marked block, with the lead-in prose and the fence removed. */
+  const fencedCode = (block: string): string => {
+    const lines = block.split('\n');
+    const open = lines.findIndex((l) => l.trimStart().startsWith('```'));
+    const close = lines.findIndex((l, i) => i > open && l.trimStart().startsWith('```'));
+    expect(open, 'the block has an opening fence').toBeGreaterThanOrEqual(0);
+    expect(close, 'the block has a closing fence').toBeGreaterThan(open);
+    return lines.slice(open + 1, close).join('\n');
+  };
+
+  // THE regression test of this round, and it reads the corpus rather than a copy of it:
+  // every block any knowledge document declares as the safe code for some project must
+  // survive this scanner. A block that starts producing findings fails here, whether it was
+  // the block that changed or the rule.
+  it('produces no finding on any code the knowledge base hands out as safe', async () => {
+    const docs = await loadKnowledge(KNOWLEDGE_DIR);
+    const blocks = [...docs.values()].flatMap((k) =>
+      markedBlocksOf(sectionOf(k.rawBody, '## Correct configuration'))
+        .map((b) => ({ id: k.id, marker: `${b.fact}=${b.value}`, code: fencedCode(b.text) })));
+
+    // The check is worthless if it scans nothing; both marked blocks must be here.
+    expect(blocks.map((b) => b.marker))
+      .toEqual(['cookieApi=res.cookie', 'cookieApi=next/headers']);
+
+    for (const block of blocks) {
+      const findings = run([{ path: 'src/recommended.ts', source: block.code }],
+        'config/cookie-missing-secure-httponly-samesite');
+      expect(findings.map((f) => f.evidence[0].note), `${block.id} — ${block.marker}`).toEqual([]);
+    }
+  });
+
+  it('reads the environment-gated production form as a satisfied secure flag', () => {
+    expect(run([{ path: 'src/auth.ts', source:
+      "res.cookie('session', token, { httpOnly: true, " +
+      "secure: process.env.NODE_ENV === 'production', sameSite: 'lax' });" }],
+      'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
+  });
+
+  it('reads the environment-gated form with the operands the other way round too', () => {
+    expect(run([{ path: 'src/auth.ts', source:
+      "res.cookie('session', token, { httpOnly: true, " +
+      "secure: 'production' === process.env.NODE_ENV, sameSite: 'lax' });" }],
+      'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
+  });
+
+  it('does not extend the allowance to a different environment comparison', () => {
+    // `NODE_ENV !== 'development'` is a DIFFERENT claim — it is also true under `test` —
+    // so it is not read as satisfied. It is not read as missing either: it is undetermined.
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.cookie('session', token, { httpOnly: true, " +
+      "secure: process.env.NODE_ENV !== 'development', sameSite: 'lax' });" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.confidence).toBe('tentative');
+    expect(f[0]!.evidence[0].note).toContain('secure');
+  });
+
+  it('does not extend the allowance to httpOnly', () => {
+    // There is no environment in which a session cookie should be readable by JavaScript.
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.cookie('session', token, { httpOnly: process.env.NODE_ENV === 'production', " +
+      "secure: true, sameSite: 'lax' });" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.confidence).toBe('tentative');
+    expect(f[0]!.evidence[0].note).toContain('httpOnly');
+  });
+
+  it('reports a computed flag as not determined, at tentative confidence', () => {
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.cookie('session', token, { httpOnly: true, secure: isProd, sameSite: 'lax' });" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.confidence).toBe('tentative');
+    // The message says what happened, not "missing".
+    expect(f[0]!.evidence[0].note).toContain('not determined: secure');
+    expect(f[0]!.evidence[0].note).toContain('does not evaluate');
+    expect(f[0]!.evidence[0].note).not.toContain('Missing flags');
+    // …and it points the reader at what to do with it.
+    expect(f[0]!.remediationHint).toContain('read that expression');
+    // Severity is about cost if the flag really is absent, and is unchanged by confidence.
+    expect(f[0]!.severity).toBe('high');
+  });
+
+  it('reports a literal false as missing, not as undetermined', () => {
+    // `secure: false` is a decision, not an unknown. Loosening `secure` to bare presence —
+    // the easy version of this fix — would have read it as hardened.
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.cookie('session', token, { httpOnly: true, secure: false, sameSite: 'lax' });" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.confidence).toBe('firm');
+    expect(f[0]!.evidence[0].note).toBe('Missing flags: secure.');
+  });
+
+  it('reports sameSite: false, which used to pass as satisfied', () => {
+    // The row of the table that was already presence-only. In Express, `sameSite: false`
+    // means "do not send the attribute at all".
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.cookie('session', token, { httpOnly: true, secure: true, sameSite: false });" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.confidence).toBe('firm');
+    expect(f[0]!.evidence[0].note).toBe('Missing flags: sameSite.');
+  });
+
+  it('accepts every sameSite value that actually sets the attribute', () => {
+    for (const value of ["'lax'", "'Strict'", '"none"', 'true']) {
+      expect(run([{ path: 'src/auth.ts', source:
+        `res.cookie('session', token, { httpOnly: true, secure: true, sameSite: ${value} });` }],
+        'config/cookie-missing-secure-httponly-samesite'), value).toHaveLength(0);
+    }
+  });
+
+  it('stays firm when one flag is genuinely absent and another is undetermined', () => {
+    // Certainty about the absent flag is not diluted by uncertainty about the other, and
+    // the message has to account for both — otherwise the user wonders why `secure` is
+    // neither listed as missing nor apparently accepted.
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.cookie('session', token, { secure: isProd, sameSite: 'lax' });" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.confidence).toBe('firm');
+    expect(f[0]!.evidence[0].note).toContain('Missing flags: httpOnly.');
+    expect(f[0]!.evidence[0].note).toContain('not determined: secure.');
+  });
+
+  it('still reports a cookie with no options at all as firmly missing all three', () => {
+    const f = run([{ path: 'src/auth.ts', source: "res.cookie('session', token);" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    expect(f).toHaveLength(1);
+    expect(f[0]!.confidence).toBe('firm');
+    expect(f[0]!.evidence[0].note).toBe('Missing flags: httpOnly, secure, sameSite.');
+  });
+
+  it('does not let a neighbouring call’s options reclassify a raw Set-Cookie finding', () => {
+    // A header site's slice is a fixed 600-character lookahead that runs past the end of
+    // the string and into the code below it. `present`/`disabled` are deliberately NOT
+    // tried there, so a `secure:` on the next line cannot turn THIS finding into an
+    // undetermined one. The neighbouring call's flags are all computed here, so the only
+    // thing that could reclassify the header finding is the new `present` branch — which
+    // is exactly the property under test.
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'session=abc; Path=/');\n" +
+      "res.cookie('other', v, { httpOnly: ho, secure: isProd, sameSite: mode });" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    const header = f.find((x) => x.evidence[0].excerpt.includes('setHeader'))!;
+    expect(header.confidence).toBe('firm');
+    expect(header.evidence[0].note).toBe('Missing flags: httpOnly, secure, sameSite.');
+  });
+
+  // ── a pre-existing bleed this round did NOT fix, pinned so it cannot drift ──
+  // The SATISFIED check tries both spellings at every site, and has since before this
+  // round. At a raw `Set-Cookie` site the 600-character lookahead runs past the string, so
+  // a literal `httpOnly: true` in a DIFFERENT call below it reads as satisfying the header.
+  // That is a false negative (a flagless header can scan clean), it is not what this round
+  // was asked to change, and widening or narrowing the cross-check is a separate decision
+  // about what that check was ever for. Pinned here so the next person meets it as a
+  // recorded fact rather than as a surprise.
+  it('pins the pre-existing bleed: a neighbouring literal flag still satisfies a header site', () => {
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'session=abc; Path=/');\n" +
+      "res.cookie('other', v, { httpOnly: true, secure: isProd, sameSite: 'lax' });" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    const header = f.find((x) => x.evidence[0].excerpt.includes('setHeader'))!;
+    // `httpOnly` and `sameSite` were picked up from the call BELOW, not from the header.
+    expect(header.evidence[0].note).toBe('Missing flags: secure.');
   });
 
   // ── fix round 2: the cookie's VALUE must never be mistaken for its NAME ──
