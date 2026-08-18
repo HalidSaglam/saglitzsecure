@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+### A raw `Set-Cookie` is judged by its own string, and a binding by its own code
+
+- **A flagless session cookie no longer scans clean because of the code next to it.** A
+  `Set-Cookie` header was inspected through a fixed 600-character lookahead that ran past the
+  end of the string, and every site was tested against *both* the header spellings and the
+  object spellings. Together those meant an unrelated object literal — not even a cookie call
+  — could satisfy a header that carried no flags at all:
+
+  ```js
+  res.setHeader('Set-Cookie', 'session=abc; Path=/');
+  const cookieDefaults = { httpOnly: true, secure: true, sameSite: 'lax' };
+  ```
+
+  That reported nothing. It now reports `Missing flags: httpOnly, secure, sameSite.` at
+  `high`. This was a silent false negative on session theft and it predates every recent
+  change to this rule.
+
+  Both halves are fixed. A `Set-Cookie` site is now delimited by **the value expression
+  itself** — everything up to the `,` or `)` that ends the argument, with string contents
+  skipped so a `)` inside the cookie cannot end it early — and each site kind is judged only
+  by its own spellings. Concatenated values keep working
+  (`'session=' + token + '; HttpOnly; Secure; SameSite=Lax'` still scans clean), and a value
+  that cannot be delimited is **not reported**, which is the refusal the object path has had
+  since 0.1 and the header path never did: it truncated at 600 characters and judged the
+  truncation.
+
+- **A commented-out or quoted cookie binding is no longer read as code.** Comments and the
+  contents of strings and template literals are blanked before the `next/headers` import and
+  the `const store = await cookies()` binding are looked for. The case that motivated it: a
+  project storing **this tool's own recommended block** in a template string, beside an
+  unrelated `Map` called `store`, was reported at `high` on `store.set(key, value)` — a false
+  positive manufactured by the tool's own output. It now reports nothing.
+
+  The transformation is a scanner, not a parser: it decides only where a comment or a literal
+  begins and ends, it preserves length so every position still lines up, and it keeps import
+  specifiers readable so real imports are still seen.
+
+- **Still disclosed, because they are live code:** a binding reassigned to something else
+  (`let store = await cookies(); store = new Map();`), a different `store` in another
+  function, and `import { headers } from 'next/headers'` beside a `cookies` from your own
+  library. Separating those needs scope analysis, not text.
+
 ### A cookie flag has three states, and the scanner no longer flags its own advice
 
 - **`secure: process.env.NODE_ENV === 'production'` is no longer reported as missing.** The

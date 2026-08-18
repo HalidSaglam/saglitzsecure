@@ -226,21 +226,35 @@ type FlagState = 'satisfied' | 'missing' | 'unknown';
 /**
  * Which of the three states this flag is in at this write site.
  *
- * The LITERAL satisfied check tries both spellings at every site, which is the behaviour
- * that was here before any of this: an object call can carry a raw `Set-Cookie` string and
- * a header value can sit next to an options object. That cross-check has a known cost — see
- * the rule's `limitations` and the test that pins it — and this function's job is to add
- * nothing to it.
+ * EACH SITE KIND IS JUDGED BY ITS OWN SPELLINGS, AND ONLY BY THOSE. Until this round every
+ * site was tested against both — a header site against the object patterns and an object
+ * site against the header patterns — and the history says that was never a decision. It
+ * arrived in the rule's first commit with no comment, in a rule where every other choice
+ * acquired one; the review round that rewrote BOTH slices (`e270fef`, 600 → 4000 and the
+ * unbalanced-call refusal) walked past it and justified everything it did touch; and no
+ * spec, log or report mentions it.
  *
- * Everything after the `isHeader` line is therefore OBJECT SITES ONLY: `satisfiedByExpression`,
- * `disabled` and `present` alike. A header site's slice is a fixed 600-character lookahead
- * that can run past the end of the string and into the code below it, so letting any of them
- * fire there would import a neighbouring call's text into this finding's verdict. At a header
- * site the two-state reading stands exactly as it always did.
+ * The structural argument settles it. The object patterns (`\bhttpOnly\s*:\s*true\b`) cannot
+ * occur inside a `Set-Cookie` string value, and the header patterns (`;\s*HttpOnly\b`) cannot
+ * occur inside a JavaScript options object. So in every well-formed case the cross-check was
+ * a NO-OP: the only way it could ever change an answer was for a slice to contain text that
+ * did not belong to its site — which is to say, only when the window had over-reached. A
+ * check that does nothing when things are right and speaks only when they are wrong is not a
+ * defence. Paired with the header path's fixed 600-character lookahead it silently cleared a
+ * flagless session cookie whenever an unrelated object literal sat near it.
+ *
+ * The window is fixed too (`argumentExpression`), so a header site's slice is now the value
+ * expression itself. Both halves of the fix are needed: narrowing the window without dropping
+ * the cross-check would still read an options object concatenated into the value, and
+ * dropping the cross-check without narrowing the window would still let a `; HttpOnly` from
+ * the next statement count.
  */
 function stateOf(flag: CookieFlag, site: { slice: string; isHeader: boolean }): FlagState {
-  if (flag.satisfied.test(site.slice) || flag.header.test(site.slice)) return 'satisfied';
-  if (site.isHeader) return 'missing';
+  // A raw `Set-Cookie` attribute is written in the string or it is not. There is no value
+  // to fail to evaluate, so there is no third state on this side.
+  if (site.isHeader) return flag.header.test(site.slice) ? 'satisfied' : 'missing';
+
+  if (flag.satisfied.test(site.slice)) return 'satisfied';
   if (flag.satisfiedByExpression?.test(site.slice) === true) return 'satisfied';
   // A literal `false` is an answer, not a silence.
   if (flag.disabled.test(site.slice)) return 'missing';
@@ -271,6 +285,56 @@ function argumentSlice(source: string, openParenIndex: number): string | undefin
       depth -= 1;
       if (depth === 0) return source.slice(openParenIndex, i + 1);
     }
+  }
+  return undefined;
+}
+
+/**
+ * The `Set-Cookie` VALUE expression: everything from `start` up to the top-level `,` that
+ * ends the argument or the `)` that closes the enclosing call, whichever comes first.
+ *
+ * This replaces a fixed 600-character lookahead, and the fixed window was the whole of the
+ * bug. It ran past the end of the string into whatever code followed, so a flagless
+ * `res.setHeader('Set-Cookie', 'session=abc; Path=/')` scanned CLEAN whenever an unrelated
+ * object literal carrying `httpOnly`/`secure`/`sameSite` happened to sit within 600
+ * characters of it — a silent false negative on session theft, decided by the neighbours.
+ *
+ * String contents are skipped wholesale, so a `)` or a `,` inside the cookie string does not
+ * end the expression, and the 4000-character cap is the same one `argumentSlice` uses. Like
+ * `argumentSlice`, it returns `undefined` rather than a truncation when it cannot delimit
+ * the expression: the header path used to truncate silently at 600 characters, which is the
+ * defect that once reported fully-hardened object calls as missing every flag, still live on
+ * this side.
+ */
+function argumentExpression(source: string, start: number): string | undefined {
+  let depth = 0;
+  const end = Math.min(source.length, start + MAX_ARGUMENT_SLICE);
+  let i = start;
+  while (i < end) {
+    const c = source[i];
+    if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      let closed = false;
+      while (j < end) {
+        if (source[j] === '\\') { j += 2; continue; }
+        if (source[j] === c) { closed = true; break; }
+        if (source[j] === '\n' && c !== '`') break;
+        j += 1;
+      }
+      if (!closed) return undefined;
+      i = j + 1;
+      continue;
+    }
+    if (c === '(' || c === '[' || c === '{') { depth += 1; i += 1; continue; }
+    if (c === ')' || c === ']' || c === '}') {
+      // Depth 0 and a `)` is the call's own closing parenthesis: the argument ends here.
+      if (depth === 0) return c === ')' ? source.slice(start, i) : undefined;
+      depth -= 1;
+      i += 1;
+      continue;
+    }
+    if (c === ',' && depth === 0) return source.slice(start, i);
+    i += 1;
   }
   return undefined;
 }
@@ -330,12 +394,17 @@ const cookieFlags: Rule = {
       let header: RegExpExecArray | null;
       while ((header = SET_COOKIE_HEADER.exec(file.source)) !== null) {
         const valueStart = header.index + header[0].length;
-        const ahead = file.source.slice(valueStart, valueStart + 600);
+        // The VALUE, delimited by the call that contains it — not a fixed window into
+        // whatever code happens to follow. See `argumentExpression`.
+        const value = argumentExpression(file.source, valueStart);
+        // A value that cannot be delimited cannot be seen, exactly as for an unbalanced
+        // object call: no judgement is made about what cannot be seen.
+        if (value === undefined) continue;
         // If the value does not start with a string literal (a helper function,
         // a variable), its contents cannot be seen; no judgement is made about
         // what cannot be seen.
-        if (!/^\s*(['"`])[^'"`\n]*=/.test(ahead)) continue;
-        sites.push({ index: header.index, slice: ahead, isHeader: true });
+        if (!/^\s*(['"`])[^'"`\n]*=/.test(value)) continue;
+        sites.push({ index: header.index, slice: value, isHeader: true });
       }
 
       for (const site of sites) {
@@ -392,10 +461,11 @@ const cookieFlags: Rule = {
             'The flags are looked for in this call\'s argument list; if they are added centrally in a shared helper, they cannot be seen.',
             'A very long call expression (more than 4000 characters) cannot be parsed and is not reported.',
             'If the `Set-Cookie` value comes from a helper function, its contents cannot be seen and it is not reported.',
+            'A raw `Set-Cookie` is judged only by the attributes written in its own value expression, and a cookie call only by the options in its own argument list. Neither can be satisfied by the other, and neither can be satisfied by a neighbouring statement.',
             'A flag whose value is an expression rather than a literal is reported as NOT DETERMINED, at `tentative` confidence — this tool does not evaluate expressions. The one exception is `secure: process.env.NODE_ENV === \'production\'` (in either operand order), which is read as satisfied. A literal `false` is not an unknown: it is reported as missing.',
-            'For the Next.js two-step form (`const store = await cookies()` then `store.set(...)`), BOTH halves are matched as TEXT over the raw file: the `next/headers` reference and the binding line. Nothing is parsed, so nothing knows whether a line is live code. A quoted `next/headers` and a `const store = await cookies()` inside a COMMENT, a template literal, a test fixture or a code sample — including a verbatim copy of the safe block this tool itself hands out — count as fully as real code, and a file importing some OTHER symbol from `next/headers` (`import { headers } from \'next/headers\'`) while its `cookies` comes from your own module counts too.',
-            'Block scope is not modelled either: the binding is matched by NAME across the whole file, so a DIFFERENT `store` — in another function, or the same one after a reassignment — is read as a cookie write as well, whether it is a `Map`, a cache or anything else with a `.set` method.',
-            'Those two together are the answer to one question: if a finding points at a `.set(...)` call that has nothing to do with cookies, this is why. Nothing was evaluated; two pieces of text were found in one file.',
+            'For the Next.js two-step form (`const store = await cookies()` then `store.set(...)`), the import of `next/headers` and the binding line are both matched as text — but comments and the contents of strings and template literals are blanked out first, so a commented-out binding, or a copy of this tool\'s own recommended block stored in a string, is NOT read as code.',
+            'What that still cannot separate is live code from live code. The binding is matched by NAME across the whole file, with no understanding of block scope: a DIFFERENT `store` in another function — or the same one after it has been reassigned (`let store = await cookies(); store = new Map();`) — is read as a cookie write too, whether it is a `Map`, a cache or anything else with a `.set` method. And the import test does not know which SYMBOL came from the module, so `import { headers } from \'next/headers\'` beside a `cookies` imported from your own library satisfies it.',
+            'If a finding points at a `.set(...)` call that has nothing to do with cookies, that is why: nothing was evaluated, and two pieces of code were found in one file.',
             'A cookie store obtained some other way — destructured, passed in as a parameter, or returned by your own wrapper around `cookies()` — is not recognised, and its `.set(...)` calls are not reported.',
           ],
         });

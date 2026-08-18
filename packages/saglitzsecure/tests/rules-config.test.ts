@@ -506,23 +506,77 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     expect(header.evidence[0].note).toBe('Missing flags: httpOnly, secure, sameSite.');
   });
 
-  // ── fix round 2, item 1: the allowance must not reach a header site ──
-  // Fix round 1 put `ENVIRONMENT_GATED_PRODUCTION` inside `satisfied`, and `satisfied` is
-  // tested at header sites — so a neighbouring env-gated `secure` began silencing a flagless
-  // raw `Set-Cookie` that WAS reported before. That round then claimed in three places to
-  // have left the bleed untouched. It had widened it. The allowance now lives in a separate
-  // field the header branch never reaches.
-  it('does not let a neighbouring env-gated secure satisfy a raw Set-Cookie site', () => {
+  // ── fix round 3: a header site is judged by its own string, and nothing else ──
+  // The cross-check (`stateOf` testing every site against BOTH spellings) turns out never to
+  // have been a decision — it arrived uncommented in the rule's first commit and the review
+  // round that rewrote both slices walked past it — and it was a no-op in every well-formed
+  // case, because object patterns cannot occur in a `Set-Cookie` string and header patterns
+  // cannot occur in an options object. It could only ever speak when a window had
+  // over-reached, and the header window was a fixed 600 characters of whatever followed.
+  //
+  // THIS is the damage, and it predates every round of this work: a completely flagless
+  // session cookie scanned CLEAN because an unrelated object literal — not even a cookie
+  // call — sat near it.
+  it('reports a flagless raw Set-Cookie beside an unrelated hardened object literal', () => {
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'session=abc; Path=/');\n" +
+      "const cookieDefaults = { httpOnly: true, secure: true, sameSite: 'lax' };" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    const header = f.find((x) => x.evidence[0].excerpt.includes('setHeader'))!;
+    expect(header.severity).toBe('high');
+    expect(header.confidence).toBe('firm');
+    expect(header.evidence[0].note).toBe('Missing flags: httpOnly, secure, sameSite.');
+  });
+
+  it('reports it just the same when the neighbour is env-gated', () => {
+    // The fix round 2 fixture. Its expectation was `Missing flags: secure.` — `httpOnly` and
+    // `sameSite` bled in from the object below and only `secure` was fenced off. All three
+    // now report, which is what the fixture was always describing.
     const f = run([{ path: 'src/auth.ts', source:
       "res.setHeader('Set-Cookie', 'session=abc; Path=/');\n" +
       'const cookieDefaults = { httpOnly: true, ' +
       "secure: process.env.NODE_ENV === 'production', sameSite: 'lax' };" }],
       'config/cookie-missing-secure-httponly-samesite');
     const header = f.find((x) => x.evidence[0].excerpt.includes('setHeader'))!;
-    expect(header.confidence).toBe('firm');
-    // `httpOnly` and `sameSite` still bleed in from the object below — that is the
-    // pre-existing behaviour pinned in the test after this one. `secure` must not join them.
-    expect(header.evidence[0].note).toBe('Missing flags: secure.');
+    expect(header.evidence[0].note).toBe('Missing flags: httpOnly, secure, sameSite.');
+  });
+
+  it('still scans a genuinely hardened raw Set-Cookie clean', () => {
+    expect(run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'session=abc; Path=/; HttpOnly; Secure; SameSite=Lax');" }],
+      'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
+  });
+
+  it('reads the whole value expression, so a concatenated header keeps its flags', () => {
+    // The trap in narrowing: stopping at the FIRST string literal would report this — a
+    // fully hardened cookie — as missing every flag, which is the exact mistake the object
+    // path's 600-character truncation once made. The value runs to the end of the argument.
+    expect(run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'session=' + token + '; Path=/; HttpOnly; Secure; SameSite=Lax');" }],
+      'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
+  });
+
+  it('does not report a header value it cannot delimit', () => {
+    // Unbalanced, exactly as on the object side: what cannot be seen is not judged.
+    expect(run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'session=abc; Path=/'" }],
+      'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
+  });
+
+  it('does not let a `)` inside the cookie string end the value early', () => {
+    expect(run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'session=a)b; Path=/; HttpOnly; Secure; SameSite=Lax');" }],
+      'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
+  });
+
+  it('does not let an object site be satisfied by a neighbouring raw header string', () => {
+    // The cross-check pointing the other way, which was equally undesigned.
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'other=1; HttpOnly; Secure; SameSite=Lax');\n" +
+      "res.cookie('session', token, { path: '/' });" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    const object = f.find((x) => x.evidence[0].excerpt.includes('res.cookie'))!;
+    expect(object.evidence[0].note).toBe('Missing flags: httpOnly, secure, sameSite.');
   });
 
   it('still reads the env-gated form as satisfied at an ordinary object site', () => {
@@ -534,17 +588,17 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
       'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
   });
 
-  // ── fix round 2, item 2: what the binding disclosure actually has to cover ──
-  // Both halves of the two-step match are text tests over the raw file. These three fire,
-  // all of them `high`/`firm`, and none of them is "a real binding in another function" —
-  // which is all the round-1 wording described. They are pinned as the disclosed behaviour,
-  // so the `limitations` text and the code stay answerable to the same facts.
+  // ── fix round 3: the binding is read from CODE, not from text ──
+  // The four reproductions round 2 could only disclose. Two of them are fixed here, by
+  // blanking comments and literal contents before the module gate and the binding match run
+  // — a length-preserving scanner, not a parser. Two remain, and remain disclosed: they are
+  // live code, and separating them needs scope analysis.
   const findsIt = (source: string) =>
     run([{ path: 'src/a.ts', source }], 'config/cookie-missing-secure-httponly-samesite');
 
-  it('fires when the only next/headers reference is our own block inside a string', () => {
-    // A project that keeps the recommended snippet in a template, a fixture, a codegen
-    // string or a prompt. There is no cookie binding anywhere in this file.
+  it('is not fooled by our own recommended block stored in a template literal', () => {
+    // The one that mattered most: a project keeping the snippet this very rule hands out, in
+    // a template, a fixture, a codegen string or a prompt. There is no binding in this file.
     const source = [
       'export const EXAMPLE = `',
       "import { cookies } from 'next/headers';",
@@ -554,23 +608,65 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
       'const store = new Map();',
       "store.set('session', token);",
     ].join('\n');
-    expect(findsIt(source).length).toBeGreaterThan(0);
+    expect(findsIt(source)).toHaveLength(0);
   });
 
-  it('fires on a commented-out binding above an unrelated Map', () => {
+  it('is not fooled by the same block in an ordinary quoted string', () => {
+    const source = [
+      'export const EXAMPLE =',
+      '  "import { cookies } from \'next/headers\'; const store = await cookies();";',
+      'const store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(0);
+  });
+
+  it('is not fooled by a commented-out binding above an unrelated Map', () => {
     const source = [
       "// import { cookies } from 'next/headers';",
       '// const store = await cookies();',
       'const store = new Map();',
       "store.set('session', token);",
     ].join('\n');
-    const f = findsIt(source);
-    expect(f).toHaveLength(1);
-    expect(f[0]!.severity).toBe('high');
-    expect(f[0]!.confidence).toBe('firm');
+    expect(findsIt(source)).toHaveLength(0);
   });
 
-  it('fires after the binding is reassigned in the same function', () => {
+  it('is not fooled by a block comment either', () => {
+    const source = [
+      '/*',
+      " import { cookies } from 'next/headers';",
+      ' const store = await cookies();',
+      '*/',
+      'const store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(0);
+  });
+
+  it('still sees a real import and a real binding, blanking notwithstanding', () => {
+    // The half that must not break: an import specifier IS a string literal, so blanking it
+    // wholesale would have killed the detection this round exists to protect.
+    const source = [
+      "import { cookies } from 'next/headers';",
+      "const label = 'a string with a quote: it\\'s fine';",
+      'const re = /[^\'"]+/g;',
+      'const store = await cookies();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  it('still sees a real binding under a require', () => {
+    const source = [
+      "const { cookies } = require('next/headers');",
+      'const store = await cookies();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  // ── still disclosed, because they are live code ──
+  it('still fires after the binding is reassigned in the same function', () => {
     const source = [
       "import { cookies } from 'next/headers';",
       'let store: any = await cookies();',
@@ -580,7 +676,7 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     expect(findsIt(source)).toHaveLength(1);
   });
 
-  it('fires when next/headers supplies a different symbol entirely', () => {
+  it('still fires when next/headers supplies a different symbol entirely', () => {
     const source = [
       "import { headers } from 'next/headers';",
       "import { cookies } from './my-own-lib';",
@@ -590,36 +686,16 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     expect(findsIt(source)).toHaveLength(1);
   });
 
-  it('says all four of those things in its limitations, in a user’s terms', () => {
+  it('says what it can and cannot see in its limitations, in a user’s terms', () => {
     const [finding] = findsIt("res.cookie('session', token);");
     const limits = finding!.limitations!.join(' ');
-    // The mechanism, not a paraphrase of the happy path.
-    expect(limits).toContain('matched as TEXT');
-    expect(limits).toContain('COMMENT');
-    expect(limits).toContain('template literal');
-    expect(limits).toContain('the safe block this tool itself hands out');
+    // What blanking bought, stated as a capability rather than left implicit.
+    expect(limits).toContain('comments and the contents of strings');
+    // The two that remain.
+    expect(limits).toContain('reassigned');
     expect(limits).toContain("import { headers } from 'next/headers'");
-    expect(limits).toContain('after a reassignment');
     // And the sentence that lets a user place themselves in it.
-    expect(limits).toContain('if a finding points at a `.set(...)` call that has nothing to do with cookies');
-  });
-
-  // ── a pre-existing bleed this round did NOT fix, pinned so it cannot drift ──
-  // The SATISFIED check tries both spellings at every site, and has since before this
-  // round. At a raw `Set-Cookie` site the 600-character lookahead runs past the string, so
-  // a literal `httpOnly: true` in a DIFFERENT call below it reads as satisfying the header.
-  // That is a false negative (a flagless header can scan clean), it is not what this round
-  // was asked to change, and widening or narrowing the cross-check is a separate decision
-  // about what that check was ever for. Pinned here so the next person meets it as a
-  // recorded fact rather than as a surprise.
-  it('pins the pre-existing bleed: a neighbouring literal flag still satisfies a header site', () => {
-    const f = run([{ path: 'src/auth.ts', source:
-      "res.setHeader('Set-Cookie', 'session=abc; Path=/');\n" +
-      "res.cookie('other', v, { httpOnly: true, secure: isProd, sameSite: 'lax' });" }],
-      'config/cookie-missing-secure-httponly-samesite');
-    const header = f.find((x) => x.evidence[0].excerpt.includes('setHeader'))!;
-    // `httpOnly` and `sameSite` were picked up from the call BELOW, not from the header.
-    expect(header.evidence[0].note).toBe('Missing flags: secure.');
+    expect(limits).toContain('If a finding points at a `.set(...)` call that has nothing to do with cookies');
   });
 
   // ── fix round 2: the cookie's VALUE must never be mistaken for its NAME ──
