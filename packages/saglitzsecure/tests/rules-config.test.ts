@@ -569,6 +569,21 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
       'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
   });
 
+  it('reports a header whose value concatenates an options object', () => {
+    // THE fixture that pins the cross-check removal, and nothing else did: with
+    // `|| flag.satisfied.test(site.slice)` restored to the header branch, the options object
+    // inside `sign(...)` satisfies all three and this reports nothing. The value expression
+    // legitimately contains that object — it is one argument — so narrowing the window alone
+    // would not have caught it either. Both halves of the round-3 fix are load-bearing, and
+    // this is the case that proves it.
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'session=' + " +
+      "sign(v, { httpOnly: true, secure: true, sameSite: 'lax' }));" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    const header = f.find((x) => x.evidence[0].excerpt.includes('setHeader'))!;
+    expect(header.evidence[0].note).toBe('Missing flags: httpOnly, secure, sameSite.');
+  });
+
   it('does not let an object site be satisfied by a neighbouring raw header string', () => {
     // The cross-check pointing the other way, which was equally undesigned.
     const f = run([{ path: 'src/auth.ts', source:
@@ -665,6 +680,80 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     expect(findsIt(source)).toHaveLength(1);
   });
 
+  it('is not fooled by an embedded block one template level deeper', () => {
+    // Blanking without a `${...}` depth counter paired the wrong backticks, so ONE level of
+    // nesting put the embedded example back in play — the round-3 fix, silently defeated.
+    const source = [
+      'export const E = `wrap ${ `',
+      "import { cookies } from 'next/headers';",
+      'const store = await cookies();',
+      '` } end`;',
+      'const store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(0);
+  });
+
+  // ── fix round 4: blanking must never cost a finding it was not asked to cost ──
+  // The scanner used to blank the REST OF THE FILE when a quote found no partner. Three
+  // reachable triggers erased real bindings below them. The rule now treats an unpaired
+  // quote as ordinary text and carries on, which can leave a literal unblanked — the
+  // behaviour before blanking existed — but cannot lose a binding without limit.
+  it('sees a binding below an apostrophe in JSX text', () => {
+    // The single most common English UI string in a Next.js app.
+    const source = [
+      "import { cookies } from 'next/headers';",
+      "export function Banner() { return <p>You're signed out. Sign in to continue.</p>; }",
+      'export async function login(id: string) {',
+      '  const store = await cookies();',
+      "  store.set('session', id, { httpOnly: true });",
+      '}',
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  it('sees a binding below a regex returned from a function', () => {
+    // `return /['"]/;` — the previous-token test saw only the `n` of `return` and called the
+    // `/` a division, leaving two unpaired quotes behind.
+    const source = [
+      "import { cookies } from 'next/headers';",
+      "function quoted() { return /['\"]/; }",
+      'const store = await cookies();',
+      "store.set('session', id, { httpOnly: true });",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  it('sees a binding below the other keyword-then-regex forms', () => {
+    for (const line of [
+      "const t = typeof /a'b/;",
+      "const found = 'x' in /a'b/;",
+      "const r = new RegExp(String(/a'b/));",
+      "void /a'b/;",
+    ]) {
+      const source = [
+        "import { cookies } from 'next/headers';",
+        line,
+        'const store = await cookies();',
+        "store.set('session', id, { httpOnly: true });",
+      ].join('\n');
+      expect(findsIt(source), line).toHaveLength(1);
+    }
+  });
+
+  it('sees a binding below a regex after a closing parenthesis', () => {
+    // `)` is still read as division — the heuristic is not extended to it — so this survives
+    // only because an unpaired quote is now recovered from rather than fatal. That is the
+    // point of the fail-safe: it makes the remaining imprecision survivable.
+    const source = [
+      "import { cookies } from 'next/headers';",
+      "if (flag) /a'b/.test(s);",
+      'const store = await cookies();',
+      "store.set('session', id, { httpOnly: true });",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
   // ── still disclosed, because they are live code ──
   it('still fires after the binding is reassigned in the same function', () => {
     const source = [
@@ -691,6 +780,8 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     const limits = finding!.limitations!.join(' ');
     // What blanking bought, stated as a capability rather than left implicit.
     expect(limits).toContain('comments and the contents of strings');
+    // The direction blanking fails in, which the text used to leave out entirely.
+    expect(limits).toContain('cannot be paired');
     // The two that remain.
     expect(limits).toContain('reassigned');
     expect(limits).toContain("import { headers } from 'next/headers'");

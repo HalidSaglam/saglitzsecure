@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### The literal scanner no longer goes blind on an apostrophe
+
+- **One `'` in a JSX sentence could stop the Next.js cookie detection for the whole file.**
+  Comments and literal contents are blanked before the two-step form is looked for, and when a
+  quote found no partner the scanner blanked *everything after it* and stopped. So
+  `<p>You're signed out.</p>` above a route handler erased the `const store = await cookies()`
+  below it, and the finding vanished. An unpaired quote or backtick is now treated as ordinary
+  text and scanning continues — which is the behaviour from before blanking existed, and the
+  only direction that cannot lose a finding without limit.
+
+  Two more paths reached the same failure and are closed with it. A `/` opening a regular
+  expression after a keyword — `return /['"]/;`, `typeof /a'b/` — was read as a division,
+  because the previous-token test looked at a single character and the `n` of `return` is
+  indistinguishable from the `n` of a variable. And `${...}` inside a template literal is now
+  tracked with a depth counter, so nested templates pair correctly; without it, one level of
+  nesting was enough to defeat the embedded-snippet fix below.
+
+- **`limitations` now states which way each imprecision fails.** It advertised only what
+  blanking bought. It now also says that a file whose quotes or backticks cannot be paired may
+  not be searched for the two-step form at all — a lost finding rather than an invented one,
+  and the other cookie spellings are unaffected either way.
+
 ### A raw `Set-Cookie` is judged by its own string, and a binding by its own code
 
 - **A flagless session cookie no longer scans clean because of the code next to it.** A
@@ -88,28 +110,18 @@
   literal `false`, and leaves a computed value undetermined like the other two. **This is a
   tightening: code that scanned clean may now produce a finding.**
 
-- **The allowance does not reach a raw `Set-Cookie` finding.** A `Set-Cookie` header is
-  inspected through a fixed 600-character lookahead that can run past the end of the string,
-  and the flag checks have always been able to pick up a literal from a *neighbouring* call
-  because of it. The environment-gated form is deliberately kept out of that path, so this
-  stays reported:
+- **The allowance does not reach a raw `Set-Cookie` finding.** The environment-gated form is
+  read as satisfying `secure` only where cookie options are actually written — in a call's
+  argument list — never at a raw header. So this reports, and reports all three:
 
   ```js
   res.setHeader('Set-Cookie', 'session=abc; Path=/');
   const cookieDefaults = { httpOnly: true, secure: process.env.NODE_ENV === 'production' };
   ```
 
-  The wider lookahead problem is older than this change and is not fixed here; it is written
-  into the finding's `limitations` and pinned by a test so it cannot drift.
-
 - **The finding's `limitations` say all of this**, including the one exception for
-  `NODE_ENV === 'production'`. The Next.js binding disclosure now names the actual mechanism
-  rather than the tidy case: both halves of the two-step match — the `next/headers` reference
-  and the `const store = await cookies()` line — are matched as **text** over the raw file.
-  Nothing is parsed, so a commented-out binding, a snippet inside a template literal or a test
-  fixture (including a verbatim copy of the safe block this tool hands out), a reassignment in
-  the same function, or an import of some *other* symbol from `next/headers` all count. If a
-  finding points at a `.set(...)` call that has nothing to do with cookies, that is why.
+  `NODE_ENV === 'production'`, what the binding match can and cannot separate, and the
+  direction in which each imprecision fails.
 
 ### Cookies written the way Next.js documents them are seen at last
 

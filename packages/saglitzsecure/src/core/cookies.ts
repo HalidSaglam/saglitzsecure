@@ -42,6 +42,11 @@
 //     itself, so if the identifier is genuinely bound elsewhere in the file, an occurrence of
 //     `store.set(` inside a string is still a match.
 //
+// And it fails in the other direction too, which the rule's `limitations` now says out loud:
+// a file whose quotes or backticks cannot be paired may not be searched for the two-step form
+// at all. That is a lost finding, not an invented one, and `blankCommentsAndLiterals` is
+// written to keep the loss local — see the note on its fail-safe.
+//
 
 /**
  * The module specifier in the position that makes it an IMPORT rather than a mention:
@@ -66,18 +71,96 @@ const NEXT_HEADERS_IMPORT = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"]next\/hea
  */
 const IMPORT_SPECIFIER_BEFORE = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*$/;
 
-/** Where a `'`, `"` or `` ` `` literal beginning at `start` ends, or -1 if it never does. */
-function endOfLiteral(source: string, start: number): number {
+/** Where a `'` or `"` literal beginning at `start` ends, or -1 if it never does. */
+function endOfQuoted(source: string, start: number): number {
   const quote = source[start];
   for (let i = start + 1; i < source.length; i += 1) {
     const c = source[i];
     if (c === '\\') { i += 1; continue; }
     if (c === quote) return i;
     // `'` and `"` do not span lines; a newline means the literal was never closed.
-    if (c === '\n' && quote !== '`') return -1;
+    if (c === '\n') return -1;
   }
   return -1;
 }
+
+/**
+ * Where the template literal beginning at `start` ends, or -1 if it never does.
+ *
+ * `${...}` is not skipped by looking for the next `}` — an interpolation is CODE, and code
+ * contains braces, strings and further templates. Without a depth counter one level of
+ * nesting was enough to pair the wrong backticks, which silently defeated the whole point
+ * of blanking: wrapping an embedded example in `` `wrap ${ `…` } end` `` made it visible
+ * again. `endOfInterpolation` and this function are mutually recursive for that reason, and
+ * both are bounded by the length of the source.
+ */
+function endOfTemplate(source: string, start: number): number {
+  let i = start + 1;
+  while (i < source.length) {
+    const c = source[i];
+    if (c === '\\') { i += 2; continue; }
+    if (c === '`') return i;
+    if (c === '$' && source[i + 1] === '{') {
+      const after = endOfInterpolation(source, i + 1);
+      if (after < 0) return -1;
+      i = after;
+      continue;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+/** The index just past the `}` closing the interpolation whose `{` is at `braceIndex`, or -1. */
+function endOfInterpolation(source: string, braceIndex: number): number {
+  let depth = 0;
+  let i = braceIndex;
+  while (i < source.length) {
+    const c = source[i];
+    if (c === '{') { depth += 1; i += 1; continue; }
+    if (c === '}') {
+      depth -= 1;
+      i += 1;
+      if (depth === 0) return i;
+      continue;
+    }
+    if (c === '`') {
+      const close = endOfTemplate(source, i);
+      if (close < 0) return -1;
+      i = close + 1;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      const close = endOfQuoted(source, i);
+      // An unpaired quote inside an interpolation is text, not a reason to give up: the
+      // same fail-safe rule the main scanner uses.
+      i = close < 0 ? i + 1 : close + 1;
+      continue;
+    }
+    if (c === '/' && source[i + 1] === '/') {
+      while (i < source.length && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (c === '/' && source[i + 1] === '*') {
+      let j = i + 2;
+      while (j + 1 < source.length && !(source[j] === '*' && source[j + 1] === '/')) j += 1;
+      i = Math.min(source.length, j + 2);
+      continue;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+/**
+ * Keywords after which a `/` opens a REGULAR EXPRESSION, never a division. Without these the
+ * previous-token test sees only the last character, so the `n` of `return` looks exactly like
+ * the `n` of a variable called `n` — and `return /['"]/;` was read as division, leaving two
+ * unpaired quotes behind. Differential fuzzing against TypeScript's own scanner found this on
+ * real published code (`esbuild/install.js`: `return /\byarn\//.test(ua)`).
+ */
+const KEYWORD_BEFORE_REGEX =
+  /^(?:return|typeof|case|in|of|instanceof|new|delete|void|yield|await)$/;
 
 /**
  * `source` with every comment, and the CONTENTS of every string and template literal,
@@ -89,16 +172,23 @@ function endOfLiteral(source: string, start: number): number {
  * literal), not a parser: it never asks what an expression MEANS, only where a comment or a
  * literal starts and stops. That is the whole of the claim.
  *
- * Two known imprecisions, both of which fail towards blanking LESS or towards seeing less,
- * never towards inventing a match:
+ * WHICH WAY IT FAILS, stated honestly because an earlier version of this comment claimed a
+ * bias the code did not have. Every remaining imprecision loses SIGHT of a binding; none of
+ * them invents one that the un-blanked text would not also have produced:
  *
  *   - `${...}` inside a template literal is blanked along with the rest of the template, so a
  *     binding written inside a template expression is not seen;
- *   - telling a regex literal from a division needs context no scanner has. The rule used
- *     here is the conventional one — a `/` opens a regex unless the last significant
- *     character was an identifier, a number, `)` or `]` — and it is deliberately biased
+ *   - telling a regex literal from a division needs context no scanner has. The rule is the
+ *     conventional one — a `/` opens a regex unless the previous token was an identifier, a
+ *     number, `)` or `]`, with the keyword list above carved back out — and it stays biased
  *     towards reading `/` as DIVISION when unsure, because mistaking division for a regex
- *     would blank live code.
+ *     would blank live code. A `)` is still read as division (`if (x) /re/.test(s)` is the
+ *     case this gets wrong), which is survivable only because of the next point.
+ *   - a quote or backtick that never finds its partner is treated as ORDINARY TEXT and the
+ *     scan resumes at the next character. It used to blank the remainder of the file, which
+ *     meant one apostrophe in one JSX sentence — `<p>You're signed out.</p>` — erased every
+ *     binding below it. Resuming can leave a literal un-blanked; that is the pre-blanking
+ *     behaviour, which is exactly the bound worth holding.
  */
 export function blankCommentsAndLiterals(source: string): string {
   const out = source.split('');
@@ -106,8 +196,25 @@ export function blankCommentsAndLiterals(source: string): string {
     for (let k = from; k < to; k += 1) if (out[k] !== '\n') out[k] = ' ';
   };
 
+  const isWordChar = (c: string): boolean => /[A-Za-z0-9_$]/.test(c);
+
   let i = 0;
   let lastSignificant = '';
+  let lastSignificantAt = -1;
+
+  /** The whole identifier ending at the last significant character, or '' if it is not one. */
+  const previousWord = (): string => {
+    if (lastSignificantAt < 0 || !isWordChar(source[lastSignificantAt]!)) return '';
+    let k = lastSignificantAt;
+    while (k > 0 && isWordChar(source[k - 1]!)) k -= 1;
+    return source.slice(k, lastSignificantAt + 1);
+  };
+
+  const note = (index: number): void => {
+    lastSignificant = source[index]!;
+    lastSignificantAt = index;
+  };
+
   while (i < source.length) {
     const c = source[i]!;
     const next = source[i + 1];
@@ -129,45 +236,52 @@ export function blankCommentsAndLiterals(source: string): string {
       continue;
     }
 
-    if (c === '/' && !/[A-Za-z0-9_$)\]]/.test(lastSignificant)) {
-      let j = i + 1;
-      let inClass = false;
-      let closed = false;
-      while (j < source.length) {
-        const d = source[j]!;
-        if (d === '\\') { j += 2; continue; }
-        if (d === '\n') break;
-        if (d === '[') inClass = true;
-        else if (d === ']') inClass = false;
-        else if (d === '/' && !inClass) { closed = true; j += 1; break; }
-        j += 1;
+    if (c === '/') {
+      const divides =
+        /[A-Za-z0-9_$)\]]/.test(lastSignificant) && !KEYWORD_BEFORE_REGEX.test(previousWord());
+      if (!divides) {
+        let j = i + 1;
+        let inClass = false;
+        let closed = false;
+        while (j < source.length) {
+          const d = source[j]!;
+          if (d === '\\') { j += 2; continue; }
+          if (d === '\n') break;
+          if (d === '[') inClass = true;
+          else if (d === ']') inClass = false;
+          else if (d === '/' && !inClass) { closed = true; j += 1; break; }
+          j += 1;
+        }
+        if (closed) {
+          blank(i, j);
+          note(j - 1);
+          i = j;
+          continue;
+        }
+        // Never closed on this line: it was a division after all. Fall through.
       }
-      if (closed) {
-        blank(i, j);
-        i = j;
-        lastSignificant = '/';
-        continue;
-      }
-      // Never closed on this line: it was a division after all. Fall through.
     }
 
     if (c === "'" || c === '"' || c === '`') {
-      const end = endOfLiteral(source, i);
+      const end = c === '`' ? endOfTemplate(source, i) : endOfQuoted(source, i);
       if (end < 0) {
-        // An unterminated literal means the file does not parse. Blanking the remainder
-        // loses findings; keeping it would let unquoted prose act as code. Lose the findings.
-        blank(i, source.length);
-        break;
+        // FAIL SAFE. An unpaired quote is text — an apostrophe in JSX, a stray backtick in a
+        // half-written file. Blanking the rest of the file from here is the one failure that
+        // can lose a real finding without limit, so it is not done: the character is passed
+        // over and scanning continues.
+        note(i);
+        i += 1;
+        continue;
       }
       const keep = c !== '`' && IMPORT_SPECIFIER_BEFORE.test(source.slice(Math.max(0, i - 64), i));
       // The quotes themselves stay, so the shape of the line survives for anything reading it.
       if (!keep) blank(i + 1, end);
+      note(end);
       i = end + 1;
-      lastSignificant = c;
       continue;
     }
 
-    if (!/\s/.test(c)) lastSignificant = c;
+    if (!/\s/.test(c)) note(i);
     i += 1;
   }
 

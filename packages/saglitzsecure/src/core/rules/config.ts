@@ -177,16 +177,18 @@ interface CookieFlag {
   /** The option's value is a LITERAL that satisfies it. Safe to test at any kind of site. */
   satisfied: RegExp;
   /**
-   * An EXPRESSION this rule is willing to read as satisfying the flag. Object sites only.
+   * An EXPRESSION this rule is willing to read as satisfying the flag.
    *
-   * It is a separate field from `satisfied` because `satisfied` is tested at header sites
-   * too, and a header site's slice is a fixed 600-character lookahead that runs past the end
-   * of the string and into the code below it. Fix round 1 put
-   * `ENVIRONMENT_GATED_PRODUCTION` inside `satisfied` and, by doing so, made a neighbouring
-   * `secure: process.env.NODE_ENV === 'production'` two lines down silence a flagless raw
-   * `Set-Cookie` that used to be reported — widening the very bleed that round claimed not
-   * to touch. The exclusion `stateOf` already applied to `present`/`disabled` has to cover
-   * this too, and the type is what makes that structural rather than remembered.
+   * WHAT KEEPS THIS OFF HEADER SITES IS `stateOf`'S `isHeader` EARLY RETURN, not this field.
+   * Since each site kind gained its own branch, a header site reaches no object pattern at
+   * all, so merging this back into `satisfied` would leave the suite green. The split is
+   * kept for two smaller reasons and it is worth being accurate about which: it names a real
+   * distinction — a literal any reader can check, against an expression this rule has decided
+   * to trust — and it keeps the shape that made the bug visible. Fix round 1 folded
+   * `ENVIRONMENT_GATED_PRODUCTION` into `satisfied` while `satisfied` was still tested at
+   * header sites, and a neighbouring `secure: process.env.NODE_ENV === 'production'` began
+   * silencing a flagless raw `Set-Cookie`. The fence that would have prevented that is now
+   * the early return; this field is documentation, and should not be mistaken for the guard.
    */
   satisfiedByExpression?: RegExp;
   /** The option's value is a literal `false` — a decision, not an unknown. */
@@ -465,6 +467,7 @@ const cookieFlags: Rule = {
             'A flag whose value is an expression rather than a literal is reported as NOT DETERMINED, at `tentative` confidence — this tool does not evaluate expressions. The one exception is `secure: process.env.NODE_ENV === \'production\'` (in either operand order), which is read as satisfied. A literal `false` is not an unknown: it is reported as missing.',
             'For the Next.js two-step form (`const store = await cookies()` then `store.set(...)`), the import of `next/headers` and the binding line are both matched as text — but comments and the contents of strings and template literals are blanked out first, so a commented-out binding, or a copy of this tool\'s own recommended block stored in a string, is NOT read as code.',
             'What that still cannot separate is live code from live code. The binding is matched by NAME across the whole file, with no understanding of block scope: a DIFFERENT `store` in another function — or the same one after it has been reassigned (`let store = await cookies(); store = new Map();`) — is read as a cookie write too, whether it is a `Map`, a cache or anything else with a `.set` method. And the import test does not know which SYMBOL came from the module, so `import { headers } from \'next/headers\'` beside a `cookies` imported from your own library satisfies it.',
+            'Blanking can also cost a finding rather than cause one: a file whose quotes or backticks cannot be paired — an unterminated literal, or a `/` this tool read as a division when it was really a regular expression containing a quote — may not be searched for the two-step form at all. The other spellings are unaffected.',
             'If a finding points at a `.set(...)` call that has nothing to do with cookies, that is why: nothing was evaluated, and two pieces of code were found in one file.',
             'A cookie store obtained some other way — destructured, passed in as a parameter, or returned by your own wrapper around `cookies()` — is not recognised, and its `.set(...)` calls are not reported.',
           ],
