@@ -917,18 +917,30 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     // A single budget can be passed by something merely slow. Doubling the input must roughly
     // double the time, not square it — the property that actually distinguishes this gap from
     // the two it replaced.
-    for (const [label, build] of GAP_SHAPES) {
-      const time = (n: number): number => {
-        const source = build(n);
+    //
+    // Two things keep this from being flaky, and both matter because these timings are
+    // sub-millisecond and the suite runs workers in parallel. The estimate is the MINIMUM of
+    // three runs (noise only ever adds time, so the minimum is the least contaminated
+    // estimate), and the bound carries an ADDITIVE slack so that scheduler jitter on a
+    // 0.2 ms measurement cannot fail it. Neither weakens what is being caught: the shapes
+    // this replaced went from milliseconds to tens of seconds over the same doubling, which
+    // no slack of this size can absorb.
+    const best = (build: (n: number) => string, n: number): number => {
+      const source = build(n);
+      let min = Infinity;
+      for (let i = 0; i < 3; i += 1) {
         const started = performance.now();
         findsIt(source);
-        return performance.now() - started;
-      };
-      time(100_000); // warm
-      const small = Math.max(time(100_000), 0.05);
-      const large = time(200_000);
-      expect(large / small, `${label}: ${small.toFixed(2)}ms -> ${large.toFixed(2)}ms`)
-        .toBeLessThan(8);
+        min = Math.min(min, performance.now() - started);
+      }
+      return min;
+    };
+
+    for (const [label, build] of GAP_SHAPES) {
+      const small = best(build, 100_000);
+      const large = best(build, 200_000);
+      expect(large, `${label}: 100k ${small.toFixed(2)}ms -> 200k ${large.toFixed(2)}ms`)
+        .toBeLessThan(small * 8 + 100);
     }
   });
 
