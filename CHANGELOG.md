@@ -46,12 +46,28 @@
   literal `false`, and leaves a computed value undetermined like the other two. **This is a
   tightening: code that scanned clean may now produce a finding.**
 
+- **The allowance does not reach a raw `Set-Cookie` finding.** A `Set-Cookie` header is
+  inspected through a fixed 600-character lookahead that can run past the end of the string,
+  and the flag checks have always been able to pick up a literal from a *neighbouring* call
+  because of it. The environment-gated form is deliberately kept out of that path, so this
+  stays reported:
+
+  ```js
+  res.setHeader('Set-Cookie', 'session=abc; Path=/');
+  const cookieDefaults = { httpOnly: true, secure: process.env.NODE_ENV === 'production' };
+  ```
+
+  The wider lookahead problem is older than this change and is not fixed here; it is written
+  into the finding's `limitations` and pinned by a test so it cannot drift.
+
 - **The finding's `limitations` say all of this**, including the one exception for
-  `NODE_ENV === 'production'`, and the Next.js binding disclosure now names its condition
-  precisely enough to recognise yourself in it: in a file that binds `cookies()` to `store`,
-  a *different* `store` in another function — a `Map`, a cache, anything with a `.set` method
-  — is also read as a cookie write, because bindings are matched by name across the file with
-  no understanding of block scope.
+  `NODE_ENV === 'production'`. The Next.js binding disclosure now names the actual mechanism
+  rather than the tidy case: both halves of the two-step match — the `next/headers` reference
+  and the `const store = await cookies()` line — are matched as **text** over the raw file.
+  Nothing is parsed, so a commented-out binding, a snippet inside a template literal or a test
+  fixture (including a verbatim copy of the safe block this tool hands out), a reassignment in
+  the same function, or an import of some *other* symbol from `next/headers` all count. If a
+  finding points at a `.set(...)` call that has nothing to do with cookies, that is why.
 
 ### Cookies written the way Next.js documents them are seen at last
 
@@ -65,7 +81,9 @@
 
   Recognised now, in addition to everything recognised before: `(await cookies()).set(…)`, and
   `.set(…)` on any identifier the same file binds `cookies()` to — `const store = await
-  cookies()`, `let jar = cookies()`, with or without a type annotation.
+  cookies()`, `let jar = cookies()`, with or without a type annotation. All of these are also
+  read by the idiom detector, so a finding on any of them gets the Next.js block as its
+  remediation snippet rather than the whole knowledge section.
 
 - **A bare `.set(` still earns nothing.** `.set(` is one of the most common method calls in
   JavaScript, and a scanner that flagged `Map`, `Set`, `URLSearchParams`, `Headers` or a state

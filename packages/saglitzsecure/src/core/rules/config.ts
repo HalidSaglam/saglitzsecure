@@ -136,6 +136,9 @@ const SET_COOKIE_HEADER = /['"]Set-Cookie['"]\s*,/g;
  * It applies to `secure` alone. `httpOnly: process.env.NODE_ENV === 'production'` is not
  * the same thing gated the same way — there is no environment in which a session cookie
  * should be readable by JavaScript — so it stays unknown.
+ *
+ * It also applies at OBJECT sites alone, which is why it is a separate field of the table
+ * rather than another alternative inside `satisfied` — see `satisfiedByExpression` below.
  */
 const ENVIRONMENT_GATED_PRODUCTION = String.raw`(?:process\.env\.NODE_ENV\s*={2,3}\s*['"]production['"]|['"]production['"]\s*={2,3}\s*process\.env\.NODE_ENV)`;
 
@@ -167,7 +170,32 @@ const ENVIRONMENT_GATED_PRODUCTION = String.raw`(?:process\.env\.NODE_ENV\s*={2,
  * `header` is the raw `Set-Cookie` spelling and has only two states: an attribute in a
  * string literal is written or it is not. There is no expression to fail to evaluate.
  */
-const FLAGS = [
+interface CookieFlag {
+  key: 'httpOnly' | 'secure' | 'sameSite';
+  /** The option is written at all, whatever its value. */
+  present: RegExp;
+  /** The option's value is a LITERAL that satisfies it. Safe to test at any kind of site. */
+  satisfied: RegExp;
+  /**
+   * An EXPRESSION this rule is willing to read as satisfying the flag. Object sites only.
+   *
+   * It is a separate field from `satisfied` because `satisfied` is tested at header sites
+   * too, and a header site's slice is a fixed 600-character lookahead that runs past the end
+   * of the string and into the code below it. Fix round 1 put
+   * `ENVIRONMENT_GATED_PRODUCTION` inside `satisfied` and, by doing so, made a neighbouring
+   * `secure: process.env.NODE_ENV === 'production'` two lines down silence a flagless raw
+   * `Set-Cookie` that used to be reported — widening the very bleed that round claimed not
+   * to touch. The exclusion `stateOf` already applied to `present`/`disabled` has to cover
+   * this too, and the type is what makes that structural rather than remembered.
+   */
+  satisfiedByExpression?: RegExp;
+  /** The option's value is a literal `false` — a decision, not an unknown. */
+  disabled: RegExp;
+  /** The raw `Set-Cookie` attribute spelling. */
+  header: RegExp;
+}
+
+const FLAGS: readonly CookieFlag[] = [
   {
     key: 'httpOnly',
     present: /\bhttpOnly\s*:/i,
@@ -178,7 +206,9 @@ const FLAGS = [
   {
     key: 'secure',
     present: /\bsecure\s*:/i,
-    satisfied: new RegExp(String.raw`\bsecure\s*:\s*(?:true\b|${ENVIRONMENT_GATED_PRODUCTION})`, 'i'),
+    satisfied: /\bsecure\s*:\s*true\b/i,
+    satisfiedByExpression:
+      new RegExp(String.raw`\bsecure\s*:\s*${ENVIRONMENT_GATED_PRODUCTION}`, 'i'),
     disabled: /\bsecure\s*:\s*false\b/i,
     header: /;\s*Secure\b/i,
   },
@@ -189,29 +219,29 @@ const FLAGS = [
     disabled: /\bsameSite\s*:\s*false\b/i,
     header: /;\s*SameSite\s*=/i,
   },
-] as const;
+];
 
 type FlagState = 'satisfied' | 'missing' | 'unknown';
 
 /**
  * Which of the three states this flag is in at this write site.
  *
- * The satisfied check tries BOTH spellings at every site, which is the behaviour that was
- * here before this round: an object call can carry a raw `Set-Cookie` string and a header
- * value can sit next to an options object.
+ * The LITERAL satisfied check tries both spellings at every site, which is the behaviour
+ * that was here before any of this: an object call can carry a raw `Set-Cookie` string and
+ * a header value can sit next to an options object. That cross-check has a known cost — see
+ * the rule's `limitations` and the test that pins it — and this function's job is to add
+ * nothing to it.
  *
- * `present`/`disabled` are deliberately NOT tried at a header site. A header site's slice
- * is a fixed 600-character lookahead that can run past the end of the string and into the
- * code below it; letting a `secure:` from an unrelated call two lines down reclassify THIS
- * finding would import a neighbouring call's text into this one's verdict. At a header site
- * the old two-state reading therefore stands unchanged.
+ * Everything after the `isHeader` line is therefore OBJECT SITES ONLY: `satisfiedByExpression`,
+ * `disabled` and `present` alike. A header site's slice is a fixed 600-character lookahead
+ * that can run past the end of the string and into the code below it, so letting any of them
+ * fire there would import a neighbouring call's text into this finding's verdict. At a header
+ * site the two-state reading stands exactly as it always did.
  */
-function stateOf(
-  flag: (typeof FLAGS)[number],
-  site: { slice: string; isHeader: boolean },
-): FlagState {
+function stateOf(flag: CookieFlag, site: { slice: string; isHeader: boolean }): FlagState {
   if (flag.satisfied.test(site.slice) || flag.header.test(site.slice)) return 'satisfied';
   if (site.isHeader) return 'missing';
+  if (flag.satisfiedByExpression?.test(site.slice) === true) return 'satisfied';
   // A literal `false` is an answer, not a silence.
   if (flag.disabled.test(site.slice)) return 'missing';
   if (flag.present.test(site.slice)) return 'unknown';
@@ -363,7 +393,9 @@ const cookieFlags: Rule = {
             'A very long call expression (more than 4000 characters) cannot be parsed and is not reported.',
             'If the `Set-Cookie` value comes from a helper function, its contents cannot be seen and it is not reported.',
             'A flag whose value is an expression rather than a literal is reported as NOT DETERMINED, at `tentative` confidence — this tool does not evaluate expressions. The one exception is `secure: process.env.NODE_ENV === \'production\'` (in either operand order), which is read as satisfied. A literal `false` is not an unknown: it is reported as missing.',
-            'For the Next.js two-step form (`const store = await cookies()` then `store.set(...)`), the binding is matched by NAME across the whole file, with no understanding of block scope. So in a file that binds `cookies()` to `store` in one function, a DIFFERENT `store` in another function — a `Map`, a cache, any object with a `.set` method — is also read as a cookie write. If a finding points at a `.set(...)` call that has nothing to do with cookies, this is why.',
+            'For the Next.js two-step form (`const store = await cookies()` then `store.set(...)`), BOTH halves are matched as TEXT over the raw file: the `next/headers` reference and the binding line. Nothing is parsed, so nothing knows whether a line is live code. A quoted `next/headers` and a `const store = await cookies()` inside a COMMENT, a template literal, a test fixture or a code sample — including a verbatim copy of the safe block this tool itself hands out — count as fully as real code, and a file importing some OTHER symbol from `next/headers` (`import { headers } from \'next/headers\'`) while its `cookies` comes from your own module counts too.',
+            'Block scope is not modelled either: the binding is matched by NAME across the whole file, so a DIFFERENT `store` — in another function, or the same one after a reassignment — is read as a cookie write as well, whether it is a `Map`, a cache or anything else with a `.set` method.',
+            'Those two together are the answer to one question: if a finding points at a `.set(...)` call that has nothing to do with cookies, this is why. Nothing was evaluated; two pieces of text were found in one file.',
             'A cookie store obtained some other way — destructured, passed in as a parameter, or returned by your own wrapper around `cookies()` — is not recognised, and its `.set(...)` calls are not reported.',
           ],
         });

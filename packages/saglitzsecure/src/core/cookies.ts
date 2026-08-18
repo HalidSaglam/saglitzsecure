@@ -21,16 +21,28 @@
 //      specifier is a string literal either way), and
 //   2. the identifier is one this file assigns `cookies()` to, with or without `await`.
 //
-// That is a syntactic binding, not dataflow analysis, and it is not claimed to be one.
-// What it cannot see is written into the cookie rule's `limitations`: bindings are
-// file-scoped and unaware of block scope, so a file that binds `cookies()` to `store` in
-// one function and a `Map` to `store` in another has both read as cookie writes.
+// That is a syntactic binding, not dataflow analysis, and it is not claimed to be one. Both
+// tests are run over the RAW SOURCE as text: nothing here parses, so nothing here knows
+// whether a line is code, a comment, or the inside of a string. Quoting the module specifier
+// rules out English prose that merely mentions `next/headers`; it does NOT rule out a quoted
+// specifier sitting in a comment, in a template literal, or in a fixture — including a
+// verbatim copy of this repository's own recommended block, which contains both the import
+// and the binding. Nor does the file-level module test know WHICH symbol came from where: a
+// file importing `headers` from `next/headers` and `cookies` from somewhere else passes it.
+//
+// Every one of those cases is written into the cookie rule's `limitations` in the terms a
+// user would recognise, because the failure they produce is a finding pointing at a `.set(`
+// that has nothing to do with cookies, and the user needs to be able to place themselves in
+// the disclosure. Block scope is unmodelled for the same reason and disclosed in the same
+// clause.
 //
 
 /**
  * The module specifier, as it appears in `import { cookies } from 'next/headers'` or in
- * `require('next/headers')`. Quoted deliberately: an unquoted match would also fire on a
- * comment or a path fragment that merely contains the words.
+ * `require('next/headers')`. Quoted deliberately — an unquoted match would fire on prose
+ * that merely contains the words — but quoting is the whole of it: this is a text test over
+ * the raw file, so a quoted specifier inside a comment or a string literal passes too, and
+ * so does an import of a DIFFERENT symbol from the module. See the header note.
  */
 const NEXT_HEADERS_MODULE = /['"]next\/headers['"]/;
 

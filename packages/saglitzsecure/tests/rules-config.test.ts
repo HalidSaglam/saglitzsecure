@@ -5,6 +5,7 @@ import type { ProjectProfile, ScannedFile } from '../src/core/types.js';
 import { KNOWLEDGE_DIR, loadKnowledge } from '../src/knowledge.js';
 import { sectionOf } from '../src/remediation.js';
 import { markedBlocksOf } from '../src/snippet.js';
+import { detectIdiom } from '../src/idiom.js';
 
 const project: ProjectProfile = { root: '/r', kinds: ['web'], framework: [] };
 
@@ -117,20 +118,39 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
   // ── fix round 2, C1: `cookies().set(` must locate the ARGUMENT list's paren,
   // not the empty `()` pair inside `cookies()`; and every write-site spelling
   // must be recognised by both positive and negative fixtures. ──
+  // The third column is fix round 2, item 3: the `cookieApi` the DETECTOR must produce for
+  // the same source. A spelling the rule reports but the detector cannot see yields a
+  // finding with no idiom behind it — the plan falls back to the whole knowledge section and
+  // honestly says so, so nothing is wrong, but it is the rule/detector asymmetry these two
+  // modules were unified to remove, coming back one spelling at a time. `(await
+  // cookies()).set` was exactly that: added to the rule's table in the round before and not
+  // to the detector's. Pinning the expectation here means a new spelling has to be
+  // classified deliberately instead of forgotten.
   describe.each([
-    ['res.cookie', (body: string) => `res.cookie('session', token, ${body});`],
-    ['reply.cookie', (body: string) => `reply.cookie('session', token, ${body});`],
-    ['cookies().set', (body: string) => `cookies().set('session', token, ${body});`],
+    ['res.cookie', (body: string) => `res.cookie('session', token, ${body});`, 'res.cookie'],
+    ['reply.cookie', (body: string) => `reply.cookie('session', token, ${body});`, 'reply.cookie'],
+    ['cookies().set', (body: string) => `cookies().set('session', token, ${body});`, 'next/headers'],
     ['(await cookies()).set', (body: string) =>
-      `import { cookies } from 'next/headers';\n(await cookies()).set('session', token, ${body});`],
+      `import { cookies } from 'next/headers';\n(await cookies()).set('session', token, ${body});`,
+      'next/headers'],
     ['const store = await cookies(); store.set', (body: string) =>
       `import { cookies } from 'next/headers';\n` +
-      `const store = await cookies();\nstore.set('session', token, ${body});`],
-    ['cookieStore.set', (body: string) => `cookieStore.set('session', token, ${body});`],
-    ['res.cookies.set', (body: string) => `res.cookies.set('session', token, ${body});`],
-    ['response.cookies.set', (body: string) => `response.cookies.set('session', token, ${body});`],
-    ['setCookie', (body: string) => `setCookie('session', token, ${body});`],
-  ] as const)('%s(...)', (_name, build) => {
+      `const store = await cookies();\nstore.set('session', token, ${body});`,
+      'next/headers'],
+    ['cookieStore.set', (body: string) => `cookieStore.set('session', token, ${body});`,
+      'cookieStore.set'],
+    ['res.cookies.set', (body: string) => `res.cookies.set('session', token, ${body});`,
+      'res.cookies.set'],
+    ['response.cookies.set', (body: string) => `response.cookies.set('session', token, ${body});`,
+      'response.cookies.set'],
+    // Deliberately NOT an idiom. `setCookie` is a bare helper name shared by `cookies-next`,
+    // `hono/cookie`, `nookies` and any number of hand-written wrappers; naming it as the
+    // project's cookie API would claim to know which one, and `cookieApi` is the field a
+    // knowledge document selects safe code on. The rule can still flag the call — flagging
+    // does not require knowing the library — so the two answers legitimately differ here,
+    // and that is what this row records.
+    ['setCookie', (body: string) => `setCookie('session', token, ${body});`, undefined],
+  ] as const)('%s(...)', (_name, build, expectedIdiom) => {
     it('does not flag when all three flags are present', () => {
       const f = run([{ path: 'src/auth.ts', source:
         build("{ httpOnly: true, secure: true, sameSite: 'lax' }") }],
@@ -143,6 +163,13 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
         build('{ maxAge: 3600 }') }],
         'config/cookie-missing-secure-httponly-samesite');
       expect(f).toHaveLength(1);
+    });
+
+    it('is a spelling the idiom detector classifies the same way', () => {
+      const source = build("{ httpOnly: true, secure: true, sameSite: 'lax' }");
+      const idiom = detectIdiom([{ path: 'src/auth.ts', source }],
+        { root: '/r', kinds: ['web'], framework: [] });
+      expect(idiom.cookieApi).toBe(expectedIdiom);
     });
   });
 
@@ -477,6 +504,104 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     const header = f.find((x) => x.evidence[0].excerpt.includes('setHeader'))!;
     expect(header.confidence).toBe('firm');
     expect(header.evidence[0].note).toBe('Missing flags: httpOnly, secure, sameSite.');
+  });
+
+  // ── fix round 2, item 1: the allowance must not reach a header site ──
+  // Fix round 1 put `ENVIRONMENT_GATED_PRODUCTION` inside `satisfied`, and `satisfied` is
+  // tested at header sites — so a neighbouring env-gated `secure` began silencing a flagless
+  // raw `Set-Cookie` that WAS reported before. That round then claimed in three places to
+  // have left the bleed untouched. It had widened it. The allowance now lives in a separate
+  // field the header branch never reaches.
+  it('does not let a neighbouring env-gated secure satisfy a raw Set-Cookie site', () => {
+    const f = run([{ path: 'src/auth.ts', source:
+      "res.setHeader('Set-Cookie', 'session=abc; Path=/');\n" +
+      'const cookieDefaults = { httpOnly: true, ' +
+      "secure: process.env.NODE_ENV === 'production', sameSite: 'lax' };" }],
+      'config/cookie-missing-secure-httponly-samesite');
+    const header = f.find((x) => x.evidence[0].excerpt.includes('setHeader'))!;
+    expect(header.confidence).toBe('firm');
+    // `httpOnly` and `sameSite` still bleed in from the object below — that is the
+    // pre-existing behaviour pinned in the test after this one. `secure` must not join them.
+    expect(header.evidence[0].note).toBe('Missing flags: secure.');
+  });
+
+  it('still reads the env-gated form as satisfied at an ordinary object site', () => {
+    // The other half: moving the allowance out of `satisfied` must not have moved it out of
+    // the case it exists for.
+    expect(run([{ path: 'src/auth.ts', source:
+      "res.cookie('session', token, { httpOnly: true, " +
+      "secure: process.env.NODE_ENV === 'production', sameSite: 'lax' });" }],
+      'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
+  });
+
+  // ── fix round 2, item 2: what the binding disclosure actually has to cover ──
+  // Both halves of the two-step match are text tests over the raw file. These three fire,
+  // all of them `high`/`firm`, and none of them is "a real binding in another function" —
+  // which is all the round-1 wording described. They are pinned as the disclosed behaviour,
+  // so the `limitations` text and the code stay answerable to the same facts.
+  const findsIt = (source: string) =>
+    run([{ path: 'src/a.ts', source }], 'config/cookie-missing-secure-httponly-samesite');
+
+  it('fires when the only next/headers reference is our own block inside a string', () => {
+    // A project that keeps the recommended snippet in a template, a fixture, a codegen
+    // string or a prompt. There is no cookie binding anywhere in this file.
+    const source = [
+      'export const EXAMPLE = `',
+      "import { cookies } from 'next/headers';",
+      'const store = await cookies();',
+      "store.set('session', id, { httpOnly: true });",
+      '`;',
+      'const store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source).length).toBeGreaterThan(0);
+  });
+
+  it('fires on a commented-out binding above an unrelated Map', () => {
+    const source = [
+      "// import { cookies } from 'next/headers';",
+      '// const store = await cookies();',
+      'const store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    const f = findsIt(source);
+    expect(f).toHaveLength(1);
+    expect(f[0]!.severity).toBe('high');
+    expect(f[0]!.confidence).toBe('firm');
+  });
+
+  it('fires after the binding is reassigned in the same function', () => {
+    const source = [
+      "import { cookies } from 'next/headers';",
+      'let store: any = await cookies();',
+      'store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  it('fires when next/headers supplies a different symbol entirely', () => {
+    const source = [
+      "import { headers } from 'next/headers';",
+      "import { cookies } from './my-own-lib';",
+      'const store = await cookies();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  it('says all four of those things in its limitations, in a user’s terms', () => {
+    const [finding] = findsIt("res.cookie('session', token);");
+    const limits = finding!.limitations!.join(' ');
+    // The mechanism, not a paraphrase of the happy path.
+    expect(limits).toContain('matched as TEXT');
+    expect(limits).toContain('COMMENT');
+    expect(limits).toContain('template literal');
+    expect(limits).toContain('the safe block this tool itself hands out');
+    expect(limits).toContain("import { headers } from 'next/headers'");
+    expect(limits).toContain('after a reassignment');
+    // And the sentence that lets a user place themselves in it.
+    expect(limits).toContain('if a finding points at a `.set(...)` call that has nothing to do with cookies');
   });
 
   // ── a pre-existing bleed this round did NOT fix, pinned so it cannot drift ──

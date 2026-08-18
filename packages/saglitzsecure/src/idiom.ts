@@ -70,6 +70,15 @@ const COOKIE_API_SPELLINGS: ReadonlyArray<readonly [spelling: string, api: strin
   ['res.cookie', 'res.cookie'],
   ['reply.cookie', 'reply.cookie'],
   ['cookies().set', 'next/headers'],
+  // The awaited-chained form the Next.js reference page documents by name. It is in the
+  // RULE's write-site table, so a row here is not optional: a spelling the rule reports and
+  // the detector cannot see produces a finding with no idiom behind it, and the plan falls
+  // back to the whole knowledge section. Nothing is WRONG in that outcome — the honesty
+  // machinery says the code is generic — but it is exactly the rule/detector asymmetry this
+  // pair of modules was unified to remove, reappearing one spelling at a time.
+  // `rules-config.test.ts` now asserts the expected `cookieApi` for every write spelling the
+  // rule matches, so a new one has to be classified deliberately rather than forgotten.
+  ['(await cookies()).set', 'next/headers'],
   ['cookieStore.set', 'cookieStore.set'],
   ['res.cookies.set', 'res.cookies.set'],
   ['response.cookies.set', 'response.cookies.set'],
