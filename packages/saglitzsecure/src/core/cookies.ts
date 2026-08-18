@@ -59,34 +59,63 @@
 //
 // Those four make the tool say something about code that is not cookie code. They cannot
 // make it go quiet. But the IMPORT TEST can, and that is a separate class which has to be
-// stated separately rather than folded into a reassuring sentence: the specifier has to sit
-// in import position on the same run of text, so three genuine spellings are not seen —
-// a webpack magic comment inside the call (`import(/* webpackChunkName: "h" */
-// 'next/headers')`), a comment between `from` and the specifier, and an indirection such as
-// `createRequire(import.meta.url)('next/headers')`. Twelve of fifteen spellings tested are
-// seen; those three are silent, and they are disclosed in the rule's `limitations`.
+// stated separately rather than folded into a reassuring sentence: the specifier has to
+// follow the keyword with nothing but whitespace and comments in between. Fourteen of the
+// fifteen spellings tested are seen. The one that is not is an indirection through a
+// variable — `const req = createRequire(import.meta.url); req('next/headers')` — where the
+// keyword is not adjacent to the specifier at all, and recognising it means tracking what
+// `req` was bound to. That is disclosed in the rule's `limitations`, not guessed at.
 //
+
+/**
+ * A block comment, in the unrolled form (`/*`, then alternating runs that can each only be
+ * entered one way). The naive spellings — `/\*.*?\*\/`, or `(?:[^*]|\*(?!\/))*` — both give
+ * the engine two ways to consume a `*`, which is quadratic on a comment full of them. This
+ * one is deterministic at every position: 200 000 `*` characters measure 0.94 ms.
+ */
+const BLOCK_COMMENT = String.raw`/\*[^*]*\*+(?:[^/*][^*]*\*+)*/`;
+
+/**
+ * What may legally separate the pieces of an import statement: whitespace, a line comment, a
+ * block comment, any number of them in any order.
+ *
+ * The three alternatives cannot overlap — `\s` matches one whitespace character, and both
+ * comments begin with `/`, which is not whitespace, and are told apart by their second
+ * character. So each position has exactly one candidate and the loop cannot backtrack. That
+ * property is the whole design constraint here: the previous version of this regex was
+ * quadratic (below), and this addition must not trade that back.
+ */
+const IMPORT_GAP = `(?:\\s|//[^\\n]*|${BLOCK_COMMENT})*`;
 
 /**
  * The module specifier in the position that makes it an IMPORT rather than a mention:
  * `from 'next/headers'`, a bare `import 'next/headers'`, `require('next/headers')`,
- * `import('next/headers')`.
+ * `import('next/headers')` — with comments tolerated anywhere a comment is legal, which is
+ * what makes the ordinary Next.js/webpack spelling visible: a dynamic `import(...)` whose
+ * argument is preceded by a `webpackChunkName` magic comment. (That spelling is written out
+ * in full in the test fixtures, where it can be quoted without closing this comment.)
  *
  * Requiring the keyword and not merely the quotes keeps prose and path fragments out. It
  * does NOT distinguish an import from a copy of one written inside a string — that needs to
  * know where literals begin and end, which is exactly the machinery this file no longer has.
+ * Tolerating a comment does not loosen that: `IMPORT_GAP` matches only whitespace and
+ * comments, so nothing else can be skipped over to reach the specifier, and a quoted
+ * `'next/headers'` with no keyword in front of it stays invisible.
  *
- * The parenthesis group is `(?:\(\s*)?` and NOT `\(?\s*`, and the difference is not style.
- * With an optional `\(` sitting between two `\s*`, a run of whitespace can be split between
- * them in O(n) ways, so a non-matching whitespace run costs O(n²): 4 000 characters took
- * 26.8 ms, 16 000 took 428 ms, 64 000 took 6.7 s. `blankLineComments` MANUFACTURES exactly
- * that input — a block of `//` lines becomes one contiguous whitespace run — so the same
- * 63 KB file cost 0.0 ms unblanked and 6.8 s blanked. `runRules` has no timeout, so that is
- * a hang with no diagnostic at all, which is worse than the `RangeError` this file's history
- * is otherwise about: at least that one reported itself. The form below accepts exactly the
- * same language with no ambiguity, and measures 0.2 ms at 64 000 characters.
+ * The parenthesis group is `(?:\(GAP)?` and NOT `\(?GAP`, and the difference is not style.
+ * With an optional `\(` sitting between two gaps, a run of whitespace can be split between
+ * them in O(n) ways, so a non-matching run cost O(n²): 4 000 characters took 26.8 ms, 16 000
+ * took 428 ms, 64 000 took 6.7 s. `blankLineComments` MANUFACTURES exactly that input — a
+ * block of `//` lines becomes one contiguous whitespace run — so the same 63 KB file cost
+ * 0.0 ms unblanked and 6.8 s blanked. `runRules` has no timeout, so that was a hang with no
+ * diagnostic at all, worse than the `RangeError` this file's history is otherwise about: at
+ * least that one reported itself. The form below is linear on every adversarial input tried:
+ * 200 000 characters of whitespace, of one comment, of `*` characters, of `/*` pairs, of
+ * 20 000 separate comments, and of an unterminated comment, all under 1.4 ms.
  */
-const NEXT_HEADERS_IMPORT = /(?:\bfrom|\bimport|\brequire)\s*(?:\(\s*)?['"]next\/headers['"]/;
+const NEXT_HEADERS_IMPORT = new RegExp(
+  `(?:\\bfrom|\\bimport|\\brequire)${IMPORT_GAP}(?:\\(${IMPORT_GAP})?['"]next/headers['"]`,
+);
 
 /** A line whose first characters, after any spaces or tabs, are `//`. Nothing else counts. */
 const WHOLE_LINE_COMMENT = /^[ \t]*\/\//;

@@ -140,20 +140,28 @@
   than before, and it is deliberate: the alternative is a two-step finding on any file that
   mentions the module in a list, a comment or a piece of prose.
 
-  It is also, for the same reason, the one way this rule can go quiet on real code. Three
-  genuine import spellings are not recognised, because the specifier does not follow the
-  keyword on one uninterrupted run of text:
+  Comments are tolerated wherever a comment is legal, so the ordinary Next.js/webpack dynamic
+  import is recognised:
 
   ```js
   const { cookies } = await import(/* webpackChunkName: "h" */ 'next/headers');
   import { cookies } from // the module
     'next/headers';
-  const { cookies } = createRequire(import.meta.url)('next/headers');
   ```
 
-  Twelve of fifteen spellings tested are recognised; those three are in the finding's
-  `limitations`. Every other cookie spelling — `res.cookie`, `cookies().set`, `cookieStore.set`
-  and the rest — does not go through this test and is unaffected.
+  It is also, for the same reason, the one way this rule can go quiet on real code. **Fourteen
+  of fifteen import spellings tested are recognised.** The one that is not is an indirection
+  through a variable, where the keyword is nowhere near the specifier:
+
+  ```js
+  const req = createRequire(import.meta.url);
+  const { cookies } = req('next/headers');
+  ```
+
+  Recognising that would mean tracking what `req` was bound to. It is named in the finding's
+  `limitations` rather than guessed at. Every other cookie spelling — `res.cookie`,
+  `cookies().set`, `cookieStore.set` and the rest — does not go through this test and is
+  unaffected.
 
 - **The `cookieApi` idiom value `cookies().set` is now `next/headers`.** The field is shown to
   you (`change.idiom` says "cookie idiom: …", `change.snippetSelectedFor` names the value), and

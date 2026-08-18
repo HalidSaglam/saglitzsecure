@@ -45,6 +45,30 @@ already exists in the registry, and the collision surfaces only when `npm publis
 npm view saglitzsecure versions --json
 ```
 
+### 1b. Grep the release notes for every mechanism this release replaced
+
+For each mechanism you removed, renamed or rewrote in this cycle, grep `CHANGELOG.md` — and the
+`limitations` strings in `src/core/rules/` — for its NAME before you tag, not after.
+
+```bash
+# one line per replaced mechanism; the name it USED to have, not the new one
+grep -rn "blankCommentsAndLiterals\|600-character lookahead\|cookies().set" CHANGELOG.md packages/saglitzsecure/src
+```
+
+This is a checklist step rather than a habit because the same slip has now cost four separate
+rounds of review in this repository, always in the same shape: a mechanism gets replaced, and a
+sentence describing the OLD one survives somewhere that ships. It has caught, so far —
+
+- an unreleased section describing a header window that had already been narrowed, and a test
+  that had already been deleted, under the same heading as the change that did both;
+- a "two things must hold: the file *references* `next/headers`" bullet, three lines from
+  another bullet in the same section calling it "the import test";
+- a `sectionOf` call site left pointing at a heading that had been renamed;
+- an npm package description still advertising a second package that had been retired.
+
+None of those was caught by `tsc`, by the test suite, or by preflight. Prose about a mechanism
+has no compiler, so it needs a step.
+
 ### 2. Run preflight by hand
 
 ```bash

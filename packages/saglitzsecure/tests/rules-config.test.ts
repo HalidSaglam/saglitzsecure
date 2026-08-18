@@ -805,7 +805,11 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     // being contradicted by the bullet after it.
     expect(limits).toContain('neither of them can make it stay quiet');
     expect(limits).toContain('The import test CAN make it stay quiet');
+    // The disclosure shrank with the silence class: it must no longer name a spelling that
+    // now works, and must still name the one that does not.
     expect(limits).toContain('createRequire');
+    expect(limits).toContain('Fourteen of fifteen');
+    expect(limits).not.toContain('webpackChunkName');
   });
 
   // ── fix round 6: the import test is a silence source, and it is disclosed as one ──
@@ -815,42 +819,69 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
   // decide about them deliberately.
   const TWO_STEP = "\nconst store = await cookies();\nstore.set('session', id, { httpOnly: true });";
 
-  it('recognises the ordinary import spellings', () => {
+  it('recognises the ordinary import spellings, comments included', () => {
     for (const head of [
       "import { cookies } from 'next/headers';",
       'import { cookies } from "next/headers";',
+      "import 'next/headers';",
       "import {\n  cookies,\n} from 'next/headers';",
+      "import x, { cookies } from 'next/headers';",
       "const { cookies } = require('next/headers');",
       "const { cookies } = await import('next/headers');",
       "const { cookies } = await import(\n  'next/headers'\n);",
       "export { cookies } from 'next/headers';",
+      "import type { X } from 'next/headers';\nimport { cookies } from 'next/headers';",
       "import * as h from 'next/headers';\nconst cookies = h.cookies;",
+      // ── fix round 7: a comment where a comment is legal ──
+      // The webpack magic comment is ordinary Next.js code, and 0.5.0's headline is that we
+      // finally see the Next.js form; skipping it undercut the release's own claim.
+      "const { cookies } = await import(/* webpackChunkName: \"h\" */ 'next/headers');",
+      "import { cookies } from /* the module */ 'next/headers';",
+      "import { cookies } from // the module\n  'next/headers';",
     ]) {
       expect(findsIt(head + TWO_STEP), head).toHaveLength(1);
     }
   });
 
-  it('does not recognise three genuine spellings, and says so', () => {
-    for (const head of [
-      "const { cookies } = await import(/* webpackChunkName: \"h\" */ 'next/headers');",
-      "import { cookies } from // the module\n  'next/headers';",
-      "const req = createRequire(import.meta.url);\nconst { cookies } = req('next/headers');",
-    ]) {
-      expect(findsIt(head + TWO_STEP), head).toHaveLength(0);
-    }
+  it('still does not recognise an indirection through a variable, and says so', () => {
+    // The one remaining miss of the fifteen. The keyword is nowhere near the specifier, so
+    // recognising it means tracking what `req` was bound to — its own machinery, not an
+    // alternation. Left disclosed.
+    const head = "const req = createRequire(import.meta.url);\nconst { cookies } = req('next/headers');";
+    expect(findsIt(head + TWO_STEP)).toHaveLength(0);
   });
 
-  it('matches the import gate in linear time on a long whitespace run', () => {
-    // `blankLineComments` turns a block of `//` lines into one contiguous whitespace run, and
-    // the gate used to split it between two `\s*` in O(n) ways: this input cost 6.8 seconds,
-    // with no `runRules` timeout to report it. A hang, not a diagnosed failure.
-    const comments = Array.from({ length: 1200 },
-      (_, i) => `// commentary line ${i} explaining something at some length`).join('\n');
-    const source = `import\n${comments}\nconst x = 1;`;
-    expect(source.length).toBeGreaterThan(50_000);
-    const started = Date.now();
-    expect(findsIt(source)).toHaveLength(0);
-    expect(Date.now() - started).toBeLessThan(500);
+  it('does not let a comment loosen what counts as an import', () => {
+    // Tolerating a comment must not tolerate anything else between the keyword and the
+    // specifier — the gate's narrowing is what makes it a gate. This is the CHANGELOG's own
+    // proof case for the narrowing, and it stays silent.
+    expect(findsIt(`const APIS = ['res.cookie', 'next/headers'];${TWO_STEP}`)).toHaveLength(0);
+    expect(findsIt(`import x from './a'; const s = 'next/headers';${TWO_STEP}`)).toHaveLength(0);
+  });
+
+  it('matches the import gate in linear time on every adversarial gap', () => {
+    // The gate is applied to BLANKED source, and `blankLineComments` turns a block of `//`
+    // lines into one contiguous whitespace run. Splitting that between two `\s*` in O(n) ways
+    // cost 6.8 seconds with no `runRules` timeout to report it — a hang, not a diagnosed
+    // failure. The comment alternatives added in round 7 must not trade that back, so each
+    // shape a comment can take is measured here rather than argued about.
+    const cases: Array<[string, string]> = [
+      ['whitespace run', `import${' '.repeat(200_000)}x`],
+      ['one long comment', `import/*${'a'.repeat(200_000)}*/x`],
+      ['comment of stars', `import/*${'*'.repeat(200_000)}*/x`],
+      ['comment of slash-star pairs', `import/*${'*/'.repeat(100_000).slice(0, -2)}**/x`],
+      ['many separate comments', `import${'/*c*/ '.repeat(20_000)}x`],
+      ['unterminated comment', `import/*${'a'.repeat(200_000)}`],
+      ['many line comments', `import${'// c\n'.repeat(40_000)}x`],
+      ['blanked comment block', `import\n${Array.from({ length: 1200 },
+        (_, i) => `// commentary line ${i} explaining something at some length`).join('\n')}\nconst x = 1;`],
+    ];
+    for (const [label, source] of cases) {
+      expect(source.length, label).toBeGreaterThan(50_000);
+      const started = Date.now();
+      expect(findsIt(source), label).toHaveLength(0);
+      expect(Date.now() - started, label).toBeLessThan(500);
+    }
   });
 
   // ── fix round 2: the cookie's VALUE must never be mistaken for its NAME ──
