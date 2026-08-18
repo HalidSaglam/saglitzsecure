@@ -2,28 +2,6 @@
 
 ## Unreleased
 
-### The literal scanner no longer goes blind on an apostrophe
-
-- **One `'` in a JSX sentence could stop the Next.js cookie detection for the whole file.**
-  Comments and literal contents are blanked before the two-step form is looked for, and when a
-  quote found no partner the scanner blanked *everything after it* and stopped. So
-  `<p>You're signed out.</p>` above a route handler erased the `const store = await cookies()`
-  below it, and the finding vanished. An unpaired quote or backtick is now treated as ordinary
-  text and scanning continues — which is the behaviour from before blanking existed, and the
-  only direction that cannot lose a finding without limit.
-
-  Two more paths reached the same failure and are closed with it. A `/` opening a regular
-  expression after a keyword — `return /['"]/;`, `typeof /a'b/` — was read as a division,
-  because the previous-token test looked at a single character and the `n` of `return` is
-  indistinguishable from the `n` of a variable. And `${...}` inside a template literal is now
-  tracked with a depth counter, so nested templates pair correctly; without it, one level of
-  nesting was enough to defeat the embedded-snippet fix below.
-
-- **`limitations` now states which way each imprecision fails.** It advertised only what
-  blanking bought. It now also says that a file whose quotes or backticks cannot be paired may
-  not be searched for the two-step form at all — a lost finding rather than an invented one,
-  and the other cookie spellings are unaffected either way.
-
 ### A raw `Set-Cookie` is judged by its own string, and a binding by its own code
 
 - **A flagless session cookie no longer scans clean because of the code next to it.** A
@@ -50,21 +28,26 @@
   since 0.1 and the header path never did: it truncated at 600 characters and judged the
   truncation.
 
-- **A commented-out or quoted cookie binding is no longer read as code.** Comments and the
-  contents of strings and template literals are blanked before the `next/headers` import and
-  the `const store = await cookies()` binding are looked for. The case that motivated it: a
-  project storing **this tool's own recommended block** in a template string, beside an
-  unrelated `Map` called `store`, was reported at `high` on `store.set(key, value)` — a false
-  positive manufactured by the tool's own output. It now reports nothing.
+- **A commented-out cookie binding is no longer read as code.** A leftover
+  `// const store = await cookies();` above an unrelated `Map` called `store` used to produce
+  a `high` finding on the `Map`. Lines whose first characters are `//` are now ignored when
+  the two-step form is looked for.
 
-  The transformation is a scanner, not a parser: it decides only where a comment or a literal
-  begins and ends, it preserves length so every position still lines up, and it keeps import
-  specifiers readable so real imports are still seen.
+  That rule is the whole of it, deliberately. It is line-local: it cannot look past the line
+  it is on and has no state that crosses a newline. A `//` that *follows* code on the same
+  line is **not** ignored, because telling that apart from a `//` inside a string
+  (`'https://example.com'`) means knowing where strings begin and end — and a scanner that
+  tries to know that is a scanner that can be made to go quiet. This one cannot.
 
-- **Still disclosed, because they are live code:** a binding reassigned to something else
-  (`let store = await cookies(); store = new Map();`), a different `store` in another
-  function, and `import { headers } from 'next/headers'` beside a `cookies` from your own
-  library. Separating those needs scope analysis, not text.
+- **What it still cannot tell apart, all of it in the finding's `limitations`:** an example of
+  the two-step form written inside a string, a template literal, a block comment or a trailing
+  `//` comment is read as though it were code — so a file that stores the recommended block as
+  data is a candidate for this finding. Neither is block scope modelled (a rebound `store`
+  still counts), nor which symbol came from the module (`import { headers } from
+  'next/headers'` beside your own `cookies` satisfies the import test).
+
+  Every one of those can make the rule say something about code that is not cookie code. None
+  of them can make it stay quiet about code that is, which is the direction that matters.
 
 ### A cookie flag has three states, and the scanner no longer flags its own advice
 

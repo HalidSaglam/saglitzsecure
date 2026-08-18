@@ -603,40 +603,19 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
       'config/cookie-missing-secure-httponly-samesite')).toHaveLength(0);
   });
 
-  // ── fix round 3: the binding is read from CODE, not from text ──
-  // The four reproductions round 2 could only disclose. Two of them are fixed here, by
-  // blanking comments and literal contents before the module gate and the binding match run
-  // — a length-preserving scanner, not a parser. Two remain, and remain disclosed: they are
-  // live code, and separating them needs scope analysis.
+  // ── fix round 5: whole-line `//` comments, and nothing else ──
+  // This file briefly carried a real lexer so that an embedded copy of the recommended block
+  // could not be read as code. Four rewrites, and each closed one silent-loss class and
+  // opened another — ending with a stack overflow on a VALID nested template that threw out
+  // of the detector and cost every cookie finding in the whole scan. The rule is now
+  // line-local: it cannot desync, recurse, or look past the line it is on.
+  //
+  // What that costs is recorded here as behaviour, not left as an assumption.
   const findsIt = (source: string) =>
     run([{ path: 'src/a.ts', source }], 'config/cookie-missing-secure-httponly-samesite');
 
-  it('is not fooled by our own recommended block stored in a template literal', () => {
-    // The one that mattered most: a project keeping the snippet this very rule hands out, in
-    // a template, a fixture, a codegen string or a prompt. There is no binding in this file.
-    const source = [
-      'export const EXAMPLE = `',
-      "import { cookies } from 'next/headers';",
-      'const store = await cookies();',
-      "store.set('session', id, { httpOnly: true });",
-      '`;',
-      'const store = new Map();',
-      "store.set('session', token);",
-    ].join('\n');
-    expect(findsIt(source)).toHaveLength(0);
-  });
-
-  it('is not fooled by the same block in an ordinary quoted string', () => {
-    const source = [
-      'export const EXAMPLE =',
-      '  "import { cookies } from \'next/headers\'; const store = await cookies();";',
-      'const store = new Map();',
-      "store.set('session', token);",
-    ].join('\n');
-    expect(findsIt(source)).toHaveLength(0);
-  });
-
-  it('is not fooled by a commented-out binding above an unrelated Map', () => {
+  it('does not read a commented-out binding as code', () => {
+    // The case that actually occurs, and the only one the rule is asked to handle.
     const source = [
       "// import { cookies } from 'next/headers';",
       '// const store = await cookies();',
@@ -646,7 +625,56 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     expect(findsIt(source)).toHaveLength(0);
   });
 
-  it('is not fooled by a block comment either', () => {
+  it('ignores an indented commented-out binding too', () => {
+    const source = [
+      'function old() {',
+      "  // import { cookies } from 'next/headers';",
+      '  // const store = await cookies();',
+      '}',
+      'const store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(0);
+  });
+
+  it('deliberately does NOT blank a `//` that follows code on the same line', () => {
+    // Narrowing recorded rather than assumed. Deciding whether this `//` opens a comment or
+    // sits inside a string needs to know where literals begin and end — the machinery whose
+    // absence is the point. So it is read as code, which can only ever ADD a finding.
+    const source = [
+      "const url = 'https://example.com'; // import { cookies } from 'next/headers';",
+      'const x = 1; // const store = await cookies();',
+      'const store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  // ── back to disclosed: an example stored as DATA reads as code ──
+  // These three were briefly fixed by the lexer and are disclosed again. They are pinned as
+  // behaviour so the `limitations` text and the code stay answerable to the same facts.
+  it('reads our own recommended block stored in a template literal as code', () => {
+    const source = [
+      'export const EXAMPLE = `',
+      "import { cookies } from 'next/headers';",
+      'const store = await cookies();',
+      '`;',
+      'const store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  it('reads the same block in a quoted string as code', () => {
+    const source = [
+      "export const E = \"import { cookies } from 'next/headers'; const store = await cookies();\";",
+      'const store = new Map();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  it('reads a block comment as code', () => {
     const source = [
       '/*',
       " import { cookies } from 'next/headers';",
@@ -655,81 +683,29 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
       'const store = new Map();',
       "store.set('session', token);",
     ].join('\n');
-    expect(findsIt(source)).toHaveLength(0);
-  });
-
-  it('still sees a real import and a real binding, blanking notwithstanding', () => {
-    // The half that must not break: an import specifier IS a string literal, so blanking it
-    // wholesale would have killed the detection this round exists to protect.
-    const source = [
-      "import { cookies } from 'next/headers';",
-      "const label = 'a string with a quote: it\\'s fine';",
-      'const re = /[^\'"]+/g;',
-      'const store = await cookies();',
-      "store.set('session', token);",
-    ].join('\n');
     expect(findsIt(source)).toHaveLength(1);
   });
 
-  it('still sees a real binding under a require', () => {
-    const source = [
-      "const { cookies } = require('next/headers');",
-      'const store = await cookies();',
-      "store.set('session', token);",
-    ].join('\n');
-    expect(findsIt(source)).toHaveLength(1);
-  });
-
-  it('is not fooled by an embedded block one template level deeper', () => {
-    // Blanking without a `${...}` depth counter paired the wrong backticks, so ONE level of
-    // nesting put the embedded example back in play — the round-3 fix, silently defeated.
-    const source = [
-      'export const E = `wrap ${ `',
-      "import { cookies } from 'next/headers';",
-      'const store = await cookies();',
-      '` } end`;',
-      'const store = new Map();',
-      "store.set('session', token);",
-    ].join('\n');
-    expect(findsIt(source)).toHaveLength(0);
-  });
-
-  // ── fix round 4: blanking must never cost a finding it was not asked to cost ──
-  // The scanner used to blank the REST OF THE FILE when a quote found no partner. Three
-  // reachable triggers erased real bindings below them. The rule now treats an unpaired
-  // quote as ordinary text and carries on, which can leave a literal unblanked — the
-  // behaviour before blanking existed — but cannot lose a binding without limit.
+  // ── the inputs that used to break the scanner ──
+  // Every one of these was a silent loss under some version of the lexer. None of them can be
+  // now, because there is no lexer: they are ordinary text to a line-oriented rule. Kept as
+  // regression fixtures precisely so a future "improvement" has to face them.
   it('sees a binding below an apostrophe in JSX text', () => {
-    // The single most common English UI string in a Next.js app.
     const source = [
       "import { cookies } from 'next/headers';",
       "export function Banner() { return <p>You're signed out. Sign in to continue.</p>; }",
-      'export async function login(id: string) {',
-      '  const store = await cookies();',
-      "  store.set('session', id, { httpOnly: true });",
-      '}',
-    ].join('\n');
-    expect(findsIt(source)).toHaveLength(1);
-  });
-
-  it('sees a binding below a regex returned from a function', () => {
-    // `return /['"]/;` — the previous-token test saw only the `n` of `return` and called the
-    // `/` a division, leaving two unpaired quotes behind.
-    const source = [
-      "import { cookies } from 'next/headers';",
-      "function quoted() { return /['\"]/; }",
       'const store = await cookies();',
       "store.set('session', id, { httpOnly: true });",
     ].join('\n');
     expect(findsIt(source)).toHaveLength(1);
   });
 
-  it('sees a binding below the other keyword-then-regex forms', () => {
+  it('sees a binding below keyword-then-regex forms', () => {
     for (const line of [
+      "function quoted() { return /['\"]/; }",
       "const t = typeof /a'b/;",
-      "const found = 'x' in /a'b/;",
-      "const r = new RegExp(String(/a'b/));",
-      "void /a'b/;",
+      "if (flag) /a'b/.test(s);",
+      'const y = /\\byarn\\//.test(ua);',
     ]) {
       const source = [
         "import { cookies } from 'next/headers';",
@@ -741,15 +717,51 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     }
   });
 
-  it('sees a binding below a regex after a closing parenthesis', () => {
-    // `)` is still read as division — the heuristic is not extended to it — so this survives
-    // only because an unpaired quote is now recovered from rather than fatal. That is the
-    // point of the fail-safe: it makes the remaining imprecision survivable.
+  it('sees a binding below an unterminated block-comment opener in JSX text', () => {
+    // `<p>Use the glob /* to match all files.</p>` — valid TSX, no author-written comment.
+    // The lexer erased up to the end of the file from here.
     const source = [
       "import { cookies } from 'next/headers';",
-      "if (flag) /a'b/.test(s);",
+      'export const H = <p>Use the glob /* to match all files.</p>;',
       'const store = await cookies();',
       "store.set('session', id, { httpOnly: true });",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  it('handles a deeply nested template literal without recursing, quickly', () => {
+    // A VALID template. At 6,000 levels the recursive scanner threw `RangeError`, which
+    // escaped `cookieStoreBindings`, took the whole rule down, and cost every cookie finding
+    // in every file of the scan — the Express `res.cookie` path included.
+    const nested = '`a' + '${`b'.repeat(20000) + '${x}' + '`}'.repeat(20000) + 'c`';
+    const source = [
+      "import { cookies } from 'next/headers';",
+      `const t = ${nested};`,
+      'const store = await cookies();',
+      "store.set('session', id, { httpOnly: true });",
+    ].join('\n');
+    expect(source.length).toBeGreaterThan(100_000);
+    const started = Date.now();
+    expect(findsIt(source)).toHaveLength(1);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('still sees a real import and a real binding beside quotes and regexes', () => {
+    const source = [
+      "import { cookies } from 'next/headers';",
+      "const label = 'a string with a quote: it\\'s fine';",
+      "const re = /[^'\"]+/g;",
+      'const store = await cookies();',
+      "store.set('session', token);",
+    ].join('\n');
+    expect(findsIt(source)).toHaveLength(1);
+  });
+
+  it('still sees a real binding under a require', () => {
+    const source = [
+      "const { cookies } = require('next/headers');",
+      'const store = await cookies();',
+      "store.set('session', token);",
     ].join('\n');
     expect(findsIt(source)).toHaveLength(1);
   });
@@ -778,11 +790,12 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
   it('says what it can and cannot see in its limitations, in a user’s terms', () => {
     const [finding] = findsIt("res.cookie('session', token);");
     const limits = finding!.limitations!.join(' ');
-    // What blanking bought, stated as a capability rather than left implicit.
-    expect(limits).toContain('comments and the contents of strings');
-    // The direction blanking fails in, which the text used to leave out entirely.
-    expect(limits).toContain('cannot be paired');
-    // The two that remain.
+    // The one thing that IS handled, and the boundary of it.
+    expect(limits).toContain('a line whose first characters are `//` is ignored');
+    expect(limits).toContain('FOLLOWS code on the same line');
+    // The examples-stored-as-data case, named as the tool's own snippet.
+    expect(limits).toContain('the safe block this tool itself hands out');
+    // The two that are live code.
     expect(limits).toContain('reassigned');
     expect(limits).toContain("import { headers } from 'next/headers'");
     // And the sentence that lets a user place themselves in it.
