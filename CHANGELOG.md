@@ -140,28 +140,36 @@
   than before, and it is deliberate: the alternative is a two-step finding on any file that
   mentions the module in a list, a comment or a piece of prose.
 
-  Comments are tolerated wherever a comment is legal, so the ordinary Next.js/webpack dynamic
+  A `/* … */` comment between the pieces is tolerated, so the ordinary Next.js/webpack dynamic
   import is recognised:
 
   ```js
   const { cookies } = await import(/* webpackChunkName: "h" */ 'next/headers');
-  import { cookies } from // the module
-    'next/headers';
+  import { cookies } from /* the module */ 'next/headers';
   ```
 
-  It is also, for the same reason, the one way this rule can go quiet on real code. **Fourteen
-  of fifteen import spellings tested are recognised.** The one that is not is an indirection
-  through a variable, where the keyword is nowhere near the specifier:
+  It is also, for the same reason, the one way this rule can go quiet on real code.
+  **Thirteen of fifteen import spellings tested are recognised.** The two that are not:
 
   ```js
+  // a line comment between the keyword and the specifier
+  import { cookies } from // the module
+    'next/headers';
+
+  // an indirection through a variable
   const req = createRequire(import.meta.url);
   const { cookies } = req('next/headers');
   ```
 
-  Recognising that would mean tracking what `req` was bound to. It is named in the finding's
-  `limitations` rather than guessed at. Every other cookie spelling — `res.cookie`,
-  `cookies().set`, `cookieStore.set` and the rest — does not go through this test and is
-  unaffected.
+  The first is deliberate rather than merely unimplemented. Tolerating a line comment there
+  needs a pattern whose end can move, and that made this check **exponential** — about 3× per
+  comment line, reaching 19 seconds on a 530-byte file whose comment lines end in two spaces.
+  A scan would simply never return. The spelling is exotic and the construct is not safe, so
+  the construct is gone. The second would mean tracking what `req` was bound to.
+
+  Both are named in the finding's `limitations` rather than guessed at. Every other cookie
+  spelling — `res.cookie`, `cookies().set`, `cookieStore.set` and the rest — does not go
+  through this test and is unaffected.
 
 - **The `cookieApi` idiom value `cookies().set` is now `next/headers`.** The field is shown to
   you (`change.idiom` says "cookie idiom: …", `change.snippetSelectedFor` names the value), and

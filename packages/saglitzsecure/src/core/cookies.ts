@@ -60,11 +60,17 @@
 // Those four make the tool say something about code that is not cookie code. They cannot
 // make it go quiet. But the IMPORT TEST can, and that is a separate class which has to be
 // stated separately rather than folded into a reassuring sentence: the specifier has to
-// follow the keyword with nothing but whitespace and comments in between. Fourteen of the
-// fifteen spellings tested are seen. The one that is not is an indirection through a
-// variable — `const req = createRequire(import.meta.url); req('next/headers')` — where the
-// keyword is not adjacent to the specifier at all, and recognising it means tracking what
-// `req` was bound to. That is disclosed in the rule's `limitations`, not guessed at.
+// follow the keyword with nothing but whitespace and BLOCK comments in between.
+// Thirteen of fifteen spellings tested are seen. The two that are not:
+//
+//   - a LINE comment between the keyword and the specifier, with the specifier on the next
+//     line. Tolerating it needs a variable-length alternative in `IMPORT_GAP`, which is what
+//     made that construct exponential; the spelling is exotic and the construct is not safe.
+//   - an indirection through a variable — `const req = createRequire(import.meta.url);` then
+//     `req('next/headers')` — where the keyword is not adjacent to the specifier at all, and
+//     recognising it means tracking what `req` was bound to.
+//
+// Both are disclosed in the rule's `limitations`, not guessed at.
 //
 
 /**
@@ -76,24 +82,48 @@
 const BLOCK_COMMENT = String.raw`/\*[^*]*\*+(?:[^/*][^*]*\*+)*/`;
 
 /**
- * What may legally separate the pieces of an import statement: whitespace, a line comment, a
- * block comment, any number of them in any order.
+ * What may legally separate the pieces of an import statement: whitespace and block comments,
+ * any number of them in any order. TWO alternatives, and the count is the point.
  *
- * The three alternatives cannot overlap — `\s` matches one whitespace character, and both
- * comments begin with `/`, which is not whitespace, and are told apart by their second
- * character. So each position has exactly one candidate and the loop cannot backtrack. That
- * property is the whole design constraint here: the previous version of this regex was
- * quadratic (below), and this addition must not trade that back.
+ * The property this needs is NOT "at most one alternative can start at a given position" —
+ * that weaker claim is what an earlier version of this comment argued, and it is not enough.
+ * It is "a given span can be consumed in exactly ONE way". These two have it: `\s` is fixed
+ * length 1, and `BLOCK_COMMENT` must terminate at the block-comment close sequence, so
+ * neither has a choice about where it ends.
+ *
+ * A line-comment alternative (`//[^\n]*`) was here for one commit and did not have it. Its
+ * end is variable — `[^\n]*` is greedy but backtrackable — and every trailing whitespace
+ * character it gives back is immediately re-consumable by `\s` on the next iteration of the
+ * outer `*`. A line comment with k trailing spaces therefore admits k+1 partitions of the
+ * same span, and m such lines multiply: measured growth was ~3x PER LINE. That is
+ * EXPONENTIAL, not quadratic — worse than the quadratic bug it sat next to, which needed
+ * 200 000 characters to reach 70 s where this reached 19 s at 530 bytes, on input as
+ * ordinary as a block comment, then a line comment, then two trailing spaces — the shape
+ * written out in full in the timing fixtures, where it can be quoted without closing this
+ * comment — repeated sixteen times.
+ *
+ * Block-comment-led lines are not blanked (they do not begin with
+ * `//`) and trailing whitespace on comment lines is everywhere, so nothing exotic is needed;
+ * an NBSP, form-feed or U+2028 indent does it in 248 bytes, because `WHOLE_LINE_COMMENT`
+ * does not treat those as indentation while `\s` crosses them happily. `runRules` has no
+ * timeout, so it presents as a scan that never returns.
+ *
+ * The spelling it bought back — `import { cookies } from // the module` then the specifier on
+ * the next line — is exotic. The construct that bought it is not safe. Dropping it costs one
+ * row of the matrix and removes a whole failure class, which is the trade this sequence has
+ * now made twice and been right about twice.
  */
-const IMPORT_GAP = `(?:\\s|//[^\\n]*|${BLOCK_COMMENT})*`;
+const IMPORT_GAP = `(?:\\s|${BLOCK_COMMENT})*`;
 
 /**
  * The module specifier in the position that makes it an IMPORT rather than a mention:
  * `from 'next/headers'`, a bare `import 'next/headers'`, `require('next/headers')`,
- * `import('next/headers')` — with comments tolerated anywhere a comment is legal, which is
- * what makes the ordinary Next.js/webpack spelling visible: a dynamic `import(...)` whose
- * argument is preceded by a `webpackChunkName` magic comment. (That spelling is written out
- * in full in the test fixtures, where it can be quoted without closing this comment.)
+ * `import('next/headers')` — with BLOCK comments tolerated between the pieces, which is what
+ * makes the ordinary Next.js/webpack spelling visible: a dynamic `import(...)` whose argument
+ * is preceded by a `webpackChunkName` magic comment. (That spelling is written out in full in
+ * the test fixtures, where it can be quoted without closing this comment.) A LINE comment
+ * between the keyword and the specifier is not tolerated — see `IMPORT_GAP` for why that
+ * alternative was removed.
  *
  * Requiring the keyword and not merely the quotes keeps prose and path fragments out. It
  * does NOT distinguish an import from a copy of one written inside a string — that needs to

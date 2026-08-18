@@ -45,15 +45,29 @@ already exists in the registry, and the collision surfaces only when `npm publis
 npm view saglitzsecure versions --json
 ```
 
-### 1b. Grep the release notes for every mechanism this release replaced
+### 1b. Grep for every mechanism this release replaced — and for the COUNTS it changed
 
-For each mechanism you removed, renamed or rewrote in this cycle, grep `CHANGELOG.md` — and the
-`limitations` strings in `src/core/rules/` — for its NAME before you tag, not after.
+For each mechanism you removed, renamed or rewrote in this cycle, grep for its NAME before you
+tag, not after. **Search the tests as well as the shipped text**: a stale sentence in a test's
+own comment is as wrong as one in the release notes, and it is more likely to be believed,
+because it sits next to the assertions.
 
 ```bash
-# one line per replaced mechanism; the name it USED to have, not the new one
-grep -rn "blankCommentsAndLiterals\|600-character lookahead\|cookies().set" CHANGELOG.md packages/saglitzsecure/src
+# the name each mechanism USED to have, not the new one
+grep -rn "blankCommentsAndLiterals\|600-character lookahead\|line comment alternative" \
+  CHANGELOG.md packages/saglitzsecure/src packages/saglitzsecure/tests
+
+# and any COUNT the change moved — these go stale silently and nothing typechecks prose
+grep -rniE "(twelve|thirteen|fourteen|fifteen) of (the )?fifteen|[0-9]+/15" \
+  CHANGELOG.md packages/saglitzsecure/src packages/saglitzsecure/tests
 ```
+
+**What this step does not cover, stated plainly rather than assumed:** it finds text you can
+name in advance. It will not find a sentence whose wording you have forgotten, and it will not
+tell you a number is wrong — only where every copy of it lives, so you can check them together.
+The counts grep exists because the first version of this step looked at release notes alone and
+missed a test comment reading "twelve are recognised" three lines above an assertion of
+fourteen, in the very commit that added the step.
 
 This is a checklist step rather than a habit because the same slip has now cost four separate
 rounds of review in this repository, always in the same shape: a mechanism gets replaced, and a

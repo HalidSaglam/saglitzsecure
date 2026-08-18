@@ -808,15 +808,24 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     // The disclosure shrank with the silence class: it must no longer name a spelling that
     // now works, and must still name the one that does not.
     expect(limits).toContain('createRequire');
-    expect(limits).toContain('Fourteen of fifteen');
+    expect(limits).toContain('Thirteen of fifteen');
+    // A spelling that WORKS must not be named as a miss…
     expect(limits).not.toContain('webpackChunkName');
+    // …and the one that stopped working must be named again. Round 7 removed this sentence
+    // when the spelling started working; round 8 removed the construct that made it work.
+    expect(limits).toContain('LINE comment between the keyword and the specifier');
   });
 
-  // ── fix round 6: the import test is a silence source, and it is disclosed as one ──
-  // Fifteen genuine `next/headers` import spellings; twelve are recognised. These three are
-  // not, and one of them is ordinary Next/webpack code. They are pinned so the disclosure and
-  // the behaviour cannot drift apart, and so that anyone who narrows the gate further has to
-  // decide about them deliberately.
+  // ── the import test is a silence source, and it is disclosed as one ──
+  // Fifteen genuine `next/headers` import spellings; THIRTEEN are recognised. The two that are
+  // not are named below with the reason each is left alone. They are pinned so the disclosure
+  // and the behaviour cannot drift apart, and so that anyone who narrows or widens the gate
+  // has to decide about them deliberately.
+  //
+  // This comment said "twelve … These three are not" for two rounds after the count changed,
+  // contradicting the assertion twenty lines above it. `RELEASING.md` §1b exists to catch
+  // exactly that and did not, because it greps release notes and not test prose; the step now
+  // says so and covers this file.
   const TWO_STEP = "\nconst store = await cookies();\nstore.set('session', id, { httpOnly: true });";
 
   it('recognises the ordinary import spellings, comments included', () => {
@@ -837,18 +846,26 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
       // finally see the Next.js form; skipping it undercut the release's own claim.
       "const { cookies } = await import(/* webpackChunkName: \"h\" */ 'next/headers');",
       "import { cookies } from /* the module */ 'next/headers';",
-      "import { cookies } from // the module\n  'next/headers';",
     ]) {
       expect(findsIt(head + TWO_STEP), head).toHaveLength(1);
     }
   });
 
-  it('still does not recognise an indirection through a variable, and says so', () => {
-    // The one remaining miss of the fifteen. The keyword is nowhere near the specifier, so
-    // recognising it means tracking what `req` was bound to — its own machinery, not an
-    // alternation. Left disclosed.
-    const head = "const req = createRequire(import.meta.url);\nconst { cookies } = req('next/headers');";
-    expect(findsIt(head + TWO_STEP)).toHaveLength(0);
+  it('does not recognise the two spellings it cannot reach safely, and says so', () => {
+    // ── a LINE comment between the keyword and the specifier ──
+    // Recognised for exactly one commit. Tolerating it needs `//[^\n]*` in `IMPORT_GAP`, and
+    // that alternative has a VARIABLE end: every trailing whitespace character it gives back
+    // is re-consumable by `\s` on the next iteration, so k trailing spaces admit k+1
+    // partitions of one span and m such lines multiply. ~3x per line — exponential, reaching
+    // 19 s at 530 bytes on ordinary input. The spelling is exotic; the construct is not safe.
+    expect(findsIt("import { cookies } from // the module\n  'next/headers';" + TWO_STEP))
+      .toHaveLength(0);
+
+    // ── an indirection through a variable ──
+    // The keyword is nowhere near the specifier, so recognising it means tracking what `req`
+    // was bound to: its own machinery, not an alternation.
+    expect(findsIt("const req = createRequire(import.meta.url);\nconst { cookies } = req('next/headers');" + TWO_STEP))
+      .toHaveLength(0);
   });
 
   it('does not let a comment loosen what counts as an import', () => {
@@ -859,28 +876,59 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     expect(findsIt(`import x from './a'; const s = 'next/headers';${TWO_STEP}`)).toHaveLength(0);
   });
 
-  it('matches the import gate in linear time on every adversarial gap', () => {
-    // The gate is applied to BLANKED source, and `blankLineComments` turns a block of `//`
-    // lines into one contiguous whitespace run. Splitting that between two `\s*` in O(n) ways
-    // cost 6.8 seconds with no `runRules` timeout to report it — a hang, not a diagnosed
-    // failure. The comment alternatives added in round 7 must not trade that back, so each
-    // shape a comment can take is measured here rather than argued about.
-    const cases: Array<[string, string]> = [
-      ['whitespace run', `import${' '.repeat(200_000)}x`],
-      ['one long comment', `import/*${'a'.repeat(200_000)}*/x`],
-      ['comment of stars', `import/*${'*'.repeat(200_000)}*/x`],
-      ['comment of slash-star pairs', `import/*${'*/'.repeat(100_000).slice(0, -2)}**/x`],
-      ['many separate comments', `import${'/*c*/ '.repeat(20_000)}x`],
-      ['unterminated comment', `import/*${'a'.repeat(200_000)}`],
-      ['many line comments', `import${'// c\n'.repeat(40_000)}x`],
-      ['blanked comment block', `import\n${Array.from({ length: 1200 },
-        (_, i) => `// commentary line ${i} explaining something at some length`).join('\n')}\nconst x = 1;`],
-    ];
-    for (const [label, source] of cases) {
+  // Each shape is parameterised by n and run at two sizes, so the budget catches a FAMILY
+  // rather than eight hand-picked strings. That distinction is not academic: the previous
+  // version of this test used `// c\n` as its line-comment fixture, whose body ends in a
+  // non-space, so the first backtrack died instantly — it missed an EXPONENTIAL blowup by one
+  // character. `// c \n` at n=200 could not be measured; it had to be killed.
+  const GAP_SHAPES: Array<[string, (n: number) => string]> = [
+    ['whitespace run', (n) => `import${' '.repeat(n)}x`],
+    ['one long block comment', (n) => `import/*${'a'.repeat(n)}*/x`],
+    ['block comment of stars', (n) => `import/*${'*'.repeat(n)}*/x`],
+    ['block comment of slash-star pairs', (n) => `import/*${'*/'.repeat(n >> 1).slice(0, -2)}**/x`],
+    ['many separate block comments', (n) => `import${'/*c*/ '.repeat((n / 6) | 0)}x`],
+    ['unterminated block comment', (n) => `import/*${'a'.repeat(n)}`],
+    ['line comments, no trailing space', (n) => `import${'// c\n'.repeat((n / 5) | 0)}x`],
+    // The one the old fixture missed: a line comment whose body ends in whitespace.
+    ['line comments WITH trailing space', (n) => `import${'// c \n'.repeat((n / 6) | 0)}x`],
+    // The realistic shape. A block-comment-led line is not blanked (it does not begin with
+    // `//`), and trailing whitespace on comment lines is everywhere.
+    ['block then line comment, trailing spaces', (n) =>
+      `import\n${'/* step 1 */ // TODO revisit  \n'.repeat((n / 30) | 0)}x`],
+    // `WHOLE_LINE_COMMENT` is `[ \t]*`, so an NBSP indent is not treated as indentation and
+    // the line is not blanked — while `\s` crosses it happily. Same family, 121 bytes.
+    ['NBSP-indented line comments', (n) => `import\n${' // note \n'.repeat((n / 11) | 0)}x`],
+    ['blanked comment block', (n) =>
+      `import\n${Array.from({ length: (n / 52) | 0 },
+        (_, i) => `// commentary line ${i} explaining something`).join('\n')}\nconst x = 1;`],
+  ];
+
+  it('matches the import gate in linear time on every gap shape', () => {
+    for (const [label, build] of GAP_SHAPES) {
+      const source = build(200_000);
       expect(source.length, label).toBeGreaterThan(50_000);
       const started = Date.now();
       expect(findsIt(source), label).toHaveLength(0);
       expect(Date.now() - started, label).toBeLessThan(500);
+    }
+  });
+
+  it('stays linear under doubling on every gap shape', () => {
+    // A single budget can be passed by something merely slow. Doubling the input must roughly
+    // double the time, not square it — the property that actually distinguishes this gap from
+    // the two it replaced.
+    for (const [label, build] of GAP_SHAPES) {
+      const time = (n: number): number => {
+        const source = build(n);
+        const started = performance.now();
+        findsIt(source);
+        return performance.now() - started;
+      };
+      time(100_000); // warm
+      const small = Math.max(time(100_000), 0.05);
+      const large = time(200_000);
+      expect(large / small, `${label}: ${small.toFixed(2)}ms -> ${large.toFixed(2)}ms`)
+        .toBeLessThan(8);
     }
   });
 
