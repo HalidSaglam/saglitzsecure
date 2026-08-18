@@ -800,6 +800,57 @@ describe('config/cookie-missing-secure-httponly-samesite', () => {
     expect(limits).toContain("import { headers } from 'next/headers'");
     // And the sentence that lets a user place themselves in it.
     expect(limits).toContain('If a finding points at a `.set(...)` call that has nothing to do with cookies');
+    // The claim about direction is SCOPED to the two limitations it is true of, and the one
+    // class that really can silence the rule is stated as its own disclosure rather than
+    // being contradicted by the bullet after it.
+    expect(limits).toContain('neither of them can make it stay quiet');
+    expect(limits).toContain('The import test CAN make it stay quiet');
+    expect(limits).toContain('createRequire');
+  });
+
+  // ── fix round 6: the import test is a silence source, and it is disclosed as one ──
+  // Fifteen genuine `next/headers` import spellings; twelve are recognised. These three are
+  // not, and one of them is ordinary Next/webpack code. They are pinned so the disclosure and
+  // the behaviour cannot drift apart, and so that anyone who narrows the gate further has to
+  // decide about them deliberately.
+  const TWO_STEP = "\nconst store = await cookies();\nstore.set('session', id, { httpOnly: true });";
+
+  it('recognises the ordinary import spellings', () => {
+    for (const head of [
+      "import { cookies } from 'next/headers';",
+      'import { cookies } from "next/headers";',
+      "import {\n  cookies,\n} from 'next/headers';",
+      "const { cookies } = require('next/headers');",
+      "const { cookies } = await import('next/headers');",
+      "const { cookies } = await import(\n  'next/headers'\n);",
+      "export { cookies } from 'next/headers';",
+      "import * as h from 'next/headers';\nconst cookies = h.cookies;",
+    ]) {
+      expect(findsIt(head + TWO_STEP), head).toHaveLength(1);
+    }
+  });
+
+  it('does not recognise three genuine spellings, and says so', () => {
+    for (const head of [
+      "const { cookies } = await import(/* webpackChunkName: \"h\" */ 'next/headers');",
+      "import { cookies } from // the module\n  'next/headers';",
+      "const req = createRequire(import.meta.url);\nconst { cookies } = req('next/headers');",
+    ]) {
+      expect(findsIt(head + TWO_STEP), head).toHaveLength(0);
+    }
+  });
+
+  it('matches the import gate in linear time on a long whitespace run', () => {
+    // `blankLineComments` turns a block of `//` lines into one contiguous whitespace run, and
+    // the gate used to split it between two `\s*` in O(n) ways: this input cost 6.8 seconds,
+    // with no `runRules` timeout to report it. A hang, not a diagnosed failure.
+    const comments = Array.from({ length: 1200 },
+      (_, i) => `// commentary line ${i} explaining something at some length`).join('\n');
+    const source = `import\n${comments}\nconst x = 1;`;
+    expect(source.length).toBeGreaterThan(50_000);
+    const started = Date.now();
+    expect(findsIt(source)).toHaveLength(0);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   // ── fix round 2: the cookie's VALUE must never be mistaken for its NAME ──

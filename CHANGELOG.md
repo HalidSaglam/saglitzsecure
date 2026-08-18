@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-08-18
 
 ### A raw `Set-Cookie` is judged by its own string, and a binding by its own code
 
@@ -125,11 +125,35 @@
 - **A bare `.set(` still earns nothing.** `.set(` is one of the most common method calls in
   JavaScript, and a scanner that flagged `Map`, `Set`, `URLSearchParams`, `Headers` or a state
   setter would be worse than one with a blind spot. Two things must hold in the same file: it
-  references `next/headers`, and the identifier is one that file assigns `cookies()` to. That
-  is a syntactic binding and it is not claimed to be more. What it cannot see is now written
+  **imports** `next/headers` — the specifier following `from`, `import` or `require`, not
+  merely appearing somewhere — and the identifier is one that file assigns `cookies()` to.
+  That is a syntactic binding and it is not claimed to be more. What it cannot see is written
   into the finding's own `limitations`: bindings are matched by name across the file rather
   than per block scope, and a store obtained some other way — destructured, passed in as a
   parameter, returned by your own wrapper — is not recognised at all.
+
+- **The `next/headers` two-step form is only looked for in a file that IMPORTS the module.**
+  The specifier has to follow `from`, `import` or `require`; a `'next/headers'` string sitting
+  anywhere else no longer opens the gate. **This takes findings away: a file that merely names
+  the module — `const APIS = ['res.cookie', 'next/headers'];` — used to have its `.set(...)`
+  calls examined and no longer does.** It is the only change in this release that reports less
+  than before, and it is deliberate: the alternative is a two-step finding on any file that
+  mentions the module in a list, a comment or a piece of prose.
+
+  It is also, for the same reason, the one way this rule can go quiet on real code. Three
+  genuine import spellings are not recognised, because the specifier does not follow the
+  keyword on one uninterrupted run of text:
+
+  ```js
+  const { cookies } = await import(/* webpackChunkName: "h" */ 'next/headers');
+  import { cookies } from // the module
+    'next/headers';
+  const { cookies } = createRequire(import.meta.url)('next/headers');
+  ```
+
+  Twelve of fifteen spellings tested are recognised; those three are in the finding's
+  `limitations`. Every other cookie spelling — `res.cookie`, `cookies().set`, `cookieStore.set`
+  and the rest — does not go through this test and is unaffected.
 
 - **The `cookieApi` idiom value `cookies().set` is now `next/headers`.** The field is shown to
   you (`change.idiom` says "cookie idiom: …", `change.snippetSelectedFor` names the value), and

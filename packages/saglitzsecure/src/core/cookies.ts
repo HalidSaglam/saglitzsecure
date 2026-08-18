@@ -21,8 +21,11 @@
 //   2. the identifier is one this file assigns `cookies()` to, with or without `await`.
 //
 // Both are TEXT MATCHES over the source. Nothing here parses. The single exception is that
-// a line whose first non-space characters are `//` is blanked first, which is what catches
-// the leftover `// const store = await cookies();` above an unrelated `Map`.
+// a line whose first characters — after any spaces or tabs, and nothing else — are `//` is
+// blanked first, which is what catches the leftover `// const store = await cookies();`
+// above an unrelated `Map`. A form feed, a no-break space, U+2028, or a CR-only file (which
+// is one line to a `\n` split) therefore leaves the comment unblanked. All four fail towards
+// reporting rather than towards silence, which is the direction this file cares about.
 //
 // THAT EXCEPTION IS DELIBERATELY THE WHOLE OF IT, and the reason is worth recording rather
 // than rediscovering. This file briefly carried a real lexer — string, template,
@@ -54,8 +57,14 @@
 //     `cookies` imported from your own library passes the import test.
 //   - a `.set(` written inside a literal, when the identifier is genuinely bound elsewhere.
 //
-// Each of those makes the tool say something about code that is not cookie code. None of
-// them can make it go silent.
+// Those four make the tool say something about code that is not cookie code. They cannot
+// make it go quiet. But the IMPORT TEST can, and that is a separate class which has to be
+// stated separately rather than folded into a reassuring sentence: the specifier has to sit
+// in import position on the same run of text, so three genuine spellings are not seen —
+// a webpack magic comment inside the call (`import(/* webpackChunkName: "h" */
+// 'next/headers')`), a comment between `from` and the specifier, and an indirection such as
+// `createRequire(import.meta.url)('next/headers')`. Twelve of fifteen spellings tested are
+// seen; those three are silent, and they are disclosed in the rule's `limitations`.
 //
 
 /**
@@ -66,10 +75,20 @@
  * Requiring the keyword and not merely the quotes keeps prose and path fragments out. It
  * does NOT distinguish an import from a copy of one written inside a string — that needs to
  * know where literals begin and end, which is exactly the machinery this file no longer has.
+ *
+ * The parenthesis group is `(?:\(\s*)?` and NOT `\(?\s*`, and the difference is not style.
+ * With an optional `\(` sitting between two `\s*`, a run of whitespace can be split between
+ * them in O(n) ways, so a non-matching whitespace run costs O(n²): 4 000 characters took
+ * 26.8 ms, 16 000 took 428 ms, 64 000 took 6.7 s. `blankLineComments` MANUFACTURES exactly
+ * that input — a block of `//` lines becomes one contiguous whitespace run — so the same
+ * 63 KB file cost 0.0 ms unblanked and 6.8 s blanked. `runRules` has no timeout, so that is
+ * a hang with no diagnostic at all, which is worse than the `RangeError` this file's history
+ * is otherwise about: at least that one reported itself. The form below accepts exactly the
+ * same language with no ambiguity, and measures 0.2 ms at 64 000 characters.
  */
-const NEXT_HEADERS_IMPORT = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"]next\/headers['"]/;
+const NEXT_HEADERS_IMPORT = /(?:\bfrom|\bimport|\brequire)\s*(?:\(\s*)?['"]next\/headers['"]/;
 
-/** A line whose first non-space characters are `//`. */
+/** A line whose first characters, after any spaces or tabs, are `//`. Nothing else counts. */
 const WHOLE_LINE_COMMENT = /^[ \t]*\/\//;
 
 /**

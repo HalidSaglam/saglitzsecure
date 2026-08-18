@@ -2,7 +2,7 @@
   "name": "saglitzsecure",
   "displayName": "SaglitzSecure",
   "description": "Static security review for web, backend and Apple platform code: four skills that drive an evidence-first audit, plus the SaglitzSecure MCP server they call.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": {
     "name": "Halid Saglam",
     "url": "https://github.com/HalidSaglam"
