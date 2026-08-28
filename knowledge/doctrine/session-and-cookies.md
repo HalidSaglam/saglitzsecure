@@ -1,12 +1,18 @@
 ---
 id: doctrine/session-and-cookies
 title: Session management and cookie flags
-updated: 2026-08-14
+updated: 2026-08-28
 confidence: evolving
 sources:
   - title: "IETF draft-ietf-httpbis-rfc6265bis — Cookies: HTTP State Management Mechanism (the draft that will replace RFC 6265)"
     url: https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/
-    checked: 2026-08-14
+    checked: 2026-08-28
+  - title: "draft-ietf-httpbis-rfc6265bis-22 — the SameSite default and the Lax-allowing-unsafe compatibility mode"
+    url: https://www.ietf.org/archive/id/draft-ietf-httpbis-rfc6265bis-22.html
+    checked: 2026-08-28
+  - title: "MDN — Set-Cookie (which browsers apply Lax as the default, and the more permissive Lax they apply)"
+    url: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie
+    checked: 2026-08-28
   - title: "OWASP Cheat Sheet Series — Session Management Cheat Sheet"
     url: https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
     checked: 2026-08-14
@@ -40,7 +46,9 @@ Each flag prevents a different event; collecting all three under a single "best 
 <script>document.getElementById('f').submit()</script>
 ```
 
-The moment the victim opens that page the browser sends the request and — without `SameSite` — attaches the session cookie too. The server treats the request as valid, because it really does come from a valid session. The `SameSite=Lax` default prevents the cookie from being attached to cross-site `POST` requests and closes this scenario.
+The moment the victim opens that page the browser sends the request and — without `SameSite` — attaches the session cookie too. The server treats the request as valid, because it really does come from a valid session. Setting `SameSite=Lax` **explicitly** closes this scenario: `Lax` does not attach the cookie to a cross-site `POST`.
+
+**Relying on the default instead does not close it.** rfc6265bis does say a cookie with no `SameSite` attribute is enforced "equivalent to `Lax`" — but it then carves out `Lax-allowing-unsafe`, a compatibility mode a user agent MAY apply **only to cookies that did not explicitly specify a `SameSite` attribute**, and SHOULD restrict to cookies "created recently" ("a cookie age of 2 minutes or less to be a reasonable limit"). Inside that window such a cookie *is* sent on a cross-site `POST`. The session cookie of a user who just logged in is exactly a cookie created in the last two minutes, and the form above is exactly a cross-site `POST` — so the default leaves open the case the example is about. Writing the attribute out is not a formality: it is what takes the cookie out of the exception. Separately, not every browser applies the `Lax` default at all (MDN: "Some browsers use `Lax` as the default value if `SameSite` is not specified").
 
 **Without regenerating the session id at login — session fixation.** The attacker plants a known session id on a user who has not yet signed in (through a link or a subdomain, for example). The user logs in with that id; the server makes that same id an authenticated one. Since the attacker already knows the id, they are now inside the user's account.
 
@@ -132,7 +140,7 @@ Set-Cookie: session=…; Path=/; HttpOnly; Secure; SameSite=None
 
 1. **State-changing `GET` endpoints.** `Lax` deliberately attaches the cookie to top-level navigation `GET` requests — so that a user clicking a link finds their session open. An endpoint like `GET /account/delete?id=5` is therefore still vulnerable. The fix is not a flag but keeping `GET` idempotent.
 2. **Subdomains of the same site.** `SameSite` works on "same-site", not "same-origin". A compromised `blog.site.example` counts as same-site against `app.site.example`, and the cookie is sent.
-3. **Browser differences.** The default `Lax` behaviour and the `POST` exceptions have differed between browsers and between versions; for critical operations a CSRF token (a synchronizer token or a double-submit cookie) is required as well.
+3. **Browser differences, and the `Lax-allowing-unsafe` window.** Whether an absent `SameSite` is treated as `Lax` at all is browser-dependent, and where it is, rfc6265bis permits the two-minute `Lax-allowing-unsafe` exception described under "Why it matters" — which applies to defaulted cookies only, never to one that wrote the attribute out. This is why the advice above is "set it", not "the default covers you". For critical operations a CSRF token (a synchronizer token or a double-submit cookie) is required as well, because none of this is under the server's control.
 
 The second limit is in the source itself, and it is the reason this document's `confidence` is `evolving`: the normative basis here is not a published RFC but a draft waiting in final review in the RFC Editor queue (`draft-ietf-httpbis-rfc6265bis`). When the draft receives an RFC number, both the number and the canonical URL will change; separately, browsers' `SameSite` defaults and third-party cookie policies (an area still in motion as this document is written) will keep changing independently of the draft. The flag advice in this section is solid; not every detail about browser behaviour is equally solid.
 
@@ -140,7 +148,9 @@ The third limit concerns detection: in most projects the cookie flags are not vi
 
 ## Sources
 
-- **IETF draft-ietf-httpbis-rfc6265bis — Cookies: HTTP State Management Mechanism** — the current normative definition of the `SameSite`, `Secure` and `HttpOnly` attributes; in IESG review to replace RFC 6265 (draft -22, 1 December 2025). <https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/> (checked: 2026-08-14)
+- **IETF draft-ietf-httpbis-rfc6265bis — Cookies: HTTP State Management Mechanism** — the current normative definition of the `SameSite`, `Secure` and `HttpOnly` attributes; approved and sitting in the RFC Editor queue in final review, to replace RFC 6265 (draft -22, 1 December 2025; queue state re-read 2026-08-28). <https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/> (checked: 2026-08-28)
+- **draft-ietf-httpbis-rfc6265bis-22 — the `SameSite` default and `Lax-allowing-unsafe`** — the text behind the "Why it matters" correction: an absent `SameSite` is enforced "equivalent to `Lax`", but a user agent MAY apply `Lax-allowing-unsafe` "only to cookies that did not explicitly specify a SameSite attribute" and SHOULD restrict it to recent cookies ("a cookie age of 2 minutes or less to be a reasonable limit"). <https://www.ietf.org/archive/id/draft-ietf-httpbis-rfc6265bis-22.html> (checked: 2026-08-28)
+- **MDN — Set-Cookie** — the browser-reality half of the same point: "Some browsers use `Lax` as the default value if `SameSite` is not specified", and where it is applied as a default it is the more permissive form. <https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie> (checked: 2026-08-28)
 - **OWASP Cheat Sheet Series — Session Management Cheat Sheet** — session id entropy (at least 64 bits), regeneration, expiry and cookie attributes. <https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html> (checked: 2026-08-14)
 - **CWE-1004: Sensitive Cookie Without 'HttpOnly' Flag** — the canonical definition of a missing `HttpOnly`. <https://cwe.mitre.org/data/definitions/1004.html> (checked: 2026-08-14)
 - **CWE-614: Sensitive Cookie in HTTPS Session Without 'Secure' Attribute** — the canonical definition of a missing `Secure`. <https://cwe.mitre.org/data/definitions/614.html> (checked: 2026-08-14)

@@ -6,7 +6,7 @@ confidence: stable
 sources:
   - title: "GitHub Advisory Database — GHSA-pjwm-rvh2-c87w: Embedded malware in ua-parser-js"
     url: https://github.com/advisories/GHSA-pjwm-rvh2-c87w
-    checked: 2026-08-15
+    checked: 2026-08-28
   - title: "ua-parser-js #536 — Security issue: compromised npm packages of ua-parser-js (0.7.29, 0.8.0, 1.0.0)"
     url: https://github.com/faisalman/ua-parser-js/issues/536
     checked: 2026-08-15
@@ -126,5 +126,5 @@ Third limit: a lockfile does not verify the **origin** of a build produced from 
 - **SLSA — Supply-chain Levels for Software Artifacts, specification v1.2** — build provenance and supply chain integrity levels. <https://slsa.dev/spec/v1.2/about> (checked: 2026-08-14)
 - **OpenSSF Scorecard** — automated checks that measure a dependency's maintenance status and security practices. <https://github.com/ossf/scorecard> (checked: 2026-08-14)
 - **CWE-1104: Use of Unmaintained Third Party Components** — the canonical definition of the unmaintained third-party component weakness. <https://cwe.mitre.org/data/definitions/1104.html> (checked: 2026-08-14)
-- **GitHub Advisory Database — GHSA-pjwm-rvh2-c87w, "Embedded malware in ua-parser-js"** (CVE-2021-4229) — states that the malicious code was published in `ua-parser-js`'s **own** `0.7.29`, `0.8.0` and `1.0.0` versions, and that the patched versions are `0.7.30`, `0.8.1` and `1.0.1`. <https://github.com/advisories/GHSA-pjwm-rvh2-c87w> (checked: 2026-08-15)
+- **GitHub Advisory Database — GHSA-pjwm-rvh2-c87w, "Embedded malware in ua-parser-js"** (CVE-2021-4229) — states that the malicious code was published in `ua-parser-js`'s **own** `0.7.29`, `0.8.0` and `1.0.0` versions, and that the patched versions are `0.7.30`, `0.8.1` and `1.0.1`. <https://github.com/advisories/GHSA-pjwm-rvh2-c87w> (checked: 2026-08-28)
 - **ua-parser-js #536 — "Security issue: compromised npm packages of ua-parser-js (0.7.29, 0.8.0, 1.0.0)"** (22 October 2021) — the maintainer's own incident record: a first-hand account that the npm account was taken over and that the malicious versions were published from it; the primary evidence that the mechanism was account takeover. <https://github.com/faisalman/ua-parser-js/issues/536> (checked: 2026-08-15)

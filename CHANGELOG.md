@@ -2,10 +2,43 @@
 
 ## Unreleased
 
-Development gates only. Nothing in the published tarball changes — `npm pack` holds
-the same 89 files — so there is no version bump.
+### A `SameSite` default is not a `SameSite` policy
+
+- **`doctrine/session-and-cookies` credited the default with closing the CSRF
+  scenario it was illustrating.** The sentence read: "The `SameSite=Lax` default
+  prevents the cookie from being attached to cross-site `POST` requests and closes
+  this scenario." Both halves overreach, and rfc6265bis-22 says so directly.
+
+  An absent `SameSite` is enforced "equivalent to `Lax`" — but the draft then
+  carves out `Lax-allowing-unsafe`, which a user agent MAY apply **only to cookies
+  that did not explicitly specify a `SameSite` attribute**, and SHOULD restrict to
+  cookies "created recently" ("a cookie age of 2 minutes or less to be a reasonable
+  limit"). Inside that window a defaulted cookie *is* sent on a cross-site `POST`.
+  A session cookie belonging to someone who just logged in is exactly a cookie
+  created in the last two minutes, and the document's own worked example is exactly
+  a cross-site `POST` — so the default left open the case the example is about.
+  Separately, MDN: "Some browsers use `Lax` as the default value if `SameSite` is
+  not specified" — so the default is not even universally applied.
+
+  The section now says that writing the attribute out is what takes a cookie out of
+  the exception, and the third entry under `## Limits` names the two-minute window
+  instead of the vague "have differed between browsers and between versions" it
+  carried before. The rule itself needed no change: it already fires on an absent
+  `sameSite`, and this is the reason it should.
+
+- `draft-ietf-httpbis-rfc6265bis-22` and MDN's `Set-Cookie` page are now cited
+  sources. The datatracker state was re-read: the draft is past the IESG and sitting
+  in the RFC Editor queue in final review, not "in IESG review" as `## Sources`
+  said. `updated` moves to 2026-08-28.
+
+- **`doctrine/supply-chain` was re-checked and needed no change.** GHSA-pjwm-rvh2-c87w
+  still states CVE-2021-4229, affected `0.7.29`/`0.8.0`/`1.0.0`, patched
+  `0.7.30`/`0.8.1`/`1.0.1` — exactly what the document says. Only that source's
+  `checked` date moves.
 
 ### The tests were never typechecked
+
+Development gates only; nothing in this section reaches the published tarball.
 
 - **`tsc --build` compiles `src` alone, and vitest strips types without checking
   them.** Between them, the test suite had no type gate at all: a test could
