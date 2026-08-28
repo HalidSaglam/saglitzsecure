@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scanProject } from '../src/scan.js';
 import { saveScan } from '../src/scanstore.js';
+import { first } from './helpers.js';
 import {
   remediationPlan,
   sectionOf,
@@ -36,7 +37,7 @@ describe('remediationPlan', () => {
 
     const plan = await remediationPlan(root, report.scanId, [target.fingerprint]);
     expect(plan.steps).toHaveLength(1);
-    const [step] = plan.steps;
+    const step = first(plan.steps, 'remediation step');
     expect(step.rationale.knowledgeId).toBe('doctrine/secrets-management');
     expect(step.rationale.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(step.rationale.sources.length).toBeGreaterThan(0);
@@ -51,7 +52,8 @@ describe('remediationPlan', () => {
     await saveScan(root, report);
     const target = report.findings.find((f) => f.ruleId.startsWith('config/cookie'))!;
 
-    const [step] = (await remediationPlan(root, report.scanId, [target.fingerprint])).steps;
+    const plan = await remediationPlan(root, report.scanId, [target.fingerprint]);
+    const step = first(plan.steps, 'remediation step');
     expect(step.change.tailored).toBe(true);
     // This test checks idiom DETECTION only: that `idiom` carries the project's real
     // cookie idiom (`res.cookie`). Whether `snippet` was FITTED to that idiom is a
@@ -70,7 +72,8 @@ describe('remediationPlan', () => {
     const report = await scanProject({ root });
     await saveScan(root, report);
     const target = report.findings.find((f) => f.ruleId.startsWith('config/cookie'))!;
-    const [step] = (await remediationPlan(root, report.scanId, [target.fingerprint])).steps;
+    const plan = await remediationPlan(root, report.scanId, [target.fingerprint]);
+    const step = first(plan.steps, 'remediation step');
     return step!;
   }
 
@@ -150,7 +153,8 @@ describe('remediationPlan', () => {
     await saveScan(root, report);
     const target = report.findings.find((f) => f.ruleId === 'header/csp-missing')!;
 
-    const [step] = (await remediationPlan(root, report.scanId, [target.fingerprint])).steps;
+    const plan = await remediationPlan(root, report.scanId, [target.fingerprint]);
+    const step = first(plan.steps, 'remediation step');
     expect(step.change.tailored).toBe(true);
     expect(step.change.idiom.join(' ')).toContain('next.config.js');
   });

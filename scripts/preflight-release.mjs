@@ -23,7 +23,8 @@
 //     its clients.
 //
 // So this script asks both "is everything consistent" and "is this publishable"
-// (clean working tree, full test suite, `tsc --build`) in ONE place — npm and
+// (clean working tree, `tsc --build`, the test suite typechecked, the test suite
+// green) in ONE place — npm and
 // the MCP Registry both refuse to republish a version, so a mistake noticed late
 // cannot be undone, only papered over with another patch release.
 //
@@ -107,10 +108,16 @@ async function main() {
     }
   }
 
-  // ── 2. `tsc --build` and the full test suite ─────────────────────────────
+  // ── 2. `tsc --build`, the tests' own types, and the full test suite ──────
   // `npm test` runs the whole suite from the workspace root (a single
   // vitest.config.ts at the root), the rule engine's tests included — they live
   // beside the rest now that `src/core/` is part of this package.
+  //
+  // `npm run typecheck` is separate from `npm run build` because `tsc --build`
+  // compiles `src` alone: vitest strips types without checking them, so until
+  // this step existed a test could construct a `Finding` missing a required
+  // field, or read a property no longer on the type, and still go green. What it
+  // then asserted about was a shape the product does not produce.
   if (skipBuild) {
     if (process.env.npm_lifecycle_event === "prepublishOnly") {
       // Under normal conditions this cannot reach `prepublishOnly`, which calls
@@ -120,15 +127,15 @@ async function main() {
       // context this flag is an error.
       fail(
         "--skip-build was rejected in a release context (`npm_lifecycle_event=prepublishOnly`): " +
-        "`tsc --build` and the test suite cannot be skipped BEFORE a release. This flag is only " +
-        "for manual, NON-release iteration on the script.",
+        "`tsc --build`, the typecheck and the test suite cannot be skipped BEFORE a release. This " +
+        "flag is only for manual, NON-release iteration on the script.",
       );
     } else {
       // NOT `pass`: this is not a verification, it is a record that the
       // verification was skipped. It prints with its own marker (`!`) so it does
       // not blend into the unbroken ✓ column and suggest "everything was
       // verified".
-      warn("`tsc --build` and the test suite were SKIPPED (--skip-build) — this is NOT a ✓, only a record that they were skipped.");
+      warn("`tsc --build`, the typecheck and the test suite were SKIPPED (--skip-build) — this is NOT a ✓, only a record that they were skipped.");
     }
   } else {
     try {
@@ -136,6 +143,12 @@ async function main() {
       pass("`tsc --build` — 0");
     } catch (e) {
       fail(`\`tsc --build\` failed:\n${(e.stdout ?? "").toString()}${(e.stderr ?? "").toString()}`);
+    }
+    try {
+      execFileSync("npm", ["run", "typecheck"], { cwd: root, stdio: "pipe" });
+      pass("`npm run typecheck` (tests + src) — 0");
+    } catch (e) {
+      fail(`the tests do not typecheck:\n${(e.stdout ?? "").toString()}${(e.stderr ?? "").toString()}`);
     }
     try {
       execFileSync("npx", ["vitest", "run"], { cwd: root, stdio: "pipe" });

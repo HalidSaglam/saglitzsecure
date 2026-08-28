@@ -1,0 +1,76 @@
+# Nothing verified a push before this file existed: the build, the types and the
+# suite all ran only on a developer's machine, and `scripts/preflight-release.mjs`
+# ran only at publish time — by which point a broken commit is already on master
+# and npm has refused to republish the version it went out under.
+#
+# Two jobs, because they answer two different questions:
+#
+#   verify        does it build, typecheck and pass on the Node versions we claim
+#                 to support? Runs on the floor from `engines` as well as current
+#                 LTS, because the floor is what `npx saglitzsecure` runs on for
+#                 anyone who has not upgraded.
+#   release-gate  would `npm publish` be allowed right now? It runs the preflight
+#                 verbatim — the same command `prepublishOnly` runs, no flags —
+#                 so a green run here means the release gate is green, with no
+#                 subset of it that could quietly drift.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '22']
+    name: node ${{ matrix.node }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # Separate from the build: `tsc --build` compiles `src` alone, and vitest
+      # strips types without checking them. Until this step existed a test could
+      # construct a `Finding` missing a required field, or read a property no
+      # longer on the type, and still go green — asserting about a shape the
+      # product does not produce.
+      - name: Typecheck (src + tests)
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+  release-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      # No `--skip-build`. That flag skips the version-constant, tool-count and
+      # `exports`-target checks as well as the build, so a run carrying it would
+      # be a weaker gate than the one a release actually passes — and this job
+      # exists precisely to be the same gate.
+      #
+      # This re-runs the build, typecheck and suite the `verify` job just ran.
+      # That duplication is the price of the guarantee, and it is under a minute.
+      - name: Release preflight
+        run: node scripts/preflight-release.mjs

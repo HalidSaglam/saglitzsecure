@@ -1,5 +1,70 @@
 # Changelog
 
+## Unreleased
+
+Development gates only. Nothing in the published tarball changes — `npm pack` holds
+the same 89 files — so there is no version bump.
+
+### The tests were never typechecked
+
+- **`tsc --build` compiles `src` alone, and vitest strips types without checking
+  them.** Between them, the test suite had no type gate at all: a test could
+  construct a `Finding` missing a required field, or read a property no longer on
+  the type, and still go green — asserting about a shape the product does not
+  produce. Turning the check on found 27 errors, in 7 of the suite's 31 files.
+
+  None of the 27 was a live test bug, and the accounting says why. Fifteen were
+  `noUncheckedIndexedAccess` on a `list[0]` that is never in fact empty — had it
+  been, the test would have thrown, not passed. Eight were fixtures built before a
+  field became required (`Finding.fingerprint`, `KnowledgeDoc.rawBody`), handing
+  objects to functions that do not read those fields. Two were the `ajv` import
+  below and two were a stale `@ts-expect-error` and the untyped `.mjs` behind it.
+  So the suite was honestly green: the gate is worth having for the next one, not
+  for these.
+
+- **New: `npm run typecheck`**, backed by `packages/saglitzsecure/tsconfig.tests.json`,
+  which typechecks `tests` and `src` together with `noEmit`. It runs in
+  `scripts/preflight-release.mjs` between the build and the suite, so a release
+  cannot ship tests that do not typecheck, and in CI on every push.
+
+- **`scripts/*.mjs` are now typed at their consumers.** The tests project sets
+  `allowJs` (without `checkJs`: the dev scripts stay deliberately untyped inside),
+  so `core-boundary.mjs`'s JSDoc now flows into
+  `packages/saglitzsecure/tests/core-boundary.test.ts` instead of arriving as
+  `any` behind a `@ts-expect-error`. Passing `{ coreDir: 123 }` is now an error at
+  the call site.
+
+- **`first(list, what)`** (`packages/saglitzsecure/tests/helpers.ts`) replaces the
+  seven unchecked `list[0]` reaches those fifteen errors sat on. It names what was
+  missing — `expected at least one remediation step, got an empty list` — instead
+  of throwing a `TypeError` about
+  whichever property the next line happened to read. It has its own test, because
+  a helper that returned `undefined` rather than throwing would turn every
+  assertion reading through it vacuous.
+
+- **`ajv` is imported by its named export.** `import Ajv from 'ajv'` typed as the
+  module namespace under `NodeNext` and was not constructable; the class works at
+  runtime, which is why the SARIF schema tests passed regardless.
+
+### Nothing verified a push
+
+- **New: `.github/workflows/ci.yml`.** There was no CI. The build, the types and
+  the suite ran only on a developer's machine, and the release gate ran only at
+  `npm publish` — by which point a broken commit is already on master and npm has
+  refused to republish the version it went out under.
+
+  `verify` builds, typechecks and tests on Node 20 (the floor in `engines`, which
+  is what `npx saglitzsecure` runs on for anyone who has not upgraded) and Node 22.
+  `release-gate` runs `node scripts/preflight-release.mjs` verbatim — no
+  `--skip-build`, which would also skip the version-constant, tool-count and
+  `exports`-target checks and make the job a weaker gate than the one a release
+  passes.
+
+- **New: `.github/workflows/audit.yml`.** The release gate fails on a known
+  vulnerability in a production dependency, and CI now runs that gate on every
+  push — but both are triggered by our activity, and an advisory is published on
+  someone else's schedule. This runs `npm audit --omit=dev` daily.
+
 ## 0.5.0 — 2026-08-18
 
 ### A raw `Set-Cookie` is judged by its own string, and a binding by its own code

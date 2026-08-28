@@ -164,9 +164,28 @@ knowledge/       an 11-section, dated, primary-sourced knowledge base
 skills/          Claude skills (security-audit, secure-by-default, threat-modeling, remediation)
 .claude-plugin/  plugin.json (the plugin, incl. the MCP server it configures on
                  install) + marketplace.json (this repo as a marketplace)
+scripts/         core-boundary.mjs (the engine's import boundary, read by both the
+                 release gate and a test) + preflight-release.mjs (the release gate)
+.github/workflows/
+                 ci.yml runs the build, the typecheck and the suite on Node 20 and
+                 22 and then the release gate verbatim; audit.yml runs npm audit
+                 daily, for advisories that land while the repository is quiet
 ```
 
-## Publishing
+## Building and publishing
+
+```bash
+npm ci
+npm run build      # tsc --build — compiles src/ to dist/
+npm run typecheck  # src AND tests; vitest strips types without checking them
+npm test           # vitest run
+```
+
+`typecheck` is its own script rather than part of the build because `tsc --build`
+compiles `src` alone. A test is only executed, never typechecked, by vitest — so
+without this step a test could construct a `Finding` missing a required field, or
+read a property no longer on the type, and still pass. What it then asserted about
+was a shape the product does not produce.
 
 If you are publishing from this repository, see `RELEASING.md` — the sequence,
 the gates it runs, and the npm-token traps learned the hard way are there.

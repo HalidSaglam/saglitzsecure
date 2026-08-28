@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runRules, type Rule } from '../src/core/registry.js';
 import type { ProjectProfile } from '../src/core/types.js';
+import { first } from './helpers.js';
 
 const project: ProjectProfile = { root: '/tmp/x', kinds: ['web'], framework: [] };
 
@@ -82,9 +83,10 @@ describe('runRules', () => {
     });
     const result = runRules([liar], { files: [], project }, new Set(['text']));
     expect(result.findings).toHaveLength(0);
-    expect(result.diagnostics[0]).toMatchObject({ ruleId: 'a/liar', reason: 'threw' });
-    expect(result.diagnostics[0].message).toContain('a/liar');
-    expect(result.diagnostics[0].message).toContain('a/someone-else');
+    const diagnostic = first(result.diagnostics, 'diagnostic');
+    expect(diagnostic).toMatchObject({ ruleId: 'a/liar', reason: 'threw' });
+    expect(diagnostic.message).toContain('a/liar');
+    expect(diagnostic.message).toContain('a/someone-else');
   });
 
   it('rejects a finding with empty evidence array', () => {
@@ -99,16 +101,18 @@ describe('runRules', () => {
     });
     const result = runRules([noEvidence], { files: [], project }, new Set(['text']));
     expect(result.findings).toHaveLength(0);
-    expect(result.diagnostics[0]).toMatchObject({ ruleId: 'a/empty', reason: 'threw' });
-    expect(result.diagnostics[0].message).toContain('a/empty');
+    const diagnostic = first(result.diagnostics, 'diagnostic');
+    expect(diagnostic).toMatchObject({ ruleId: 'a/empty', reason: 'threw' });
+    expect(diagnostic.message).toContain('a/empty');
   });
 
   it('requires all capabilities in the requires array', () => {
     const needsBoth = rule({ id: 'a/both', requires: ['text', 'ir'] });
     const result = runRules([needsBoth], { files: [], project }, new Set(['text']));
     expect(result.ranRuleIds).toEqual([]);
-    expect(result.diagnostics[0]).toMatchObject({ ruleId: 'a/both', reason: 'missing-capability' });
-    expect(result.diagnostics[0].message).toContain('ir');
+    const diagnostic = first(result.diagnostics, 'diagnostic');
+    expect(diagnostic).toMatchObject({ ruleId: 'a/both', reason: 'missing-capability' });
+    expect(diagnostic.message).toContain('ir');
   });
 
   it('runs a rule with no capability requirements', () => {

@@ -89,9 +89,11 @@ has no compiler, so it needs a step.
 node scripts/preflight-release.mjs
 ```
 
-It verifies: whether the working tree is clean, whether `tsc --build` and `npx vitest run` are
-green, that the version is valid semver and that the workspace still holds exactly one package with
-no dependency on the retired `@saglitz/security-core`, that the rule engine under `src/core/`
+It verifies: whether the working tree is clean, whether `tsc --build`, `npm run typecheck` and
+`npx vitest run` are green (`typecheck` is separate because `tsc --build` compiles `src` alone and
+vitest strips types without checking them — see `packages/saglitzsecure/tsconfig.tests.json`), that
+the version is valid semver and that the workspace still holds exactly one package with no
+dependency on the retired `@saglitz/security-core`, that the rule engine under `src/core/`
 imports no package beyond its permitted `zod` budget, no node builtin beyond `node:crypto`,
 `node:fs/promises` and `node:path`, and nothing at all outside itself (the check that replaced the
 old two-package dependency rule — see step 4 of the script; it is stricter than that rule was,

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
 import { allRules, toMarkdown, toSarif } from '../src/core/index.js';
 import { describe, expect, it } from 'vitest';
 import { threatModel } from '../src/advisory.js';

@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-// @ts-expect-error - a plain .mjs dev script, shared with scripts/preflight-release.mjs so the
-// release gate and this test cannot drift into checking two different things.
+// A plain .mjs dev script, shared with scripts/preflight-release.mjs so the release gate
+// and this test cannot drift into checking two different things. `allowJs` in
+// tsconfig.tests.json lets the typecheck read its JSDoc rather than treat it as `any`.
 import {
   analyzeCoreBoundary,
   coreEntryBypasses,

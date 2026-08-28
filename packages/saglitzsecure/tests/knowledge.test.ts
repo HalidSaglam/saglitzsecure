@@ -111,7 +111,7 @@ describe('freshnessReport', () => {
       new Map([['web/x', {
         id: 'web/x', title: 'T', updated: 'not-a-date', confidence: 'volatile' as const,
         sources: [{ title: 'S', url: 'https://x.example', checked: '2026-08-01' }],
-        body: '', path: 'web/x.md',
+        body: '', rawBody: '', path: 'web/x.md',
       }]]),
       new Date('2026-08-14T00:00:00.000Z'),
     );
@@ -123,7 +123,7 @@ describe('freshnessReport', () => {
       new Map([['web/y', {
         id: 'web/y', title: 'T', updated: '2027-08-14', confidence: 'stable' as const,
         sources: [{ title: 'S', url: 'https://x.example', checked: '2026-08-01' }],
-        body: '', path: 'web/y.md',
+        body: '', rawBody: '', path: 'web/y.md',
       }]]),
       new Date('2026-08-14T00:00:00.000Z'),
     );

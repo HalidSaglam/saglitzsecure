@@ -377,6 +377,9 @@ describe('paginate', () => {
     ruleId: `r/${i}`, title: `t${i}`, severity: 'low' as const, confidence: 'certain' as const,
     evidence: [{ file: 'a.ts', line: 1, excerpt: 'x' }] as [{ file: string; line: number; excerpt: string }],
     cwe: ['CWE-1'], asvs: ['V1.1.1'], knowledgeId: 'k', remediationHint: 'h', scope: 'shared' as const,
+    // Distinct per finding, as the registry computes them: a page that silently
+    // collapsed 25 findings onto one identity would still pass a length check.
+    fingerprint: i.toString(16).padStart(16, '0'),
   }));
 
   it('returns the first page and a cursor', () => {

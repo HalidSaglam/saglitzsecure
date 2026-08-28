@@ -2,10 +2,15 @@
   "name": "saglitzsecure-workspace",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
-  "engines": { "node": ">=20" },
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "tsc --build",
+    "typecheck": "tsc -p packages/saglitzsecure/tsconfig.tests.json",
     "test": "vitest run",
     "test:watch": "vitest"
   },
